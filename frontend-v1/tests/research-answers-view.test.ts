@@ -97,3 +97,20 @@ test("limitation blocks that only restate qualifications are not repeated in the
   assert.equal(repeatsQualifications({ kind: "limitation", fact_id: null, text: "Unresolved input cohort: cohort:x" }, quals), false);
   assert.equal(repeatsQualifications({ kind: "fact", fact_id: null, text: "Not reviewed." }, quals), false);
 });
+test("exploration options are numbered, show status and mark repeated questions", () => {
+  const { runOptionLabel } = module.exports, runs = [{ question: "Find MUR", status: "completed" }, { question: "Count CTD", status: "running" }, { question: "Find MUR", status: "queued" }];
+  assert.deepEqual(runs.map((_, index) => runOptionLabel(runs, index, "en")), ["1. Find MUR — Finished", "2. Count CTD — Working", "3. Find MUR (asked again) — Waiting"]);
+  assert.equal(runOptionLabel(runs, 2, "ja"), "3. Find MUR（再質問） — 待機中");
+});
+test("the fixed row-preview sentence is reworded; other text and the table caption read plainly", () => {
+  const { plainBlockText, previewCaption } = module.exports;
+  assert.equal(plainBlockText("Retained row preview; preview length is not the result population.", "en"), "Example rows from the result. This is a sample, not the full result.");
+  assert.equal(plainBlockText("明示的に追加された、元のスナップショットの補足的な根拠です。保持された行のプレビューです。プレビュー行数は結果全体の件数を表しません。", "ja"), "追加した補足の根拠（元のデータから）。結果の行の例です。一部の抜粋で、結果全体ではありません。");
+  assert.equal(plainBlockText("Retained row preview; other text.", "en"), "Retained row preview; other text.");
+  assert.equal(previewCaption(5, 321, "en"), "Showing 5 of 321 rows."); assert.equal(previewCaption(5, undefined, "en"), "Showing 5 example rows — not the full result.");
+});
+test("a newly asked question moves the answer view to it; the initial list does not override a saved choice", () => {
+  assert.match(source, /const last = props\.runs\.at\(-1\)\?\.id \?\? null, previous = newestRun\.current; newestRun\.current = last;/);
+  assert.match(source, /previous === null \|\| previous === last \|\| actionLock\.current\) return;/);
+  assert.match(source, /onChange=\{event => pickRun\(event\.target\.value \|\| null\)\}/);
+});

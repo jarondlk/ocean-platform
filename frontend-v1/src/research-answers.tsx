@@ -49,10 +49,13 @@ export function useResearchAnswers(props: Props) {
     receiptScheduler.current?.dispose(); clearReceipt(); setReceiptError(503);
   };
   const select = (value: AnswerSelection) => { if (investigationId && conversationId) drafts.selectAnswer(investigationId, conversationId, value); selectionRef.current = value; setSelection(value); };
+  const pickRun = (runId: string | null) => { ++epoch.current; actionAbort.current?.abort(); scheduler.current?.dispose(); receiptScheduler.current?.dispose(); clearViews(); setPages(1); setOffset(0); select({ runId, jobId: null, receiptId: null }); };
+  // The newest question seen in this conversation; a new one moves the answer view to it.
+  const newestRun = useRef<string | null>(null);
   useEffect(() => {
     mounted.current = true; ++epoch.current; actionAbort.current?.abort(); scheduler.current?.dispose(); receiptScheduler.current?.dispose(); clearViews(); setBusy(false); actionLock.current = false; setHistoryError(null); setReceiptError(null); setNotice(""); setPages(1); setReceiptLimit(100); setOffset(0);
     const saved = investigationId && conversationId ? drafts.answerSelection(investigationId, conversationId) : emptySelection(); setSelection(saved); selectionRef.current = saved;
-    setPending(slot ? drafts.pendingAnswerMutation(slot) : null);
+    setPending(slot ? drafts.pendingAnswerMutation(slot) : null); newestRun.current = null;
     return () => { mounted.current = false; ++epoch.current; scheduler.current?.dispose(); receiptScheduler.current?.dispose(); actionAbort.current?.abort(); };
   }, [key, drafts]);
   useEffect(() => {
@@ -60,6 +63,11 @@ export function useResearchAnswers(props: Props) {
     const run = [...props.runs].reverse().find(item => item.status === "completed" || item.status === "partial") ?? props.runs.at(-1)!;
     select({ runId: run.id, jobId: null, receiptId: null });
   }, [key, props.runs, selection.runId]);
+  useEffect(() => {
+    const last = props.runs.at(-1)?.id ?? null, previous = newestRun.current; newestRun.current = last;
+    if (!investigationId || !conversationId || !last || previous === null || previous === last || actionLock.current) return;
+    if (selectionRef.current.runId !== last) pickRun(last);
+  }, [key, props.runs]);
   useEffect(() => {
     setViews([]); setDiscovery(null); setReceipts([]); setHistoryError(null);
     if (!answers || !evidence || !investigationId || !conversationId || !selection.runId) return;
@@ -133,7 +141,7 @@ export function useResearchAnswers(props: Props) {
   };
   const controls = <section className="ra-results" aria-label={say(locale, "Answers and retained evidence", "回答と保持済みエビデンス")}>
     <h3>{say(locale, "Answers", "回答")}</h3>{!answers || !evidence ? <p>{say(locale, "Answer and evidence services are unavailable.", "回答・エビデンスサービスを利用できません。")}</p> : <>
-      <label>{say(locale, "Exploration", "探索")}<select value={selection.runId ?? ""} disabled={busy || !!pending} onChange={event => { ++epoch.current; actionAbort.current?.abort(); scheduler.current?.dispose(); receiptScheduler.current?.dispose(); clearViews(); setPages(1); setOffset(0); select({ runId: event.target.value || null, jobId: null, receiptId: null }); }}><option value="">{say(locale, "Choose an exploration", "探索を選択")}</option>{props.runs.map(run => <option key={run.id} value={run.id}>{run.question}</option>)}{selection.runId && !props.runs.some(run => run.id === selection.runId) && <option value={selection.runId}>{say(locale, "Selected exploration", "選択した探索")}</option>}</select></label>
+      <label>{say(locale, "Exploration", "探索")}<select value={selection.runId ?? ""} disabled={busy || !!pending} onChange={event => pickRun(event.target.value || null)}><option value="">{say(locale, "Choose an exploration", "探索を選択")}</option>{props.runs.map((run, index) => <option key={run.id} value={run.id}>{runOptionLabel(props.runs, index, locale)}</option>)}{selection.runId && !props.runs.some(run => run.id === selection.runId) && <option value={selection.runId}>{say(locale, "Selected exploration", "選択した探索")}</option>}</select></label>
       <button type="button" className="button primary" onClick={prepare} disabled={!discovery?.eligible || !props.submitEnabled || busy || !!pending || props.externalBusy}>{say(locale, "Prepare answer", "回答を準備")}</button>
       {discovery && (!discovery.eligible || !props.submitEnabled) && <p>{discovery.reason?.[locale] ?? say(locale, "New answers are unavailable. Permitted retained evidence remains readable.", "新しい回答は利用できません。アクセス可能な保持済みエビデンスは確認できます。")}</p>}
       {pending && !busy && <div role="alert"><p>{say(locale, "The last answer action may have been saved. Retry the same request to recover it.", "前の回答操作が保存された可能性があります。同じリクエストで復旧できます。")}</p><button className="button secondary" onClick={() => void mutate(pending)}>{say(locale, "Retry last answer action", "前の回答操作を再試行")}</button></div>}
@@ -177,7 +185,7 @@ export function AnswerCard({ locale, view, busy, onCancel, onCitation, receipts 
       {answer.blocks.filter(block => !repeatsQualifications(block, answer.qualifications)).map(block => {
         const authorities = [...new Set(block.receipt_ids.map(id => receipts.find(receipt => receipt.id === id)?.authority).filter(Boolean))].map(authority => authorityLabel(authority!, locale));
         return <section key={block.id} data-answer-kind={block.kind} className="ra-answer-block">
-          <p className="ra-answer-text">{withoutAuthorityPrefix(block.text)}</p>
+          <p className="ra-answer-text">{plainBlockText(withoutAuthorityPrefix(block.text), locale)}</p>
           <div className="ra-answer-meta">
             {authorities.map(label => <span key={label} className="ra-tag">{label}</span>)}
             {block.receipt_ids.map((id, index) => <button key={id} type="button" className="text-button" onClick={() => onCitation(id)}>{say(locale, "Open evidence", "エビデンスを開く")} {index + 1}</button>)}
@@ -207,6 +215,26 @@ export function AnswerCard({ locale, view, busy, onCancel, onCitation, receipts 
 
 // Display helpers. They change presentation only; exact retained text stays
 // available in Technical details and in the evidence views.
+/** "2. Question — Completed"; repeated questions also get "(asked again)" so options differ. */
+export function runOptionLabel(runs: readonly Pick<ResearchRun, "question" | "status">[], index: number, locale: Locale): string {
+  const run = runs[index], repeat = runs.slice(0, index).some(item => item.question === run.question);
+  return `${index + 1}. ${run.question}${repeat ? say(locale, " (asked again)", "（再質問）") : ""} — ${runStatusLabel(run.status, locale)}`;
+}
+function runStatusLabel(status: string, locale: Locale): string { const labels: Record<string, readonly [string, string]> = { queued: ["Waiting", "待機中"], running: ["Working", "処理中"], completed: ["Finished", "完了"], partial: ["Partly finished", "一部完了"], failed: ["Failed", "失敗"], cancelled: ["Cancelled", "キャンセル済み"], awaiting_clarification: ["Needs your reply", "返信が必要"], awaiting_approval: ["Needs approval", "承認待ち"] }; return labels[status]?.[locale === "en" ? 0 : 1] ?? status; }
+const ROW_PREVIEW = ["Retained row preview; preview length is not the result population.", "保持された行のプレビューです。プレビュー行数は結果全体の件数を表しません。"];
+const SUPPLEMENTARY = ["Explicitly attached supplementary evidence from its original snapshot. ", "明示的に追加された、元のスナップショットの補足的な根拠です。"];
+/** Rewords the server's fixed row-preview sentence; any other text is shown unchanged. */
+export function plainBlockText(text: string, locale: Locale): string {
+  let rest = text, prefix = "";
+  const extra = SUPPLEMENTARY.find(value => rest.startsWith(value));
+  if (extra) { rest = rest.slice(extra.length); prefix = say(locale, "Extra evidence you attached, from its original data. ", "追加した補足の根拠（元のデータから）。"); }
+  return ROW_PREVIEW.includes(rest) ? prefix + say(locale, "Example rows from the result. This is a sample, not the full result.", "結果の行の例です。一部の抜粋で、結果全体ではありません。") : text;
+}
+export function previewCaption(shown: number, total: unknown, locale: Locale): string {
+  return typeof total === "number" && total >= shown
+    ? say(locale, `Showing ${shown} of ${total} rows.`, `${total}行中${shown}行を表示しています。`)
+    : say(locale, `Showing ${shown} example rows — not the full result.`, `例として${shown}行を表示しています（結果全体ではありません）。`);
+}
 const AUTHORITY_PREFIXES = ["Descriptive result", "Published analysis", "Experimental output", "Source documentation", "記述的な結果", "公開済みの解析", "実験的な出力", "資料"];
 /** The server writes "Label[, Label]: text"; the labels are shown as tags instead. */
 export function withoutAuthorityPrefix(text: string): string {
@@ -280,7 +308,7 @@ function AnswerTables({ locale, data }: { locale: Locale; data: Record<string, u
       || candidate.rows.some((row: unknown) => row === null || typeof row !== "object" || Array.isArray(row))
       || candidate.columns.some((column: any) => typeof column?.key !== "string" || typeof column?.title?.en !== "string" || typeof column?.title?.ja !== "string" || column.unit != null && typeof column.unit !== "string")) return null;
     const columns = candidate.columns as ResultColumn[];
-    return <div key={index} className="cb-table-scroll" tabIndex={0}><table><caption>{say(locale, "Retained row preview; page length is not the population.", "保持された行のプレビューです。ページの長さは母集団の件数ではありません。")}</caption><thead><tr>{columns.map(column => <th key={column.key} scope="col">{column.title[locale]}{column.unit && ` (${column.unit})`}</th>)}</tr></thead><tbody>{candidate.rows.map((row: Record<string, unknown>, rowIndex: number) => <tr key={rowIndex}>{columns.map(column => <td key={column.key}>{row[column.key] == null ? say(locale, "Missing", "欠損") : typeof row[column.key] === "string" ? row[column.key] as string : JSON.stringify(row[column.key])}</td>)}</tr>)}</tbody></table></div>;
+    return <div key={index} className="cb-table-scroll" tabIndex={0}><table><caption>{previewCaption(candidate.rows.length, candidate.total_rows, locale)}</caption><thead><tr>{columns.map(column => <th key={column.key} scope="col">{column.title[locale]}{column.unit && ` (${column.unit})`}</th>)}</tr></thead><tbody>{candidate.rows.map((row: Record<string, unknown>, rowIndex: number) => <tr key={rowIndex}>{columns.map(column => <td key={column.key}>{row[column.key] == null ? say(locale, "Missing", "欠損") : typeof row[column.key] === "string" ? row[column.key] as string : JSON.stringify(row[column.key])}</td>)}</tr>)}</tbody></table></div>;
   })}</>;
 }
 
