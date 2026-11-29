@@ -57,6 +57,12 @@ view now moves to a newly asked question; exploration options are numbered with
 their status and repeats are marked "(asked again)"; the row-preview sentence
 reads "Example rows from the result. This is a sample, not the full result."
 
+**Found in the gen-80 live check:** the run list API orders explorations by
+random ID, not by time (`orchestration/research_runs.py` `_list`), so after a
+reload the chat cards, option numbers and default answer selection are in an
+arbitrary order. Fix: order by `created_at` on the server — needs an API image
+with `research_runs.py` and both services updated.
+
 ### 3. The answers are right for real questions — blocking
 
 | Step | Owner | Done when |

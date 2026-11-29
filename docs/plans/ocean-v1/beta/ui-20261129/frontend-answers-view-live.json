@@ -29,7 +29,13 @@
     "hosted_v1_frontend_job_conclusion": "success",
     "hosted_v1_auth_host_job_conclusion": "success",
     "legacy_frontend_audit_job": "failure (known; Next.js bump pending PR #141)",
-    "signed_in_live_browser": "pending (session expired)"
+    "signed_in_live_browser": {
+      "checked": "2026-11-29, MUR product lookup conversation",
+      "row_preview_wording_plain": true,
+      "preview_caption_plain": true,
+      "options_numbered_with_status_and_repeat_marked": true,
+      "finding": "The run list API orders runs by random UUID, not by time, so after a reload the option numbering and the default (last) selection are arbitrary; here the default showed the older pre-Nov-27 answer. Following a newly asked question works within a session only. Needs a server-side order (created_at)."
+    }
   },
   "deployment": {
     "method": "Cloud Run v2 PATCH updateMask=template, validateOnly first",
