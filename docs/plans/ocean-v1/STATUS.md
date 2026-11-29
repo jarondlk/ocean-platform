@@ -1,6 +1,6 @@
 # OCEAN v1 beta — current status
 
-As of **2026-11-27 JST**. This page is kept short and replaced, not appended.
+As of **2026-11-29 JST**. This page is kept short and replaced, not appended.
 The dated log is in [STATUS_HISTORY.md](STATUS_HISTORY.md); the remaining
 work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
@@ -9,7 +9,7 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 | Part | State |
 |---|---|
 | Site | `https://beta.oceaninfobio.com`, Google sign-in, invite-only |
-| Serving | `ocean-v1-beta-serving` generation 79, revision `ocean-v1-beta-serving-answers-8f3aee4` (frontend `3e35423`; API = readable-answers image `d47032d2…`) |
+| Serving | `ocean-v1-beta-serving` generation 80, revision `ocean-v1-beta-serving-answers-ui-9057116` (frontend `9057116`; API = readable-answers image `d47032d2…`) — [receipt](beta/ui-20261129/frontend-answers-view-live.json) |
 | Research controller | `ocean-v1-beta-research-controller` generation 11, same readable-answers image as the serving API |
 | Research delivery | Cloud Tasks queue and Scheduler job last recorded **paused** (Nov 24); manual operator dispatch only |
 | Data in the catalogue | CTD, metagenome, MUR regional SST (2020–2023) and raw ANEMONE eDNA inventory (39 datasets) |

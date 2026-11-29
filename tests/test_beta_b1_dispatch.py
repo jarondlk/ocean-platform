@@ -277,7 +277,8 @@ def test_incomplete_duplicate_looping_or_empty_task_listing_refused(pages):
         delivery.one_queued_task(page_cloud(pages), "https://cloudtasks.googleapis.com/v2/fixed")
 
 
-@pytest.mark.parametrize('state', ['answers_live', 'answers_serving_drift', 'answers_wrong_image'])
+@pytest.mark.parametrize('state', ['answers_live', 'answers_serving_drift', 'answers_wrong_image',
+                                   'answers_frontend', 'answers_frontend_drift', 'answers_frontend_unrecorded'])
 def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path, monkeypatch, state):
     import hashlib
     import json
@@ -316,8 +317,32 @@ def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path
         serving['template']['timeout'] = '240s'
     elif state == 'answers_wrong_image':
         serving['template']['containers'][0]['image'] = 'old-b2-image'
+    elif state.startswith('answers_frontend'):
+        # A later frontend-only generation on top of the answers serving configuration.
+        serving['template']['containers'].append({'name': 'frontend', 'image': 'frontend-new'})
+        before = {**serving['template'], 'containers': [*serving['template']['containers'][:1], {'name': 'frontend', 'image': 'frontend-old'}]}
+        receipt['serving']['configuration_sha256'] = delivery.rollout.sha({'template': before, 'traffic': traffic})
+        raw = json.dumps(receipt).encode()
+        path.write_bytes(raw)
+        monkeypatch.setattr(delivery, 'ANSWERS_RECEIPT_SHA256', hashlib.sha256(raw).hexdigest())
+        revision = 'ocean-v1-beta-serving-ui'
+        serving.update(generation='12', observedGeneration='12', latestCreatedRevision=revision, latestReadyRevision=revision,
+                       trafficStatuses=[{'revision': revision, 'percent': 100}])
+        serving['template'] = {**serving['template'], 'revision': revision}
+        if state == 'answers_frontend_drift':
+            serving['template']['timeout'] = '240s'
+        ui = {'version': 'ocean-beta-answers-frontend-live-v1', 'project': delivery.rollout.PROJECT,
+              'region': delivery.rollout.REGION, 'answers_receipt_sha256': hashlib.sha256(raw).hexdigest(),
+              'deployment': {'generation': 12, 'revision': revision, 'only_frontend_image_and_revision_changed': True,
+                             'frontend_before': 'frontend-old', 'frontend_after': 'frontend-new',
+                             'baseline_configuration_sha256': receipt['serving']['configuration_sha256'],
+                             'configuration_sha256': delivery.rollout.sha({'template': serving['template'], 'traffic': traffic})}}
+        ui_path = tmp_path / 'ui.json'
+        ui_path.write_bytes(json.dumps(ui).encode())
+        recorded = {} if state == 'answers_frontend_unrecorded' else {'12': (ui_path, hashlib.sha256(ui_path.read_bytes()).hexdigest())}
+        monkeypatch.setattr(delivery, 'ANSWERS_FRONTEND', recorded)
     cloud = type('Cloud', (), {'request': lambda _, url, **__: services[url.split('/v2/', 1)[1]]})()
-    if state == 'answers_live':
+    if state in ('answers_live', 'answers_frontend'):
         assert delivery.verify_b2_deployment(cloud).endswith('ocean-v1-beta-research-controller')
     else:
         with pytest.raises(delivery.guard.Rejected):
