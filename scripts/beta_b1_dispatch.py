@@ -57,7 +57,7 @@ ANSWERS_CONTROLLER_GENERATION = '11'
 # Frontend-only serving generations on top of the answers deployment: generation -> (receipt, sha256).
 ANSWERS_FRONTEND = {
     '80': (rollout.ROOT / 'docs/plans/ocean-v1/beta/ui-20261129/frontend-answers-view-live.json',
-           '8bc32fb1eb44696935f8dcec168230cb588243f45c5000c5c7e7f247e4a5e9de'),
+           'f0cb47bb5edf35dfe57cc9ab7aa83dcb497d4d80cf2db93dce032c3a4a8407cd'),
 }
 
 
