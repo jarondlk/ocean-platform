@@ -54,6 +54,36 @@ B2_SUPPORT_GENERATION = '78'
 ANSWERS_RECEIPT = rollout.ROOT / 'docs/plans/ocean-v1/beta/answers-20261127/answers-live.json'
 ANSWERS_RECEIPT_SHA256 = 'e14e795fa62143114d77bfa71874e9d6c7740cdbfa7e4171eac016e77b0f25c5'
 ANSWERS_CONTROLLER_GENERATION = '11'
+# Frontend-only serving generations on top of the answers deployment: generation -> (receipt, sha256).
+ANSWERS_FRONTEND = {
+    '80': (rollout.ROOT / 'docs/plans/ocean-v1/beta/ui-20261129/frontend-answers-view-live.json',
+           '8bc32fb1eb44696935f8dcec168230cb588243f45c5000c5c7e7f247e4a5e9de'),
+}
+
+
+def qualified_answers_serving(service, original):
+    """Qualify a frontend-only serving generation against the answers serving configuration."""
+    generation = str(service['generation'])
+    guard.require(generation in ANSWERS_FRONTEND)
+    path, digest = ANSWERS_FRONTEND[generation]
+    raw = path.read_bytes()
+    guard.require(hashlib.sha256(raw).hexdigest() == digest)
+    receipt = guard.document(raw)
+    selection = receipt['deployment']
+    guard.require(receipt['version'] == 'ocean-beta-answers-frontend-live-v1'
+                  and receipt['project'] == rollout.PROJECT and receipt['region'] == rollout.REGION
+                  and receipt['answers_receipt_sha256'] == ANSWERS_RECEIPT_SHA256
+                  and str(selection['generation']) == generation
+                  and selection['only_frontend_image_and_revision_changed'] is True
+                  and selection['baseline_configuration_sha256'] == original['configuration_sha256'])
+    template = {**service['template'], 'revision': original['revision']}
+    frontend, = (item for item in template['containers'] if item.get('name') == 'frontend')
+    guard.require(frontend['image'] == selection['frontend_after'])
+    template['containers'] = [{**item, 'image': selection['frontend_before']} if item is frontend else item
+                              for item in template['containers']]
+    guard.require(rollout.sha({'template': template, 'traffic': service['traffic']}) == original['configuration_sha256'])
+    return {'revision': selection['revision'], 'generation': selection['generation'],
+            'configuration_sha256': selection['configuration_sha256'], 'new_image': original['new_image']}
 
 
 def answers_deployment(cloud):
@@ -145,8 +175,8 @@ def verify_b2_deployment(cloud):
         name = f'{rollout.PREFIX}/services/{slug}'
         selection = receipt[key]
         service = cloud.request('https://run.googleapis.com/v2/' + name)
-        if answers is None and kind == 'serving' and str(service['generation']) != str(selection['generation']):
-            selection = qualified_b2_serving(service, selection)
+        if kind == 'serving' and str(service['generation']) != str(selection['generation']):
+            selection = (qualified_b2_serving if answers is None else qualified_answers_serving)(service, selection)
         revision = selection['revision']
         active, = service['trafficStatuses']
         guard.require(service['name'] == name

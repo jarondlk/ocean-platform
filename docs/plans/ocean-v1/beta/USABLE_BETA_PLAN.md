@@ -52,10 +52,10 @@ manual dispatch.
 | Update the serving `api` container to the same image; record receipt and extend the dispatch guard | CLI | **Done (Nov 27–28)** |
 | Re-ask the saved MUR question and one CTD count | CLI (signed in) | **Done (Nov 27–28)** |
 
-**Follow-ups found in the live check:** the answer view keeps the previously
-selected exploration instead of the newest; repeated questions have identical
-labels in the exploration selector; the row-preview block still reads
-"Retained row preview; preview length is not the result population."
+**Follow-ups found in the live check — done (gen 80, `9057116`):** the answer
+view now moves to a newly asked question; exploration options are numbered with
+their status and repeats are marked "(asked again)"; the row-preview sentence
+reads "Example rows from the result. This is a sample, not the full result."
 
 ### 3. The answers are right for real questions — blocking
 
