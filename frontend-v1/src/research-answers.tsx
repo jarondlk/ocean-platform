@@ -239,11 +239,17 @@ export function previewCaption(shown: number, total: unknown, locale: Locale): s
     ? say(locale, `Showing ${shown} of ${total} rows.`, `${total}行中${shown}行を表示しています。`)
     : say(locale, `Showing ${shown} example ${shown === 1 ? "row" : "rows"} — not the full result.`, `例として${shown}行を表示しています（結果全体ではありません）。`);
 }
-/** Whether an answer shows eDNA records or cites an eDNA (c12) query. */
-export function usesEdna(blocks: readonly { data?: unknown; receipt_ids: readonly string[] }[], receipts: readonly Pick<EvidenceReceipt, "id" | "operation_id">[]): boolean {
+/** A record names its type in family/source_family. Scopes name every type as a key, so keys never count. */
+function hasEdnaRecord(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasEdnaRecord);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, item]) => (key === "family" || key === "source_family") ? item === "edna_metabarcoding" : hasEdnaRecord(item));
+}
+/** Whether an answer shows eDNA records or cites an eDNA (c12) query, directly or through c13.operation. */
+export function usesEdna(blocks: readonly { data?: unknown; receipt_ids: readonly string[] }[], receipts: readonly Pick<EvidenceReceipt, "id" | "operation_id" | "parameters">[]): boolean {
   const cited = new Set(blocks.flatMap(block => block.receipt_ids));
-  return blocks.some(block => (JSON.stringify(block.data) ?? "").includes('"edna_metabarcoding"'))
-    || receipts.some(receipt => cited.has(receipt.id) && (receipt.operation_id ?? "").startsWith("c12."));
+  return blocks.some(block => hasEdnaRecord(block.data))
+    || receipts.some(receipt => cited.has(receipt.id) && [receipt.operation_id, receipt.parameters.operation_id].some(value => typeof value === "string" && value.startsWith("c12.")));
 }
 const AUTHORITY_PREFIXES = ["Descriptive result", "Published analysis", "Experimental output", "Source documentation", "記述的な結果", "公開済みの解析", "実験的な出力", "資料"];
 /** The server writes "Label[, Label]: text"; the labels are shown as tags instead. */
