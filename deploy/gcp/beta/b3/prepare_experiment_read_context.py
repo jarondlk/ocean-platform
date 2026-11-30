@@ -25,7 +25,15 @@ SUPERSEDED = (
     'schema/experiment_workspace.py',
 )
 TRIAL_SUPERSEDED = (*SUPERSEDED, 'orchestration/research_answers.py', 'orchestration/research_runs.py')
-SWEEP_SUPERSEDED = (*TRIAL_SUPERSEDED, 'orchestration/cloud_research_dispatch.py')
+SWEEP_SUPERSEDED = (*TRIAL_SUPERSEDED, 'orchestration/cloud_research_dispatch.py', 'orchestration/research_synthesis.py')
+# Reviewed runtime changes after the sweep source 8e365ce. Each file must still
+# be exactly the reviewed commit's version, so a later edit needs its own entry.
+SWEEP_REVIEWED = {
+    # Newest-first run list, also in the live run-order runtime f6f1c0b.
+    'orchestration/research_runs.py': 'c440655b3abf08d3e5d182e7b0a7ed5211292c62',
+    # Readable answer templates, also in the live answers runtime 8f3aee4.
+    'orchestration/research_synthesis.py': '8686f6a084114c0cbd9587dbacb6a55e60022cd3',
+}
 ADDED = (
     'api/v1_beta_experiment_reads.py',
     'db/experiment_execution_models.py',
@@ -83,6 +91,20 @@ assert load_research_trial(os.environ) is None
 print('Verified the packaged Research trial imports and opt-in default')
 '''
 
+SWEEP_PROOF = '''
+import inspect
+from api.v1_beta_question_services import BetaResearchTrial
+import orchestration.research_runs as runs
+import orchestration.research_synthesis as synthesis
+assert BetaResearchTrial.model_fields['sweep_only'].default is False
+print('Verified the packaged sweep-only opt-in default')
+assert synthesis.PACK_VERSION == 'c21-synthesis-pack-v2'
+assert synthesis._count_text({'entity': 'datasets', 'value': 1, 'denominator': 'd'}, 'en') == '1 dataset — counted as: d.'
+listing = inspect.getsource(runs.ResearchRunService._list)
+assert 'ResearchRun.created_at.desc(), ResearchRun.id.desc()' in listing and 'created_at_desc' in listing
+print('Verified the packaged readable templates and newest-first run list')
+'''
+
 
 def prepare(revision, output, *, research_trial=False, research_sweep_trial=False):
     if not re.fullmatch(r'[0-9a-f]{40}', revision):
@@ -114,6 +136,10 @@ def prepare(revision, output, *, research_trial=False, research_sweep_trial=Fals
         changed = b2.digest(b2.committed(revision, name, current=True)) != digest
         if changed != (name in superseded):
             raise ValueError(f'Unexpected change or missing supersession: {name}')
+    for name, reviewed in (SWEEP_REVIEWED if research_sweep_trial else {}).items():
+        b2.git('merge-base', '--is-ancestor', reviewed, revision)
+        if b2.committed(reviewed, name) != overlays[name]:
+            raise ValueError(f'Unreviewed change since the recorded supersession: {name}')
     pins = {**base_pins, **{name: b2.digest(raw) for name, raw in overlays.items()}}
     host = b2.canonical({
         'version': 'ocean-v1-api-host-v1', 'project_id': b2.PROJECT, 'site_id': 'v1:' + b2.PROJECT,
@@ -139,11 +165,7 @@ def prepare(revision, output, *, research_trial=False, research_sweep_trial=Fals
     if research_trial or research_sweep_trial:
         verification += TRIAL_PROOF
     if research_sweep_trial:
-        verification += '''
-from api.v1_beta_question_services import BetaResearchTrial
-assert BetaResearchTrial.model_fields['sweep_only'].default is False
-print('Verified the packaged sweep-only opt-in default')
-'''
+        verification += SWEEP_PROOF
     build = b2.build_config(revision, image, verification)
     build['steps'][0]['id'] = f'build-{profile}-api'
     build['steps'][2]['id'] = f'verify-{profile}-api-offline'

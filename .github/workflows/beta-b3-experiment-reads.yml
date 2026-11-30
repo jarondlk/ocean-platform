@@ -19,6 +19,7 @@ on:
       - 'orchestration/research_answers.py'
       - 'orchestration/research_experiments.py'
       - 'orchestration/research_runs.py'
+      - 'orchestration/research_synthesis.py'
       - 'schema/experiment_execution.py'
       - 'schema/experiment_workspace.py'
       - 'deploy/gcp/beta/b3/prepare_experiment_read_context.py'
@@ -28,6 +29,7 @@ on:
       - 'deploy/gcp/beta/b4/outbox-health-alert.json'
       - 'tests/test_beta_b4_delivery_diagnostic.py'
       - 'tests/test_beta_b4_outbox_health.py'
+      - 'tests/test_beta_b3_package.py'
       - 'tests/test_beta_experiment_reads.py'
       - 'tests/test_beta_question_entry.py'
       - 'tests/test_beta_question_services.py'
@@ -65,4 +67,5 @@ jobs:
             tests/test_beta_question_services.py tests/test_v1_host.py \
             tests/test_experiment_workspace.py tests/test_research_experiments.py \
             tests/test_cloud_research_dispatch.py tests/test_beta_b4_delivery_diagnostic.py \
-            tests/test_beta_b4_outbox_health.py
+            tests/test_beta_b4_outbox_health.py tests/test_beta_b3_package.py \
+            tests/test_research_runs.py tests/test_research_synthesis.py
