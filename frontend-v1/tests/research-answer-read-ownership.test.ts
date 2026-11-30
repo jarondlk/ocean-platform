@@ -7,6 +7,7 @@ import ts from "typescript";
 import { ResearchHistoryScheduler } from "../src/research-history-scheduler.ts";
 import * as history from "../src/research-answer-history.ts";
 import * as state from "../src/research-answer-state.ts";
+import * as guided from "../src/guided-questions.ts";
 import * as service from "../src/research-evidence-service.ts";
 import * as draft from "../src/research-state.ts";
 import * as exports from "../src/exports.ts";
@@ -72,7 +73,7 @@ function harness() {
     answers: service.createAnswerClient({ fetcher }), evidence: service.createEvidenceClient({ fetcher }), submitEnabled: true, canExport: false, canAttach: false, externalBusy: false,
     onAttach: async () => false, onAccessLost() { accessLost++; }, onOpenEvidence() {} };
   const source = readFileSync(new URL("../src/research-answers.tsx", import.meta.url), "utf8"), module = { exports: {} as Record<string, any> };
-  const dependencies: Record<string, unknown> = { react: hooks, "./research-history-scheduler": { ResearchHistoryScheduler: TimedPoll }, "./research-answer-history": history, "./research-answer-state": state,
+  const dependencies: Record<string, unknown> = { "./guided-questions": guided, react: hooks, "./research-history-scheduler": { ResearchHistoryScheduler: TimedPoll }, "./research-answer-history": history, "./research-answer-state": state,
     "./research-evidence-service": service, "./research-state": draft, "./exports": exports };
   new Function("require", "module", "exports", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "window", "document",
     ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText)(

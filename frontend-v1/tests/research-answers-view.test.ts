@@ -12,9 +12,10 @@ import * as service from "../src/research-evidence-service.ts";
 import * as draft from "../src/research-state.ts";
 import * as exports from "../src/exports.ts";
 import * as f from "./research-evidence-fixtures.ts";
+import * as guided from "../src/guided-questions.ts";
 const require = createRequire(import.meta.url), source = readFileSync(new URL("../src/research-answers.tsx", import.meta.url), "utf8");
 const module = { exports: {} as Record<string, any> };
-const dependencies: Record<string, unknown> = { "./research-history-scheduler": scheduler, "./research-answer-history": history, "./research-answer-state": state, "./research-evidence-service": service, "./research-state": draft, "./exports": exports };
+const dependencies: Record<string, unknown> = { "./guided-questions": guided, "./research-history-scheduler": scheduler, "./research-answer-history": history, "./research-answer-state": state, "./research-evidence-service": service, "./research-state": draft, "./exports": exports };
 new Function("require", "module", "exports", ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText)((name: string) => name.endsWith(".css") ? {} : dependencies[name] ?? require(name), module, module.exports);
 const { AnswerCard, RetainedEvidence, useResearchAnswers } = module.exports;
 for (const locale of ["en", "ja"] as const) test(`actual React answer markup retains qualifiers, literal host table values and citations (${locale})`, () => {
