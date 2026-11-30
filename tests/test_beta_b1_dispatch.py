@@ -278,7 +278,8 @@ def test_incomplete_duplicate_looping_or_empty_task_listing_refused(pages):
 
 
 @pytest.mark.parametrize('state', ['answers_live', 'answers_serving_drift', 'answers_wrong_image',
-                                   'answers_frontend', 'answers_frontend_drift', 'answers_frontend_unrecorded'])
+                                   'answers_frontend', 'answers_frontend_drift', 'answers_frontend_unrecorded',
+                                   'run_order_live', 'run_order_serving_drift', 'run_order_wrong_version'])
 def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path, monkeypatch, state):
     import hashlib
     import json
@@ -304,16 +305,20 @@ def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path
                          'initial_cold_discovery_delivery_passed': True, 'serving': {}, 'research_controller': {}}).encode()
     b2.write_bytes(b2_raw)
     receipt['baseline_receipt_sha256'] = hashlib.sha256(b2_raw).hexdigest()
+    if state in ('run_order_live', 'run_order_serving_drift'):
+        receipt['version'] = 'ocean-beta-run-order-live-v1'
+    prefix = 'RUN_ORDER' if state.startswith('run_order') else 'ANSWERS'
     path = tmp_path / 'answers.json'
     raw = json.dumps(receipt).encode()
     path.write_bytes(raw)
     monkeypatch.setattr(delivery, 'B2_RECEIPT', b2)
     monkeypatch.setattr(delivery, 'B2_RECEIPT_SHA256', receipt['baseline_receipt_sha256'])
-    monkeypatch.setattr(delivery, 'ANSWERS_RECEIPT', path)
-    monkeypatch.setattr(delivery, 'ANSWERS_RECEIPT_SHA256', hashlib.sha256(raw).hexdigest())
-    monkeypatch.setattr(delivery, 'ANSWERS_CONTROLLER_GENERATION', '11')
+    monkeypatch.setattr(delivery, 'ANSWERS_CONTROLLER_GENERATION', 'unused')
+    monkeypatch.setattr(delivery, prefix + '_RECEIPT', path)
+    monkeypatch.setattr(delivery, prefix + '_RECEIPT_SHA256', hashlib.sha256(raw).hexdigest())
+    monkeypatch.setattr(delivery, prefix + '_CONTROLLER_GENERATION', '11')
     serving = services[f'{delivery.rollout.PREFIX}/services/ocean-v1-beta-serving']
-    if state == 'answers_serving_drift':
+    if state.endswith('_serving_drift'):
         serving['template']['timeout'] = '240s'
     elif state == 'answers_wrong_image':
         serving['template']['containers'][0]['image'] = 'old-b2-image'
@@ -342,7 +347,7 @@ def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path
         recorded = {} if state == 'answers_frontend_unrecorded' else {'12': (ui_path, hashlib.sha256(ui_path.read_bytes()).hexdigest())}
         monkeypatch.setattr(delivery, 'ANSWERS_FRONTEND', recorded)
     cloud = type('Cloud', (), {'request': lambda _, url, **__: services[url.split('/v2/', 1)[1]]})()
-    if state in ('answers_live', 'answers_frontend'):
+    if state in ('answers_live', 'answers_frontend', 'run_order_live'):
         assert delivery.verify_b2_deployment(cloud).endswith('ocean-v1-beta-research-controller')
     else:
         with pytest.raises(delivery.guard.Rejected):

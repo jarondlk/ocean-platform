@@ -1,0 +1,89 @@
+{
+  "version": "ocean-beta-run-order-live-v1",
+  "project": "ocean-v1-beta-20261101",
+  "region": "asia-northeast1",
+  "baseline_receipt_sha256": "d8e8fcf2874431bbc0d3772172827c7f1daca686ca310c51a4e2fa2597104556",
+  "preceding_answers_receipt_sha256": "e14e795fa62143114d77bfa71874e9d6c7740cdbfa7e4171eac016e77b0f25c5",
+  "preceding_frontend_receipt_sha256": "f0cb47bb5edf35dfe57cc9ab7aa83dcb497d4d80cf2db93dce032c3a4a8407cd",
+  "image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:494f80bc483e708b83585b2a860a2e7982836bf6ed9f7c748920a490c9d65a12",
+  "runtime_branch": "codex/run-order-runtime",
+  "runtime_revision": "f6f1c0bed84c5520af940d06de3de5b94cbbb74a",
+  "frontend_source_revision": "c440655b3abf08d3e5d182e7b0a7ed5211292c62",
+  "change_summary": [
+    "Run list API pages by creation time, newest first, ties by id; the order is bound into cursors",
+    "Frontend shows loaded questions oldest to newest, with earlier pages and off-page acknowledged runs first; 'Show earlier questions' label; singular '1 example row'"
+  ],
+  "api_build": {
+    "id": "a42086fc-ba50-44e8-9637-bb5e2e2217e1",
+    "status": "SUCCESS",
+    "package": {
+      "answers_packager_sha256": "c44f9cfce5760b9328bcd321b2729d38a83078e914f83b0a61555bf367a87662",
+      "base_host_configuration_sha256": "6964d5281f169027c5ecac8dd9f87356fa68d3657ab9d72a493149bb7e443f79",
+      "base_image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:d47032d296d58f75b079158df440df7ad0a6abfcda59700a05c8589a224b4637",
+      "base_runtime_revision": "8f3aee4031354416d8c03ef468e505b22b4f4a21",
+      "base_source_manifest_file_sha256": "33a0a013a306f7c56a5d4a9f0e280c249b5c65e7307f048598a3c0df9830122b",
+      "host_configuration_sha256": "8f5406a2457ff2f8953aeb0f3a53e7c120a259b25f47b1fece88a3f8225bca07",
+      "image_tag": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api:run-order-f6f1c0bed84c",
+      "overlay": [
+        "orchestration/research_runs.py"
+      ],
+      "packager_sha256": "275712a4abc7c65b672622c074eef1607671302b6f4773a2646a0f25f71e47fd",
+      "runtime_revision": "f6f1c0bed84c5520af940d06de3de5b94cbbb74a",
+      "source_manifest_file_sha256": "2afbc389c85ed5daf3dea53366872a362e31d724900a8e3b93b04971bb509630",
+      "version": "ocean-beta-run-order-api-package-v1"
+    },
+    "base_image_files_matching_pins": 178,
+    "candidate_image_files_matching_pins": 178,
+    "readable_templates_and_run_order_import_verified": true
+  },
+  "frontend_build": {
+    "id": "fe337713-b7f1-4f5d-83df-fc4639ab5d30",
+    "status": "SUCCESS",
+    "source_manifest_sha256": "c78a4c6a90348bd6a3db8aaa3a36cf2694072b437bbb4ffdc7c6b4fa3374bbe4",
+    "source_files": 71,
+    "image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:f4680a046b0bd710cf103d61fab4d4d508e5e8567670491892ab67103cf109c4",
+    "offline_source_transport_startup_fonts_and_ui_strings_passed": true
+  },
+  "verification": {
+    "local_frontend_tests_passed": 1106,
+    "runtime_branch_run_tests_passed": 226,
+    "hosted_runs": {
+      "runtime_branch": 46393180533,
+      "overhaul": 46393180551
+    },
+    "hosted_backend_postgresql_and_v1_jobs": "success on both",
+    "legacy_frontend_audit_job": "failure (known; Next.js bump pending PR #141)",
+    "b3_experiment_read_acceptance": "run 46393180478 failed: its packager has no supersession for the earlier readable-answers change to orchestration/research_synthesis.py; it builds neither deployed image; open for B3"
+  },
+  "research_controller": {
+    "previous_generation": 11,
+    "previous_revision": "ocean-v1-beta-research-controller-answers-8f3aee4",
+    "generation": 12,
+    "revision": "ocean-v1-beta-research-controller-order-f6f1c0b",
+    "new_image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:494f80bc483e708b83585b2a860a2e7982836bf6ed9f7c748920a490c9d65a12",
+    "previous_configuration_sha256": "7e34743731802f44a53c62ea2d4148e2a47a071942f2ad98773303171875a850",
+    "configuration_sha256": "c080510ebb1094a8c28e87e3515ff5dbde85965ddbb51ebb6b10be32e5241e97",
+    "validation_only_passed": true,
+    "traffic_percent": 100,
+    "only_image_and_revision_changed": true,
+    "updated_by": "operator personal credential (user-authorized)"
+  },
+  "serving": {
+    "previous_generation": 80,
+    "previous_revision": "ocean-v1-beta-serving-answers-ui-9057116",
+    "generation": 81,
+    "revision": "ocean-v1-beta-serving-order-c440655",
+    "new_image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:494f80bc483e708b83585b2a860a2e7982836bf6ed9f7c748920a490c9d65a12",
+    "previous_configuration_sha256": "ff76925526b05e3da3af31d1d3b116a228ca912fd49c419d43b9b0345dfd4ec0",
+    "configuration_sha256": "5e273b26d2f80dedf226938b3c3937823de56394db23fa9fecb0219a52bff807",
+    "validation_only_passed": true,
+    "traffic_percent": 100,
+    "only_api_and_frontend_images_and_revision_changed": true,
+    "frontend_before": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:ed4467cd96a3f8232c9ceea8166269f07715cc863c60cdd528f8aed1b9480132",
+    "frontend_after": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:f4680a046b0bd710cf103d61fab4d4d508e5e8567670491892ab67103cf109c4",
+    "updated_by": "ocean-v1-beta-cli scoped deployer"
+  },
+  "order": "controller first, then serving api and frontend together; sql-proxy, identities, secrets, ingress, scaling and traffic unchanged",
+  "queue_state_before_rollout": "PAUSED",
+  "queue_or_scheduler_modified": false
+}
