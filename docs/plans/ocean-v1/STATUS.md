@@ -32,8 +32,11 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
   is saved and still waiting.
 - **Free-text questions are not understood.** Research accepts a fixed set of
   exact questions; anything else stops for clarification before the model runs.
-  The live guided builder offers only supported questions, but its questions
-  have not been run on the live model. CTD and metagenome
+  The live guided builder offers only supported questions. One has run live: the
+  MUR count matched its expected 1,455
+  ([result](beta/usable-20261130/guided-question-live.json)). That run also showed
+  that the answer view can get stuck after a new question until Reload is
+  selected, and that count answers are hard to read. CTD and metagenome
   counts stay unsupported until a controller change is reviewed
   ([starter questions](beta/usable-20261130/STARTER_QUESTIONS.md)).
 - **Answers prepared before Nov 27 keep their old technical wording.** New

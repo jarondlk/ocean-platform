@@ -1,0 +1,27 @@
+{
+  "version": "ocean-beta-guided-question-predeclared-v1",
+  "prepared_utc": "2026-11-30T12:40:25+00:00",
+  "submitted": false,
+  "builder_topic": "sst-count",
+  "exact_question": "Run operation \"c11.count\" version \"c11-v1\" on dataset \"beta:sst:regional-preview:a02e205a70cc43532631b10ec170a3500052e01e9f75d9f050bac202236bdc33\"",
+  "question_sha256": "66a3beac0e63b79d03a7503fc590e8a228726b85e5524d6b9827c51fe5bff106",
+  "expected": {
+    "count": 1455,
+    "entity": "regional_daily_summary",
+    "operation_id": "c11.count"
+  },
+  "reference": {
+    "receipt": "docs/plans/ocean-v1/beta/cohorts-20261103/regional-sst-preparation-audit-20261103-amendment01.json",
+    "receipt_sha256": "fd30fed438f0cf7f1e9ccffa873898aa7c4783ec493021ae47527d0b887c087c",
+    "calendar_days_2020_2023": 1461,
+    "retained_final_series_gaps": 6,
+    "qualification": "From the data preparation record, calendar arithmetic and the preparation rule that every retained row is valid, not from the answer. The original source file was not recounted. A matching count is not scientific approval."
+  },
+  "limits": {
+    "new_questions": 1,
+    "new_answers": 1,
+    "automatic_retry": false,
+    "queue_must_stay": "PAUSED"
+  },
+  "authorization": "User approved one guided question with manual delivery (2026-11-30)"
+}
