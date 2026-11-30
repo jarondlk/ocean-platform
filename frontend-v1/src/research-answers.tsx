@@ -115,7 +115,9 @@ export function useResearchAnswers(props: Props) {
       drafts.forgetAnswerMutation(slot); setPending(null); select({ ...selectionRef.current, jobId: response.job.id });
       const view = mergeAnswerSnapshot(cache.current.find(value => value.job.id === response.job.id), response.job);
       cache.current = [view]; setViews([view]); setOpened(null); setPage(null); answerPolicy.current = response.access_revision; scheduler.current?.request();
-    } catch (error) { if (mounted.current && epoch.current === mine) { if (statusCode(error) < 500) { drafts.forgetAnswerMutation(slot); setPending(null); } failure(error); } }
+    } catch (error) { if (mounted.current && epoch.current === mine) { if (statusCode(error) < 500) { drafts.forgetAnswerMutation(slot); setPending(null); }
+      // A reached limit refuses only the new request; saved answers stay on screen.
+      if (statusCode(error) === 429) setNotice(say(locale, "OCEAN can't prepare this answer right now. The shared limit on new answers for 24 hours may have been reached. Your question and saved answers are kept — please try again later.", "現在この回答を準備できません。24時間あたりの新しい回答の共有上限に達した可能性があります。質問と保存済みの回答は残っています。時間をおいてもう一度お試しください。")); else failure(error); } }
     finally { clearTimeout(timer); if (epoch.current === mine) { actionLock.current = false; setBusy(false); scheduler.current?.resume(); receiptScheduler.current?.resume(); setRefresh(value => value + 1); } }
   };
   const prepare = () => { if (!discovery?.eligible || !props.submitEnabled || !slot || !selection.runId || pending || busy || props.externalBusy) return;
