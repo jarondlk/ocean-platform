@@ -110,6 +110,12 @@ test("the fixed row-preview sentence is reworded; other text and the table capti
   assert.equal(previewCaption(5, 321, "en"), "Showing 5 of 321 rows."); assert.equal(previewCaption(5, undefined, "en"), "Showing 5 example rows — not the full result.");
   assert.equal(previewCaption(1, undefined, "en"), "Showing 1 example row — not the full result.");
 });
+test("a reached daily limit explains itself and keeps saved answers on screen", () => {
+  assert.match(source, /if \(statusCode\(error\) === 429\) setNotice\(say\(locale, "OCEAN can't prepare this answer right now\./);
+  assert.match(source, /\)\); else failure\(error\); \} \}\n    finally/);
+  const workspace = readFileSync(new URL("../src/research-workspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /error === 429 \? QUESTION_LIMIT\[0\]/); assert.match(workspace, /error === 429 \? QUESTION_LIMIT\[1\]/);
+});
 test("a newly asked question moves the answer view to it; the initial list does not override a saved choice", () => {
   assert.match(source, /const last = props\.runs\.at\(-1\)\?\.id \?\? null, previous = newestRun\.current; newestRun\.current = last;/);
   assert.match(source, /previous === null \|\| previous === last \|\| actionLock\.current\) return;/);
