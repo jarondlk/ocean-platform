@@ -1,13 +1,14 @@
 # Starter questions — draft for review
 
-Drafted 2026-11-30. **Not reviewed and not yet run on the live beta.**
+Drafted 2026-11-30. **Not reviewed.** Question 8 has run on the live beta through the guided builder.
 
 Research accepts a fixed set of exact questions, not free text
 (`orchestration/research_controller_scope.py`, `_parse_question`). The guided
 builder writes these questions; `tests/test_guided_question_contract.py` checks
 each template against the server parser. With synthetic data and a scripted
 tool call, each question type completed in the real controller. That does not
-show that the live model picks the right tool or that live answers are right.
+show that the live model picks the right tool or that live answers are right;
+only question 8 has been checked live.
 
 | # | Choice in the builder | Data | Reference result |
 |---|---|---|---|
@@ -18,7 +19,7 @@ show that the live model picks the right tool or that live answers are right.
 | 5 | What does it cover? | Metagenome | To compute from the source |
 | 6 | What is this dataset? | MUR SST | MUR v04.1, 0.05° grid, °C, not reviewed ([signed-in check](../answers-20261127/answers-signed-in-check.json)); already answered live from a typed question |
 | 7 | What does it cover? | MUR SST | To compute from the source |
-| 8 | How many temperature values? | MUR SST | To compute from the source |
+| 8 | How many temperature values? | MUR SST | 1,455 daily regional values ([saved beforehand](guided-question-plan.json)); the live answer matched ([result](guided-question-live.json)). The source file was not recounted |
 | 9 | Lowest, highest and average of the stored values | MUR SST | To compute from the source; reviewer to confirm the plain average is not misleading |
 | 10 | What is this dataset? | One eDNA dataset | Marked as inventory only; no species or community conclusion |
 
