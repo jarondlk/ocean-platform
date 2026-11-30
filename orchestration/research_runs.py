@@ -14,7 +14,7 @@ import uuid
 
 import config
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from api.auth import CurrentUser, current_user_from_model
@@ -363,17 +363,27 @@ class ResearchRunService:
             ResearchRun.user_id == actor.id, ResearchRun.investigation_id == investigation.id,
             ResearchRun.conversation_id == conversation.id).distinct()).all()
         policies = [(sid, self.investigations.catalogue.resolver.resolve(actor, sid).revision) for sid in sorted(snapshots)]
-        access_epoch = [catalogue_access_binding(actor), policies]
+        # Newest first, so the first page always holds the latest questions. The
+        # order is part of the witness: cursors from another order are rejected.
+        access_epoch = [catalogue_access_binding(actor), policies, "created_at_desc"]
         cursor = data.get("cursor")
         if cursor:
             try:
                 before, witness = cursor.split(".", 1)
                 if witness != _hash([access_epoch, str(investigation.id), str(conversation.id), before]):
                     raise ValueError()
-                statement = statement.where(ResearchRun.id > uuid.UUID(before))
+                anchor_id = uuid.UUID(before)
+                anchor_time = session.scalar(select(ResearchRun.created_at).where(ResearchRun.id == anchor_id,
+                    ResearchRun.user_id == actor.id, ResearchRun.investigation_id == investigation.id,
+                    ResearchRun.conversation_id == conversation.id))
+                if anchor_time is None:
+                    raise ValueError()
+                statement = statement.where(or_(ResearchRun.created_at < anchor_time,
+                    and_(ResearchRun.created_at == anchor_time, ResearchRun.id < anchor_id)))
             except (ValueError, AttributeError):
                 raise ResearchRunError("invalid_request", 422) from None
-        identities = session.scalars(statement.order_by(ResearchRun.id).limit(data["limit"] + 1)).all()
+        identities = session.scalars(statement.order_by(
+            ResearchRun.created_at.desc(), ResearchRun.id.desc()).limit(data["limit"] + 1)).all()
         page, page_ids, size = [], [], 0
         for identity in identities[:data["limit"]]:
             run = session.get(ResearchRun, identity)

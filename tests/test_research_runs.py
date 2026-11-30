@@ -204,6 +204,31 @@ def test_cancel_and_complete_are_irreversible_and_continue_is_linked(actual):
     assert checked(actual, "cancel", {**actual.address(child), "idempotency_key": str(uuid.uuid4())})["run"] == complete
 
 
+def test_history_lists_newest_first_across_pages_with_stable_ties(actual):
+    request = actual.request()
+    address = {key: request[key] for key in ("investigation_id", "conversation_id")}
+    moments = []
+    for count in (1, 2, 1, 2, 1):
+        moments.append([checked(actual, "submit", {**request, "idempotency_key": str(uuid.uuid4())})["run"]["id"]
+                        for _ in range(count)])
+        actual.clock.advance(60)
+    expected = [identity for moment in reversed(moments) for identity in sorted(moment, reverse=True)]
+    for limit in (1, 2, 3, 500):
+        seen, cursor = [], None
+        while True:
+            page = checked(actual, "list", {**address, "limit": limit, **({"cursor": cursor} if cursor else {})})
+            seen += [item["id"] for item in page["items"]]
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+        assert seen == expected
+    # A question asked between two page reads neither repeats nor hides older ones.
+    first = checked(actual, "list", {**address, "limit": 2})
+    checked(actual, "submit", {**request, "idempotency_key": str(uuid.uuid4())})
+    rest = checked(actual, "list", {**address, "limit": 500, "cursor": first["next_cursor"]})
+    assert [item["id"] for item in first["items"] + rest["items"]] == expected
+
+
 def test_history_events_and_policy_epoch_cursor(actual):
     request = actual.request()
     runs = [checked(actual, "submit", {**request, "idempotency_key": str(uuid.uuid4())})["run"] for _ in range(3)]
