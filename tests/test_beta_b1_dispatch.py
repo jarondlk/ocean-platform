@@ -279,7 +279,8 @@ def test_incomplete_duplicate_looping_or_empty_task_listing_refused(pages):
 
 @pytest.mark.parametrize('state', ['answers_live', 'answers_serving_drift', 'answers_wrong_image',
                                    'answers_frontend', 'answers_frontend_drift', 'answers_frontend_unrecorded',
-                                   'run_order_live', 'run_order_serving_drift', 'run_order_wrong_version'])
+                                   'run_order_live', 'run_order_serving_drift', 'run_order_wrong_version',
+                                   'daily_limit_live', 'daily_limit_serving_drift', 'daily_limit_wrong_version'])
 def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path, monkeypatch, state):
     import hashlib
     import json
@@ -307,7 +308,10 @@ def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path
     receipt['baseline_receipt_sha256'] = hashlib.sha256(b2_raw).hexdigest()
     if state in ('run_order_live', 'run_order_serving_drift'):
         receipt['version'] = 'ocean-beta-run-order-live-v1'
-    prefix = 'RUN_ORDER' if state.startswith('run_order') else 'ANSWERS'
+    if state in ('daily_limit_live', 'daily_limit_serving_drift'):
+        receipt['version'] = 'ocean-beta-daily-limit-live-v1'
+    prefix = ('RUN_ORDER' if state.startswith('run_order')
+              else 'DAILY_LIMIT' if state.startswith('daily_limit') else 'ANSWERS')
     path = tmp_path / 'answers.json'
     raw = json.dumps(receipt).encode()
     path.write_bytes(raw)
@@ -347,7 +351,7 @@ def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path
         recorded = {} if state == 'answers_frontend_unrecorded' else {'12': (ui_path, hashlib.sha256(ui_path.read_bytes()).hexdigest())}
         monkeypatch.setattr(delivery, 'ANSWERS_FRONTEND', recorded)
     cloud = type('Cloud', (), {'request': lambda _, url, **__: services[url.split('/v2/', 1)[1]]})()
-    if state in ('answers_live', 'answers_frontend', 'run_order_live'):
+    if state in ('answers_live', 'answers_frontend', 'run_order_live', 'daily_limit_live'):
         assert delivery.verify_b2_deployment(cloud).endswith('ocean-v1-beta-research-controller')
     else:
         with pytest.raises(delivery.guard.Rejected):
