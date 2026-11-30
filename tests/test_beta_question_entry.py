@@ -4,7 +4,8 @@ import json
 import pytest
 
 from api.v1_beta_question_entry import validate_environment
-from api.v1_beta_question_services import load_question_configuration
+from api.v1_beta_question_services import load_question_configuration, load_research_daily_limit
+from api.v1_host import RESEARCH_DAILY_LIMIT_ENV
 from tests.test_cloud_research_dispatch import cloud_settings
 
 
@@ -51,3 +52,27 @@ def test_configuration_has_exactly_one_bounded_explicit_source(tmp_path):
                    {"document_json": '{"cloud":{},"cloud":{},"model":{}}'}, {"document_json": "x" * 16385}]:
         with pytest.raises(ValueError):
             load_question_configuration(**kwargs)
+
+
+def daily_limit_configuration(**overrides):
+    return {"version": "ocean-v1-beta-research-daily-limit-v1", "questions": 2, "answers": 1, **overrides}
+
+
+def test_daily_limit_is_optional_and_serving_only():
+    assert load_research_daily_limit(environment()) is None
+    raw = json.dumps(daily_limit_configuration())
+    selected = {**environment(), RESEARCH_DAILY_LIMIT_ENV: raw}
+    assert validate_environment(selected, "api") is None
+    assert load_research_daily_limit(selected).questions == 2
+    with pytest.raises(ValueError):
+        validate_environment({**environment("controller"), RESEARCH_DAILY_LIMIT_ENV: raw}, "controller")
+
+
+@pytest.mark.parametrize("overrides", [
+    {"questions": 0}, {"questions": 101}, {"questions": True}, {"questions": "2"}, {"answers": 0},
+    {"answers": None}, {"version": "ocean-v1-beta-research-trial-v1"}, {"extra_key": "refused"},
+])
+def test_daily_limit_rejects_unbounded_or_ambiguous_configuration(overrides):
+    with pytest.raises(ValueError):
+        load_research_daily_limit({**environment(),
+            RESEARCH_DAILY_LIMIT_ENV: json.dumps(daily_limit_configuration(**overrides))})

@@ -141,8 +141,8 @@ def create_from_environment():
     provider calls start at import, startup or health checks.
     """
     import os
-    from api.v1_host import HostConfigurationError, create_from_environment as create_api
-    if os.environ.get("OCEAN_V1_CATALOGUE_MODE") != "sealed-gcs-research-v1":
+    from api.v1_host import RESEARCH_DAILY_LIMIT_ENV, HostConfigurationError, create_from_environment as create_api
+    if os.environ.get("OCEAN_V1_CATALOGUE_MODE") != "sealed-gcs-research-v1" or RESEARCH_DAILY_LIMIT_ENV in os.environ:
         raise HostConfigurationError("Explicit private beta research mode required")
     host = create_api()
     try:

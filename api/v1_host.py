@@ -54,6 +54,7 @@ from orchestration.research_experiments import ResearchExperimentService
 from orchestration.research_runs import ResearchRunService
 
 MIGRATION_HEAD = '20261027_0021'
+RESEARCH_DAILY_LIMIT_ENV = 'OCEAN_V1_RESEARCH_DAILY_LIMIT_JSON'
 EXECUTION_FLAGS = (
     'ENABLE_V1_RESEARCH_CONTROLLER', 'ENABLE_V1_RESEARCH_DISPATCH',
     'ENABLE_V1_SYNTHESIS', 'ENABLE_V1_EXPERIMENT_DISPATCH',
@@ -419,6 +420,9 @@ def catalogue_services_from_environment(settings, secret, environ, *, session_fa
     Missing configuration retains the existing unavailable-service behavior.
     """
     path = environ.get('OCEAN_V1_CATALOGUE_CONFIG')
+    if RESEARCH_DAILY_LIMIT_ENV in environ and (
+            path is None or environ.get('OCEAN_V1_CATALOGUE_MODE') != 'sealed-gcs-research-v1'):
+        raise HostConfigurationError('Research admission limits require the beta Research catalogue')
     if path is None:
         return None
     from api.v1_catalogue_host import load_empty_catalogue, load_snapshot_catalogue
@@ -434,12 +438,14 @@ def catalogue_services_from_environment(settings, secret, environ, *, session_fa
     catalogue, browser = loader(path, project_id=settings.project_id,
         site_id=settings.site_id, cursor_key=key, **kwargs)
     if mode == 'sealed-gcs-research-v1':
-        from api.v1_beta_question_services import load_question_configuration, compose_beta_question_services
+        from api.v1_beta_question_services import (compose_beta_question_services, load_question_configuration,
+            load_research_daily_limit)
         cloud_settings, model_settings = load_question_configuration(environ.get('OCEAN_V1_RESEARCH_CONFIG'),
             document_json=environ.get('OCEAN_V1_RESEARCH_CONFIG_JSON'))
         return compose_beta_question_services(session_factory=session_factory,
             catalogue_service=catalogue, catalogue_browser=browser,
-            cloud_settings=cloud_settings, model_settings=model_settings)
+            cloud_settings=cloud_settings, model_settings=model_settings,
+            daily_limit=load_research_daily_limit(environ))
     if mode == 'sealed-gcs-context-v1':
         from api.v1_beta_research_host import compose_beta_context_services
         return compose_beta_context_services(session_factory=session_factory, site_id=settings.site_id,

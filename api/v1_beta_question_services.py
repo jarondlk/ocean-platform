@@ -6,20 +6,24 @@ services never dispatches an outbox or calls a provider.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
+import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select, text
 
 import config
 from api.v1_beta_research_host import SITE_ID, compose_beta_context_services
-from api.v1_host import HostConfigurationError, V1ReadServices
+from api.v1_host import HostConfigurationError, RESEARCH_DAILY_LIMIT_ENV, V1ReadServices
+from db.app_models import ResearchAnswerJob, ResearchRun
 from orchestration.beta_vertex_research import BetaVertexResearchRuntime
 from orchestration.cloud_research_dispatch import CloudResearchQueue, CloudResearchSettings, PROJECT
 from orchestration.research_answers import ResearchAnswerError, ResearchAnswerService
 from orchestration.research_controller import ResearchController
 from orchestration.research_evidence import ResearchEvidenceService
-from orchestration.research_runs import ResearchRunService
+from orchestration.research_runs import ResearchRunError, ResearchRunService
 from ingestion.beta_catalogue_retention import BetaResearchRetentionStore
 
 QUESTION_MUTATION_PATHS = frozenset({
@@ -34,6 +38,59 @@ class BetaModelSettings(BaseModel):
     model: Literal["gemini-3.8-flash"]
     location: Literal["global"]
     max_output_tokens: Literal[4096]
+
+
+def _admission_lock(session):
+    # Serialize new admissions until commit across API instances. The next
+    # count must see the preceding transaction's durable rows.
+    if session.get_bind().dialect.name == "postgresql":
+        if session.connection().get_isolation_level() != "READ COMMITTED":
+            raise ResearchRunError()
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('ocean-v1-beta-research-trial-v1', 0))"))
+
+
+def _require_below(session, model, since, limit):
+    admitted = select(model.created_at).where(model.created_at >= since).limit(limit).subquery()
+    if session.scalar(select(func.count()).select_from(admitted)) >= limit:
+        raise ResearchRunError("budget_exhausted", 429)
+
+
+class BetaResearchDailyLimit(BaseModel):
+    """Site-wide limits on new questions and answers in any rolling 24 hours.
+
+    Rolling, so a reset time cannot admit two allowances back to back. A
+    clarification continues work that was already counted, inside that run's
+    own step and model-call budget. A continuation is a new, counted question.
+    """
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+    version: Literal["ocean-v1-beta-research-daily-limit-v1"]
+    questions: int = Field(ge=1, le=100)
+    answers: int = Field(ge=1, le=100)
+
+    def admit(self, session, clock, kind, run):
+        _admission_lock(session)
+        now = clock(session)
+        if kind == "clarify":
+            return now
+        model, limit = {"run": (ResearchRun, self.questions), "answer": (ResearchAnswerJob, self.answers)}[kind]
+        _require_below(session, model, now - timedelta(days=1), limit)
+        return now
+
+
+def load_research_daily_limit(environ):
+    from api.v1_host import _unique
+
+    if RESEARCH_DAILY_LIMIT_ENV not in environ:
+        return None
+    try:
+        raw = environ[RESEARCH_DAILY_LIMIT_ENV]
+        if (environ.get("OCEAN_V1_CATALOGUE_MODE") != "sealed-gcs-research-v1"
+                or environ.get("OCEAN_V1_DATABASE_USER") != "ocean_v1_serving"
+                or type(raw) is not str or len(raw.encode()) > 1024):
+            raise ValueError("Explicit serving-only admission required")
+        return BetaResearchDailyLimit.model_validate(json.loads(raw, object_pairs_hook=_unique))
+    except (KeyError, ValueError, TypeError, RecursionError):
+        raise HostConfigurationError("Explicit beta Research admission unavailable") from None
 
 
 class BetaResearchRunService(ResearchRunService):
@@ -149,9 +206,11 @@ def question_execution_fence(environ=None):
 
 
 def compose_beta_question_services(*, session_factory, catalogue_service, catalogue_browser,
-                                   cloud_settings, model_settings):
+                                   cloud_settings, model_settings, daily_limit=None):
     if not isinstance(cloud_settings, CloudResearchSettings) or not isinstance(model_settings, BetaModelSettings):
         raise HostConfigurationError("Explicit beta cloud and model configuration required")
+    if daily_limit is not None and type(daily_limit) is not BetaResearchDailyLimit:
+        raise HostConfigurationError("Explicit beta Research daily limit required")
     if not isinstance(catalogue_service.resolver.store, BetaResearchRetentionStore):
         raise HostConfigurationError("Explicit evidence retention authority required")
     from api.v1_catalogue_host import _activation
@@ -175,7 +234,8 @@ def compose_beta_question_services(*, session_factory, catalogue_service, catalo
         runtime=runtime, model=model_settings.model, runtime_identity=identity)
     runs = BetaResearchRunService(session_factory=session_factory, site_id=SITE_ID,
         investigations=investigations, controller_factory=factory,
-        queue=CloudResearchQueue(settings=cloud_settings, kind="run"), owner_locker=lock_research_owner)
+        queue=CloudResearchQueue(settings=cloud_settings, kind="run"), owner_locker=lock_research_owner,
+        admission=daily_limit.admit if daily_limit is not None else None)
     evidence = BetaResearchEvidenceService(session_factory=session_factory, site_id=SITE_ID,
         investigations=investigations, runs=runs)
     answers = BetaResearchAnswerService(evidence=evidence, queue=CloudResearchQueue(settings=cloud_settings, kind="answer"),

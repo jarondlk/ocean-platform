@@ -3,6 +3,7 @@
 No provider, GCS, Cloud Tasks or production SQL operation is performed here.
 """
 import base64
+from datetime import datetime, timedelta
 import hashlib
 import json
 import time
@@ -13,9 +14,10 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 import pytest
 
-from api.v1_beta_question_services import BetaModelSettings, compose_beta_question_services
+from api.v1_beta_question_services import BetaModelSettings, BetaResearchDailyLimit, compose_beta_question_services
 from api.v1_host import HostConfigurationError, create_host_app
 from api.v1_research_controller_host import create_controller_app
+from tests.test_beta_question_entry import daily_limit_configuration
 from tests.test_beta_research_host import context as context
 from tests.test_beta_snapshot_catalogue import sealed as sealed
 from tests.test_cloud_research_dispatch import Transport, cloud_settings
@@ -84,7 +86,7 @@ def private_app(questions, **claims):
         token_verifier=lambda token, audience: invoker(bundle.cloud_settings, **claims))
 
 
-def submitted(questions):
+def submission_request(questions):
     bundle, actor, _, sealed = questions
     investigation = bundle.investigation_service.invoke("create", {"name": "Synthetic research integration",
         "snapshot_id": sealed[2]["index_id"], "scope": {"version": 1, "sources": {
@@ -94,10 +96,15 @@ def submitted(questions):
     conversation = bundle.investigation_service.invoke("conversations/create", {
         "investigation_id": investigation["investigation"]["id"], "name": "Synthetic question",
         "idempotency_key": str(uuid.uuid4())}, actor)["conversation"]
-    request = {"investigation_id": investigation["investigation"]["id"], "conversation_id": conversation["id"],
+    return {"investigation_id": investigation["investigation"]["id"], "conversation_id": conversation["id"],
         "revision_id": investigation["context"]["id"], "expected_snapshot_id": investigation["context"]["snapshot_id"],
         "expected_payload_sha256": investigation["context"]["payload_sha256"], "question": "Count all datasets",
         "idempotency_key": str(uuid.uuid4())}
+
+
+def submitted(questions):
+    _, actor, _, _ = questions
+    request = submission_request(questions)
     with TestClient(public_app(questions), base_url="http://127.0.0.1:8000") as client:
         bootstrap = client.get("/v1/runtime", headers=headers(actor, sub="subject-1"))
         assert bootstrap.status_code == 200, bootstrap.text
@@ -106,6 +113,47 @@ def submitted(questions):
         response = client.post("/research/runs/submit", json=request, headers=headers(actor, sub="subject-1"))
         assert response.status_code == 200, response.text
         return response.json()["run"]
+
+
+def test_daily_limit_is_rolling_and_keeps_replays_and_clarifications(questions):
+    bundle, actor, factory, _ = questions
+    limit = BetaResearchDailyLimit.model_validate(daily_limit_configuration())
+    start = now = datetime.fromisoformat("2026-11-24T23:00:00Z")
+    bundle.research_run_service.admission = limit.admit
+    bundle.research_run_service.db_clock = lambda: now
+    auth = headers(actor, sub="subject-1")
+    worker_auth = {"Authorization": "Bearer synthetic-test", "Content-Type": "application/json"}
+    request = submission_request(questions)
+    with (TestClient(public_app(questions), base_url="http://127.0.0.1:8000") as client,
+          TestClient(private_app(questions)) as worker):
+        def ask():
+            payload = {**request, "idempotency_key": str(uuid.uuid4())}
+            return payload, client.post("/research/runs/submit", json=payload, headers=auth)
+
+        runs = []
+        for index in range(limit.questions):
+            now = start + timedelta(hours=2 * index)  # The second falls on the next UTC day.
+            payload, response = ask()
+            assert response.status_code == 200, response.text
+            runs.append(response.json()["run"]["id"])
+            task = bundle.research_run_service.queue._session.task
+            response = worker.post("/internal/research/run", content=base64.b64decode(task["httpRequest"]["body"]), headers=worker_auth)
+            assert response.status_code == 200, response.text
+        denied = ask()[1]
+        assert denied.status_code == 429 and denied.json()["error"]["code"] == "budget_exhausted"
+        replay = client.post("/research/runs/submit", json=payload, headers=auth)
+        assert replay.status_code == 200 and replay.json()["run"]["id"] == runs[1]
+        binding = {key: request[key] for key in ("investigation_id", "conversation_id")}
+        answers = [client.post("/research/answers/submit", json={**binding, "run_id": run, "input_version": 1,
+            "locale": "en", "idempotency_key": str(uuid.uuid4())}, headers=auth) for run in runs]
+        assert [item.status_code for item in answers] == [200, 429]
+        with factory.begin() as session:
+            assert limit.admit(session, lambda _: now, "clarify", None) == now
+        now = start + timedelta(days=1)
+        assert ask()[1].status_code == 429
+        # One question has left the rolling window, so exactly one more is admitted.
+        now += timedelta(seconds=1)
+        assert [ask()[1].status_code for _ in range(2)] == [200, 429]
 
 
 def test_question_is_durable_before_private_delivery_and_answer_reopens(questions):
