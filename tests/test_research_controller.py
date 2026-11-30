@@ -638,6 +638,43 @@ def test_actual_registered_sst_count_keeps_native_scope_and_receipt(actual):
     assert result.observations[-1].input_count >= 1
 
 
+@pytest.mark.parametrize(
+    "family,table",
+    [
+        ("ctd", "casts"),
+        ("ctd", "depth_observations"),
+        ("metagenome", "collections"),
+        ("metagenome", "run_qc"),
+    ],
+)
+def test_actual_table_count_completes_only_for_the_named_table(actual, family, table):
+    identity = actual.retained.dataset_ids[family]
+
+    def count(parameters):
+        return tool(
+            "catalogue.query",
+            operation_id="c13.operation",
+            operation_version="c13-v1",
+            input_ids=[identity],
+            parameters={
+                "operation_id": "c10.count",
+                "operation_version": "c10-v1",
+                "parameters": parameters,
+            },
+        )
+
+    question = f'Run operation "c10.count" version "c10-v1" table "{table}" on dataset "{identity}"'
+    result = actual.controller(FakeRuntime([count({"table": table})])).execute(
+        actual.request(question)
+    )
+    assert result.outcome == "completed" and result.completion.complete
+    assert result.observations[-1].query_completion == "complete"
+    result = actual.controller(FakeRuntime([count({"table": "kraken_abundance"})])).execute(
+        actual.request(question)
+    )
+    assert result.outcome != "completed" and not result.completion.complete
+
+
 def test_actual_edna_unknown_coverage_never_completes_from_retained_row_counts(actual):
     identity = actual.retained.dataset_ids["edna_metabarcoding"]
     runtime = FakeRuntime([tool("catalogue.coverage", object_id=identity)])

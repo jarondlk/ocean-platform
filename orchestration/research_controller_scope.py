@@ -321,6 +321,9 @@ _COUNT = (
     r"(?:現在のコンテキストの|利用可能な)?データセット数を数えてください",
     r"(?:現在のコンテキストの|利用可能な)?データセットはいくつありますか",
 )
+# C10 counts need a table role. Only these complete, method-free roles may be
+# named; validate_action then requires the same role in the executed request.
+_COUNT_TABLES = {"casts", "depth_observations", "collections", "run_qc"}
 _QUOTED = r'(?:"(?P<en>[^"\r\n]+)"|「(?P<ja>[^「」\r\n]+)」)'
 _FIND = re.compile(
     r"(?:find (?:object|dataset) "
@@ -335,7 +338,7 @@ _COVERAGE = re.compile(
     re.I,
 )
 _OPERATION = re.compile(
-    r'run operation "(?P<operation>[A-Za-z0-9._:-]+)" version "(?P<version>[A-Za-z0-9._:-]+)" on dataset "(?P<target>[^"\r\n]+)"',
+    r'run operation "(?P<operation>[A-Za-z0-9._:-]+)" version "(?P<version>[A-Za-z0-9._:-]+)"(?: table "(?P<table>[a-z_]+)")? on dataset "(?P<target>[^"\r\n]+)"',
     re.I,
 )
 
@@ -393,13 +396,19 @@ def _parse_question(question):
             return intent, target, qualifiers, None
     match = _OPERATION.fullmatch(base)
     if match and match["operation"] in _NATIVE.get(match["version"], set()):
+        operation = {
+            "operation_id": match["operation"],
+            "operation_version": match["version"],
+        }
+        if match["table"] is not None:
+            if (
+                match["operation"] != "c10.count"
+                or match["table"] not in _COUNT_TABLES
+            ):
+                return "unresolved", None, {}, None
+            operation["parameters"] = {"table": match["table"]}
         _identifier.validate_python(match["target"])
-        return (
-            "registered_operation",
-            match["target"],
-            qualifiers,
-            {"operation_id": match["operation"], "operation_version": match["version"]},
-        )
+        return "registered_operation", match["target"], qualifiers, operation
     return "unresolved", None, {}, None
 
 

@@ -306,6 +306,12 @@ def test_late_exact_ids_and_coverage_never_become_top_k_search(rank, template, i
         'Count datasets where ctd.bay="Hokkaido"',
         "Count datasets where remote_sensing.lat_min=true",
         'Run operation "c10.delete" version "c10-v1" on dataset "x"',
+        'Run operation "c10.count" version "c10-v1" table "kraken_abundance" on dataset "x"',
+        'Run operation "c10.count" version "c10-v1" table "Casts" on dataset "x"',
+        'Run operation "c10.count" version "c10-v1" table "" on dataset "x"',
+        'Run operation "c10.count" version "c10-v1" table "casts" table "run_qc" on dataset "x"',
+        'Run operation "c10.summary" version "c10-v1" table "casts" on dataset "x"',
+        'Run operation "c11.count" version "c11-v1" table "casts" on dataset "x"',
     ],
 )
 def test_every_unknown_qualifier_or_ambiguous_population_requires_clarification(
@@ -679,6 +685,24 @@ def test_dispatch_forces_snapshot_scope_and_strict_public_fields(patch):
     result = resolve_scope(frozen(), "Count datasets")
     with pytest.raises(ValueError):
         validate_action(result, "catalogue.open", {"object_id": DATASET, **patch})
+
+
+@pytest.mark.parametrize(
+    "table", ["casts", "depth_observations", "collections", "run_qc"]
+)
+def test_count_table_is_bound_to_the_executed_request(table):
+    question = f'Run operation "c10.count" version "c10-v1" table "{table}" on dataset "{DATASET}"'
+    result = resolve_scope(frozen(), question)
+    assert result.status == "ready" and result.intent == "registered_operation"
+    accepted = validate_action(
+        result, "catalogue.query", native_request(DATASET, parameters={"table": table})
+    )
+    assert accepted["parameters"]["parameters"] == {"table": table}
+    for parameters in [{}, {"table": "other"}, {"table": table, "taxon": "x"}]:
+        with pytest.raises(ScopeGuardError):
+            validate_action(
+                result, "catalogue.query", native_request(DATASET, parameters=parameters)
+            )
 
 
 def test_descriptive_native_operation_is_exactly_registered_and_detached():
