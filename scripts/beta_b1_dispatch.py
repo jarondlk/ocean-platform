@@ -62,15 +62,18 @@ RUN_ORDER_CONTROLLER_GENERATION = '12'
 DAILY_LIMIT_RECEIPT = rollout.ROOT / 'docs/plans/ocean-v1/beta/usable-20261130/daily-limit-live.json'
 DAILY_LIMIT_RECEIPT_SHA256 = 'd960d97a29187657ab8b9b0b19cf50144cf0d9df57c87605a2bf35630b86731d'
 DAILY_LIMIT_CONTROLLER_GENERATION = '13'
-# Frontend-only serving generations on top of the answers deployment: generation -> (receipt, sha256).
+# Frontend-only serving generations on top of an API image deployment: generation -> (receipt, sha256).
+# Each receipt names the exact API image receipt it builds on.
 ANSWERS_FRONTEND = {
     '80': (rollout.ROOT / 'docs/plans/ocean-v1/beta/ui-20261129/frontend-answers-view-live.json',
            'f0cb47bb5edf35dfe57cc9ab7aa83dcb497d4d80cf2db93dce032c3a4a8407cd'),
+    '83': (rollout.ROOT / 'docs/plans/ocean-v1/beta/usable-20261130/frontend-edna-label-live.json',
+           '0302a60a3966aa4a57fb3e7379feea70d417813ce5555247189f1d6a54d19901'),
 }
 
 
-def qualified_answers_serving(service, original):
-    """Qualify a frontend-only serving generation against the answers serving configuration."""
+def qualified_answers_serving(service, original, base_sha256):
+    """Qualify a frontend-only serving generation against its API image receipt."""
     generation = str(service['generation'])
     guard.require(generation in ANSWERS_FRONTEND)
     path, digest = ANSWERS_FRONTEND[generation]
@@ -80,7 +83,7 @@ def qualified_answers_serving(service, original):
     selection = receipt['deployment']
     guard.require(receipt['version'] == 'ocean-beta-answers-frontend-live-v1'
                   and receipt['project'] == rollout.PROJECT and receipt['region'] == rollout.REGION
-                  and receipt['answers_receipt_sha256'] == ANSWERS_RECEIPT_SHA256
+                  and receipt['answers_receipt_sha256'] == base_sha256
                   and str(selection['generation']) == generation
                   and selection['only_frontend_image_and_revision_changed'] is True
                   and selection['baseline_configuration_sha256'] == original['configuration_sha256'])
@@ -95,7 +98,7 @@ def qualified_answers_serving(service, original):
 
 
 def answers_deployment(cloud):
-    """The API image receipt pinned for the live controller generation, else None."""
+    """The API image receipt and its pin for the live controller generation, else None."""
     controller = cloud.request(f'https://run.googleapis.com/v2/{rollout.PREFIX}/services/ocean-v1-beta-research-controller')
     generation = str(controller['generation'])
     if generation == ANSWERS_CONTROLLER_GENERATION:
@@ -114,7 +117,7 @@ def answers_deployment(cloud):
                   and receipt['baseline_receipt_sha256'] == B2_RECEIPT_SHA256
                   and str(receipt['research_controller']['generation']) == generation
                   and receipt['research_controller']['new_image'] == receipt['serving']['new_image'] == receipt['image'])
-    return receipt
+    return receipt, digest
 
 
 def qualified_b2_serving(service, original):
@@ -184,14 +187,16 @@ def verify_b2_deployment(cloud):
     if answers is not None:
         # Both services must match the answers receipt exactly; no other serving
         # generation is qualified on the new image.
-        receipt, image = answers, answers['image']
+        receipt, base_sha256 = answers
+        image = receipt['image']
     for kind, slug, key in (('serving', 'ocean-v1-beta-serving', 'serving'),
                             ('controller', 'ocean-v1-beta-research-controller', 'research_controller')):
         name = f'{rollout.PREFIX}/services/{slug}'
         selection = receipt[key]
         service = cloud.request('https://run.googleapis.com/v2/' + name)
         if kind == 'serving' and str(service['generation']) != str(selection['generation']):
-            selection = (qualified_b2_serving if answers is None else qualified_answers_serving)(service, selection)
+            selection = (qualified_b2_serving(service, selection) if answers is None
+                         else qualified_answers_serving(service, selection, base_sha256))
         revision = selection['revision']
         active, = service['trafficStatuses']
         guard.require(service['name'] == name
