@@ -54,6 +54,10 @@ B2_SUPPORT_GENERATION = '78'
 ANSWERS_RECEIPT = rollout.ROOT / 'docs/plans/ocean-v1/beta/answers-20261127/answers-live.json'
 ANSWERS_RECEIPT_SHA256 = 'e14e795fa62143114d77bfa71874e9d6c7740cdbfa7e4171eac016e77b0f25c5'
 ANSWERS_CONTROLLER_GENERATION = '11'
+# Newest-first run list API image on both services (controller generation 12, serving 81).
+RUN_ORDER_RECEIPT = rollout.ROOT / 'docs/plans/ocean-v1/beta/run-order-20261130/run-order-live.json'
+RUN_ORDER_RECEIPT_SHA256 = '712622409791557d2628211f8db497bdca208b56f50d6ef3d899e0837163c8ab'
+RUN_ORDER_CONTROLLER_GENERATION = '12'
 # Frontend-only serving generations on top of the answers deployment: generation -> (receipt, sha256).
 ANSWERS_FRONTEND = {
     '80': (rollout.ROOT / 'docs/plans/ocean-v1/beta/ui-20261129/frontend-answers-view-live.json',
@@ -87,17 +91,22 @@ def qualified_answers_serving(service, original):
 
 
 def answers_deployment(cloud):
-    """The answers receipt when the live controller is at its generation, else None."""
+    """The API image receipt pinned for the live controller generation, else None."""
     controller = cloud.request(f'https://run.googleapis.com/v2/{rollout.PREFIX}/services/ocean-v1-beta-research-controller')
-    if str(controller['generation']) != ANSWERS_CONTROLLER_GENERATION:
+    generation = str(controller['generation'])
+    if generation == ANSWERS_CONTROLLER_GENERATION:
+        path, digest, version = ANSWERS_RECEIPT, ANSWERS_RECEIPT_SHA256, 'ocean-beta-answers-live-v1'
+    elif generation == RUN_ORDER_CONTROLLER_GENERATION:
+        path, digest, version = RUN_ORDER_RECEIPT, RUN_ORDER_RECEIPT_SHA256, 'ocean-beta-run-order-live-v1'
+    else:
         return None
-    raw = ANSWERS_RECEIPT.read_bytes()
-    guard.require(hashlib.sha256(raw).hexdigest() == ANSWERS_RECEIPT_SHA256)
+    raw = path.read_bytes()
+    guard.require(hashlib.sha256(raw).hexdigest() == digest)
     receipt = guard.document(raw)
-    guard.require(receipt['version'] == 'ocean-beta-answers-live-v1'
+    guard.require(receipt['version'] == version
                   and receipt['project'] == rollout.PROJECT and receipt['region'] == rollout.REGION
                   and receipt['baseline_receipt_sha256'] == B2_RECEIPT_SHA256
-                  and str(receipt['research_controller']['generation']) == ANSWERS_CONTROLLER_GENERATION
+                  and str(receipt['research_controller']['generation']) == generation
                   and receipt['research_controller']['new_image'] == receipt['serving']['new_image'] == receipt['image'])
     return receipt
 
