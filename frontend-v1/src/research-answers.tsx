@@ -184,6 +184,7 @@ export function AnswerCard({ locale, view, busy, onCancel, onCitation, receipts 
     {job.status === "cancelled" && <p>{say(locale, "Answer preparation was cancelled.", "回答準備はキャンセルされました。")}</p>}
     {answer && <>
       {answer.completion === "partial" && <p className="ra-partial">{say(locale, "Partial answer — some requested work is unresolved.", "途中の回答です。未解決の作業が残っています。")}</p>}
+      {usesEdna(answer.blocks, receipts) && <p className="ra-partial">{say(locale, "Includes eDNA data: inventory only — not yet scientifically reviewed. It does not support conclusions about species or communities.", "eDNAデータを含みます。目録のみで、科学的なレビューは未実施です。種や群集についての結論には使えません。")}</p>}
       {answer.blocks.filter(block => !repeatsQualifications(block, answer.qualifications)).map(block => {
         const authorities = [...new Set(block.receipt_ids.map(id => receipts.find(receipt => receipt.id === id)?.authority).filter(Boolean))].map(authority => authorityLabel(authority!, locale));
         return <section key={block.id} data-answer-kind={block.kind} className="ra-answer-block">
@@ -236,6 +237,12 @@ export function previewCaption(shown: number, total: unknown, locale: Locale): s
   return typeof total === "number" && total >= shown
     ? say(locale, `Showing ${shown} of ${total} rows.`, `${total}行中${shown}行を表示しています。`)
     : say(locale, `Showing ${shown} example ${shown === 1 ? "row" : "rows"} — not the full result.`, `例として${shown}行を表示しています（結果全体ではありません）。`);
+}
+/** Whether an answer shows eDNA records or cites an eDNA (c12) query. */
+export function usesEdna(blocks: readonly { data?: unknown; receipt_ids: readonly string[] }[], receipts: readonly Pick<EvidenceReceipt, "id" | "operation_id">[]): boolean {
+  const cited = new Set(blocks.flatMap(block => block.receipt_ids));
+  return blocks.some(block => (JSON.stringify(block.data) ?? "").includes('"edna_metabarcoding"'))
+    || receipts.some(receipt => cited.has(receipt.id) && (receipt.operation_id ?? "").startsWith("c12."));
 }
 const AUTHORITY_PREFIXES = ["Descriptive result", "Published analysis", "Experimental output", "Source documentation", "記述的な結果", "公開済みの解析", "実験的な出力", "資料"];
 /** The server writes "Label[, Label]: text"; the labels are shown as tags instead. */

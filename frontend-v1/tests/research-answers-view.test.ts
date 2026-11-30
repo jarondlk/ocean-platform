@@ -110,6 +110,12 @@ test("the fixed row-preview sentence is reworded; other text and the table capti
   assert.equal(previewCaption(5, 321, "en"), "Showing 5 of 321 rows."); assert.equal(previewCaption(5, undefined, "en"), "Showing 5 example rows — not the full result.");
   assert.equal(previewCaption(1, undefined, "en"), "Showing 1 example row — not the full result.");
 });
+test("answers with eDNA records or cited eDNA queries are marked; other answers are not", () => {
+  const { usesEdna } = module.exports, receipts = [{ id: "a", operation_id: "c12.count" }, { id: "b", operation_id: "c10.count" }, { id: "c", operation_id: null }];
+  assert.equal(usesEdna([{ data: null, receipt_ids: ["a"] }], receipts), true);
+  assert.equal(usesEdna([{ data: { objects: [{ descriptor: { family: "edna_metabarcoding" } }] }, receipt_ids: ["c"] }], receipts), true);
+  assert.equal(usesEdna([{ data: { family: "ctd" }, receipt_ids: ["b", "c"] }, { receipt_ids: [] }], receipts), false);
+});
 test("a reached daily limit explains itself and keeps saved answers on screen", () => {
   assert.match(source, /if \(statusCode\(error\) === 429\) setNotice\(say\(locale, "OCEAN can't prepare this answer right now\./);
   assert.match(source, /\)\); else failure\(error\); \} \}\n    finally/);
