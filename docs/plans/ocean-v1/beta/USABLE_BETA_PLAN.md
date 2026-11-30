@@ -79,7 +79,8 @@ a reviewed controller change, and free text needs its own design.
 | Step | Owner | Done when |
 |---|---|---|
 | Agree a starter set of ~10 questions (CTD, SST, metagenome) with expected answers ([draft](usable-20261130/STARTER_QUESTIONS.md)) | You + reviewer | Question list and reference results written down |
-| Run them one at a time within the validation allowance; record each outcome | CLI + operator | Each answer matches its reference or the gap is filed |
+| Run them one at a time within the validation allowance; record each outcome | CLI + operator | **1 of 10 run:** question 8 matched (1,455). Each answer matches its reference or the gap is filed |
+| Fix the problems from the first guided question: the stuck answer view, the unreadable count answer and the wrong "not the full result" caption ([result](usable-20261130/guided-question-live.json)) | CLI | A second guided question works without Reload, and its answer states the result in a sentence |
 | Fix clarification and partial-answer cases found | CLI | Re-run passes |
 | Put the verified questions on the welcome screen as examples | CLI | Examples shown in EN/JA |
 | Mark eDNA as "inventory only — not yet scientifically reviewed" in the catalogue and answers | CLI | **Done (gen 83):** catalogue labels checked live; gen 82 wrongly marked an SST answer as eDNA, fixed in gen 83 ([receipt](usable-20261130/frontend-edna-label-live.json)). No live answer that uses eDNA has been checked |
