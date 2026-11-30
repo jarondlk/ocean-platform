@@ -58,6 +58,10 @@ ANSWERS_CONTROLLER_GENERATION = '11'
 RUN_ORDER_RECEIPT = rollout.ROOT / 'docs/plans/ocean-v1/beta/run-order-20261130/run-order-live.json'
 RUN_ORDER_RECEIPT_SHA256 = '712622409791557d2628211f8db497bdca208b56f50d6ef3d899e0837163c8ab'
 RUN_ORDER_CONTROLLER_GENERATION = '12'
+# Daily-limit API image on both services (controller generation 13, serving 82).
+DAILY_LIMIT_RECEIPT = rollout.ROOT / 'docs/plans/ocean-v1/beta/usable-20261130/daily-limit-live.json'
+DAILY_LIMIT_RECEIPT_SHA256 = 'd960d97a29187657ab8b9b0b19cf50144cf0d9df57c87605a2bf35630b86731d'
+DAILY_LIMIT_CONTROLLER_GENERATION = '13'
 # Frontend-only serving generations on top of the answers deployment: generation -> (receipt, sha256).
 ANSWERS_FRONTEND = {
     '80': (rollout.ROOT / 'docs/plans/ocean-v1/beta/ui-20261129/frontend-answers-view-live.json',
@@ -98,6 +102,8 @@ def answers_deployment(cloud):
         path, digest, version = ANSWERS_RECEIPT, ANSWERS_RECEIPT_SHA256, 'ocean-beta-answers-live-v1'
     elif generation == RUN_ORDER_CONTROLLER_GENERATION:
         path, digest, version = RUN_ORDER_RECEIPT, RUN_ORDER_RECEIPT_SHA256, 'ocean-beta-run-order-live-v1'
+    elif generation == DAILY_LIMIT_CONTROLLER_GENERATION:
+        path, digest, version = DAILY_LIMIT_RECEIPT, DAILY_LIMIT_RECEIPT_SHA256, 'ocean-beta-daily-limit-live-v1'
     else:
         return None
     raw = path.read_bytes()
