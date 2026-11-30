@@ -233,7 +233,7 @@ export function plainBlockText(text: string, locale: Locale): string {
 export function previewCaption(shown: number, total: unknown, locale: Locale): string {
   return typeof total === "number" && total >= shown
     ? say(locale, `Showing ${shown} of ${total} rows.`, `${total}行中${shown}行を表示しています。`)
-    : say(locale, `Showing ${shown} example rows — not the full result.`, `例として${shown}行を表示しています（結果全体ではありません）。`);
+    : say(locale, `Showing ${shown} example ${shown === 1 ? "row" : "rows"} — not the full result.`, `例として${shown}行を表示しています（結果全体ではありません）。`);
 }
 const AUTHORITY_PREFIXES = ["Descriptive result", "Published analysis", "Experimental output", "Source documentation", "記述的な結果", "公開済みの解析", "実験的な出力", "資料"];
 /** The server writes "Label[, Label]: text"; the labels are shown as tags instead. */

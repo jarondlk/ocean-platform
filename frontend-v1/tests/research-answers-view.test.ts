@@ -108,6 +108,7 @@ test("the fixed row-preview sentence is reworded; other text and the table capti
   assert.equal(plainBlockText("明示的に追加された、元のスナップショットの補足的な根拠です。保持された行のプレビューです。プレビュー行数は結果全体の件数を表しません。", "ja"), "追加した補足の根拠（元のデータから）。結果の行の例です。一部の抜粋で、結果全体ではありません。");
   assert.equal(plainBlockText("Retained row preview; other text.", "en"), "Retained row preview; other text.");
   assert.equal(previewCaption(5, 321, "en"), "Showing 5 of 321 rows."); assert.equal(previewCaption(5, undefined, "en"), "Showing 5 example rows — not the full result.");
+  assert.equal(previewCaption(1, undefined, "en"), "Showing 1 example row — not the full result.");
 });
 test("a newly asked question moves the answer view to it; the initial list does not override a saved choice", () => {
   assert.match(source, /const last = props\.runs\.at\(-1\)\?\.id \?\? null, previous = newestRun\.current; newestRun\.current = last;/);
