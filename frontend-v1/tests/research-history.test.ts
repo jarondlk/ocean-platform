@@ -68,7 +68,7 @@ test("cached activity without an explicit acknowledgement cannot retain or autho
   const page = await loadResearchRunHistory(options(client, { cached: [run(999, { status: "running" })] }));
   assert.deepEqual(page.runs.map(value => value.id), [uuid(10)]); assert.equal(statuses, 0);
 });
-test("event hydration overlaps at most three runs, preserves list order and keeps each cursor chain sequential", async () => {
+test("event hydration overlaps at most three runs, shows oldest first and keeps each cursor chain sequential", async () => {
   const records = Array.from({ length: 6 }, (_, index) => run(100 + index, { latest_event_cursor: 2 }));
   const waiting: { id: string; after: number; release: () => void }[] = [];
   let active = 0, maximum = 0, published = false;
@@ -83,7 +83,7 @@ test("event hydration overlaps at most three runs, preserves list order and keep
   } });
   const pending = loadResearchRunHistory(options(client)).then(value => { published = true; return value; });
   await settle(); assert.equal(waiting.length, 3); assert.equal(active, 3); assert.equal(published, false);
-  // Resolve in reverse order; results must still match the authorized listing.
+  // Resolve in reverse order; results must still follow the authorized newest-first listing, shown oldest first.
   let released = 0;
   for (let tick = 0; tick < 20 && !published; tick++) {
     const batch = waiting.splice(0).reverse(); released += batch.length;
@@ -91,8 +91,15 @@ test("event hydration overlaps at most three runs, preserves list order and keep
     await settle(); assert.ok(active <= 3);
   }
   const page = await pending;
-  assert.equal(maximum, 3); assert.equal(released, 12); assert.deepEqual(page.runs.map(value => value.id), records.map(value => value.id));
+  assert.equal(maximum, 3); assert.equal(released, 12); assert.deepEqual(page.runs.map(value => value.id), records.map(value => value.id).reverse());
   assert.ok(page.runs.every(value => value.event_cursor === 2 && value.activity.length === 2));
+});
+test("newest-first pages read oldest to newest, earlier pages are added before them and acknowledged off-page runs come first", async () => {
+  const pages: Record<string, { items: ResearchRun[]; next_cursor: string | null }> = { first: { items: [run(105), run(104)], next_cursor: "second" }, second: { items: [run(103), run(102)], next_cursor: "third" } };
+  const client = transport({ list: async request => pages[request.cursor ?? "first"], status: async () => run(101) });
+  const ids = async (count: number) => (await loadResearchRunHistory(options(client, { pages: count, retained: [explicit(run(101)), explicit(run(104))] }))).runs.map(value => value.id);
+  assert.deepEqual(await ids(1), [101, 104, 105].map(uuid));
+  assert.deepEqual(await ids(2), [101, 102, 103, 104, 105].map(uuid));
 });
 for (const change of ["denial", "abort", "navigation"] as const) test(`${change} during concurrent event hydration cancels peers and publishes no partial batch`, async () => {
   const records = Array.from({ length: 6 }, (_, index) => run(100 + index, { latest_event_cursor: 1 }));

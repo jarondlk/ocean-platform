@@ -40,11 +40,14 @@ export async function loadResearchRunHistory(request: RunHistoryRequest): Promis
     cursor = page.next_cursor; if (cursor === null) break;
     if (cursors.has(cursor)) return fail(); cursors.add(cursor);
   }
+  // The server lists newest first; the interface reads oldest to newest.
+  // Acknowledged runs beyond the loaded pages are older, so they come first.
+  const offPage: ResearchRun[] = [];
   for (const item of explicit.values()) {
     if (snapshots.has(item.id)) continue;
     fresh();
     try {
-      const run = await transport.status({ run_id: item.id, ...address }, signal); fresh(); selected(run, item); snapshots.set(run.id, run);
+      const run = await transport.status({ run_id: item.id, ...address }, signal); fresh(); selected(run, item); offPage.push(run);
     } catch (error) {
       fresh(); if (!unavailable(error)) throw error;
       unavailable_ids.push(item.id);
@@ -53,7 +56,7 @@ export async function loadResearchRunHistory(request: RunHistoryRequest): Promis
   // Independent runs can hydrate concurrently. Keep each run's cursor reads
   // ordered, bound transport pressure, and publish only the complete verified
   // batch. A denial/cancellation stops peers and cannot expose partial history.
-  const ordered = [...snapshots.values()], runs = new Array<ResearchRun>(ordered.length);
+  const ordered = [...offPage, ...[...snapshots.values()].reverse()], runs = new Array<ResearchRun>(ordered.length);
   const hydration = new AbortController(), cancel = () => hydration.abort();
   signal.addEventListener("abort", cancel, { once: true });
   if (signal.aborted) cancel();
