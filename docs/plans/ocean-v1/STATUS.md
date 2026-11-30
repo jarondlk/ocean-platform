@@ -29,6 +29,14 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
   submissions, but delivery is paused, so a new question waits until an
   operator dispatches it. After 90 s the page now tells the user the question
   is saved and still waiting.
+- **Free-text questions are not understood.** Research accepts a fixed set of
+  exact questions; anything else stops for clarification before the model runs.
+  A guided question builder is built but **not deployed**. CTD and metagenome
+  counts stay unsupported until a controller change is reviewed
+  ([starter questions](beta/usable-20261130/STARTER_QUESTIONS.md)).
+- **Live Research has no limit on the number of new questions or answers.**
+  Rolling 24-hour limits are built but **not deployed**. Do not resume the queue
+  before they are live and set.
 - **Answers prepared before Nov 27 keep their old technical wording.** New
   answers read plainly — the re-asked MUR question answered "MUR Miyagi
   2020–2023 — … sea-surface temperature from MUR v04.1; 0.05° grid; … values in
@@ -62,4 +70,7 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 - Full cold navigation measured 17.7 s on Nov 16 (accepted as a known
   limitation); the focus-reload fix removes repeated reloads but has not been
   re-measured. On Nov 27 a cold open of a saved answer took about 6.5 s for
-  answer events and 5.5 s for the evidence list.
+  answer events and 5.5 s for the evidence list. On Nov 30 (gen 81, one reload)
+  a saved answer took about 13.8 s: the page waits for each step in turn and
+  shows the answer only after its evidence list is checked. The catalogue took
+  about 6 s, of which 5.1 s was the data version list (11.2 s on Research).

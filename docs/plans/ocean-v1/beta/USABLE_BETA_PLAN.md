@@ -40,7 +40,9 @@ manual dispatch.
 |---|---|---|
 | Show users when delivery is paused ("answers are delayed") instead of an endless "queued" state | CLI | **Partly done (gen 77):** items queued for 90 s show a saved-and-waiting notice. The runtime cannot see the queue, so a true "paused" message needs a server flag set by the operator |
 | Run the live outbox-health check and the exhausted-task recovery trial (B4 open items) | Operator | Both receipts recorded; no stuck explorations or answers |
-| Set queue rate limits and per-day model budget, then resume the queue and Scheduler | Operator | Queue `RUNNING`, Scheduler enabled, limits read back |
+| Rolling 24-hour limits on new questions and answers | CLI | **Built, not deployed:** the live runtime had no such limit. Runtime branch `codex/daily-limit-runtime` (`35c98c2`); the serving API reads `OCEAN_V1_RESEARCH_DAILY_LIMIT_JSON` |
+| Choose the limits and deploy them | Operator decides, CLI deploys | Both services on the new image; limit set on the serving API only and read back |
+| Set queue rate limits, then resume the queue and Scheduler | Operator | Queue `RUNNING`, Scheduler enabled, limits read back |
 | Supervised soak: 10 real questions over 48 h | Operator + CLI | All answered unattended; alerts silent or acted on; cost measured |
 
 ### 2. Answers are readable — blocking
@@ -68,19 +70,25 @@ page of questions is covered by tests only.
 
 ### 3. The answers are right for real questions — blocking
 
+**Found Nov 30:** Research accepts only a fixed set of exact questions, so
+ordinary wording never reaches the model. This blocks "usable" even with
+automatic delivery. A guided question builder (`185791d`, not deployed) offers
+only supported questions. Counts of CTD casts and depth observations still need
+a reviewed controller change, and free text needs its own design.
+
 | Step | Owner | Done when |
 |---|---|---|
-| Agree a starter set of ~10 questions (CTD, SST, metagenome) with expected answers | You + reviewer | Question list and reference results written down |
+| Agree a starter set of ~10 questions (CTD, SST, metagenome) with expected answers ([draft](usable-20261130/STARTER_QUESTIONS.md)) | You + reviewer | Question list and reference results written down |
 | Run them one at a time within the validation allowance; record each outcome | CLI + operator | Each answer matches its reference or the gap is filed |
 | Fix clarification and partial-answer cases found | CLI | Re-run passes |
 | Put the verified questions on the welcome screen as examples | CLI | Examples shown in EN/JA |
-| Mark eDNA as "inventory only — not yet scientifically reviewed" in the catalogue and answers | CLI | Visible wherever eDNA appears |
+| Mark eDNA as "inventory only — not yet scientifically reviewed" in the catalogue and answers | CLI | **Built, not deployed** (`d3b63c8`) |
 
 ### 4. It feels fast enough — important
 
 | Step | Owner | Done when |
 |---|---|---|
-| Re-measure cold navigation and investigation/conversation opening on generation 76 | CLI | Numbers recorded (was 17.7 s full cold navigation) |
+| Re-measure cold navigation and investigation/conversation opening | CLI | **Partly done (gen 81):** saved answer about 13.8 s, catalogue about 6 s, one reload each; full cold navigation not re-measured |
 | Remove duplicate list/snapshot requests and slow first catalogue reads | CLI | Each screen loads in under 5 s on the beta, or the gap is explained |
 
 ### 5. Users can get in and get help — important
