@@ -1,0 +1,23 @@
+{
+  "version": "ocean-beta-run-order-signed-in-check-v1",
+  "checked": "2026-11-30",
+  "project": "ocean-v1-beta-20261101",
+  "deployment_receipt_sha256": "712622409791557d2628211f8db497bdca208b56f50d6ef3d899e0837163c8ab",
+  "serving_generation": 81,
+  "controller_generation": 12,
+  "investigation_id": "1139cbdb-e2c5-4448-87ee-04cf87fcb4b5",
+  "conversation_id": "8f119259-8ed0-43e0-97ea-281f0dfb061c",
+  "method": "Opened the conversation, then loaded its address again (full page load) and read the page",
+  "listed_order": [
+    "ea5ff875-7f50-4934-bc00-079797220454",
+    "d3af5ed0-8323-4042-8832-95264c8423fe"
+  ],
+  "older_question_first": true,
+  "newer_question_marked_asked_again": true,
+  "selected_after_reload": "d3af5ed0-8323-4042-8832-95264c8423fe",
+  "readable_answer_shown": true,
+  "old_retained_object_wording_shown": false,
+  "caption": "Showing 1 example row — not the full result.",
+  "not_exercised_live": "More than one page of questions (cursor paging and Show earlier questions); covered by tests only",
+  "new_questions_or_dispatches": 0
+}
