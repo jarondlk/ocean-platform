@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { readableQuestion } from "./guided-questions";
 import { ResearchHistoryScheduler } from "./research-history-scheduler";
 import { loadAnswerHistory } from "./research-answer-history";
 import { answerActive, mergeAnswerSnapshot, useLongWait, type AnswerView } from "./research-answer-state";
@@ -221,7 +222,7 @@ export function AnswerCard({ locale, view, busy, onCancel, onCitation, receipts 
 /** "2. Question — Completed"; repeated questions also get "(asked again)" so options differ. */
 export function runOptionLabel(runs: readonly Pick<ResearchRun, "question" | "status">[], index: number, locale: Locale): string {
   const run = runs[index], repeat = runs.slice(0, index).some(item => item.question === run.question);
-  return `${index + 1}. ${run.question}${repeat ? say(locale, " (asked again)", "（再質問）") : ""} — ${runStatusLabel(run.status, locale)}`;
+  return `${index + 1}. ${readableQuestion(run.question, locale)}${repeat ? say(locale, " (asked again)", "（再質問）") : ""} — ${runStatusLabel(run.status, locale)}`;
 }
 function runStatusLabel(status: string, locale: Locale): string { const labels: Record<string, readonly [string, string]> = { queued: ["Waiting", "待機中"], running: ["Working", "処理中"], completed: ["Finished", "完了"], partial: ["Partly finished", "一部完了"], failed: ["Failed", "失敗"], cancelled: ["Cancelled", "キャンセル済み"], awaiting_clarification: ["Needs your reply", "返信が必要"], awaiting_approval: ["Needs approval", "承認待ち"] }; return labels[status]?.[locale === "en" ? 0 : 1] ?? status; }
 const ROW_PREVIEW = ["Retained row preview; preview length is not the result population.", "保持された行のプレビューです。プレビュー行数は結果全体の件数を表しません。"];

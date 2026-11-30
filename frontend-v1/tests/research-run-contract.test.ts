@@ -185,8 +185,8 @@ const activityModule = { exports: {} as {
   LongWaitNotice: ComponentType<{ locale: "en" | "ja"; kind: "question" | "answer" }>;
 } };
 const compiled = ts.transpileModule(readFileSync(new URL("../src/research-activity.tsx", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
-const answerState = await import("../src/research-answer-state.ts");
-new Function("require", "module", "exports", compiled)((name: string) => name === "./research-run-contract" ? contract : name === "./research-answer-state" ? answerState : name.endsWith(".css") ? {} : require(name), activityModule, activityModule.exports);
+const answerState = await import("../src/research-answer-state.ts"), guided = await import("../src/guided-questions.ts");
+new Function("require", "module", "exports", compiled)((name: string) => name === "./research-run-contract" ? contract : name === "./research-answer-state" ? answerState : name === "./guided-questions" ? guided : name.endsWith(".css") ? {} : require(name), activityModule, activityModule.exports);
 const { ResearchActivity, ResearchResults, ResearchEvidence } = activityModule.exports;
 
 for (const locale of ["en", "ja"] as const) test(`actual React activity/results/evidence render localized empty/running/error/partial/cancelled/clarification states (${locale})`, async () => {

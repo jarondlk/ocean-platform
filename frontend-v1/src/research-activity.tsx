@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { readableQuestion } from "./guided-questions";
 import { useLongWait } from "./research-answer-state";
 import type { Locale } from "./model";
 import { canCancelRun, canContinueRun, formatActiveElapsed, isRunActive, type ResearchRun, type ResearchRunStatus, type RunEvidence } from "./research-run-contract";
@@ -40,7 +41,7 @@ function RunCard({ locale, run, busy, onStatus, onEvents, onCancel, onClarify, o
   const active = isRunActive(run.status); const waiting = run.status === "awaiting_clarification"; const approval = run.status === "awaiting_approval";
   const longWait = useLongWait(run.status === "queued");
   return <article className="ra-run" data-run-id={run.id} data-status={run.status}>
-    <header><p className="ra-question">{run.question}</p><span className="ra-status" role="status">{statuses[run.status][index]}</span></header>
+    <header><p className="ra-question">{readableQuestion(run.question, locale)}</p><span className="ra-status" role="status">{statuses[run.status][index]}</span></header>
     {run.synthetic && <p className="ra-synthetic">{say(locale, "Synthetic development activity · test data", "合成された開発用の処理・テストデータ")}</p>}
     <div className="ra-run-meta"><span>{say(locale, "Working time", "処理時間")}: <time>{formatActiveElapsed(run.active_elapsed_ms)}</time>{(waiting || approval) && ` · ${say(locale, "paused while waiting", "確認待ちのため一時停止中")}`}</span></div>
     {longWait && <LongWaitNotice locale={locale} kind="question" />}
@@ -48,7 +49,7 @@ function RunCard({ locale, run, busy, onStatus, onEvents, onCancel, onClarify, o
     {run.status === "completed" && !run.result && <p>{say(locale, "Exploration finished.", "探索が完了しました。")}</p>}
     {run.continuation_of && <p className="ra-continuation">{say(locale, "Continuation of", "継続元")}: <code>{run.continuation_of}</code></p>}
     <details className="ra-binding"><summary>{say(locale, "Data used for this question", "この質問で使ったデータ")}</summary><dl>
-      {([["Question ID", "質問ID", run.id], ["Snapshot", "スナップショット", run.context.binding.snapshot_id], ["Context revision", "コンテキストの版", run.context.binding.revision_id], ["Context payload SHA-256", "コンテキストのSHA-256", run.context.binding.payload_sha256], ["Investigation", "調査", run.context.binding.investigation_id], ["Conversation", "会話", run.context.binding.conversation_id]] as const).map(([en, ja, value]) => <div key={en}><dt>{say(locale, en, ja)}</dt><dd><code>{value}</code></dd></div>)}
+      {([["Exact question", "正確な質問文", run.question], ["Question ID", "質問ID", run.id], ["Snapshot", "スナップショット", run.context.binding.snapshot_id], ["Context revision", "コンテキストの版", run.context.binding.revision_id], ["Context payload SHA-256", "コンテキストのSHA-256", run.context.binding.payload_sha256], ["Investigation", "調査", run.context.binding.investigation_id], ["Conversation", "会話", run.context.binding.conversation_id]] as const).map(([en, ja, value]) => <div key={en}><dt>{say(locale, en, ja)}</dt><dd><code>{value}</code></dd></div>)}
       <div><dt>{say(locale, "Attachments / pins", "添付 / 固定した制約")}</dt><dd>{run.context.attachments.length} / {run.context.pins.length}</dd></div>
     </dl><pre>{JSON.stringify({ scope: run.context.scope, attachments: run.context.attachments, pins: run.context.pins }, null, 2)}</pre></details>
     <details className="ra-public-events"><summary>{say(locale, "Steps", "処理の手順")} ({run.activity.length})</summary><ol>{run.activity.map((event) => <li key={event.cursor}><time>{formatActiveElapsed(event.elapsed_ms)}</time><span>{event.summary[locale]}</span></li>)}</ol></details>
@@ -79,7 +80,7 @@ function ResultBody({ locale, run, onOpenEvidence }: { locale: Locale; run: Rese
 
 export function ResearchResults({ locale, runs, onOpenEvidence }: { locale: Locale; runs: readonly ResearchRun[]; onOpenEvidence?: EvidenceAction }) {
   if (!runs.length) return <div className="ra-empty"><h3>{say(locale, "No results", "結果はありません")}</h3></div>;
-  return <section className="ra-results" aria-label={say(locale, "Results", "結果")}>{runs.map((run) => <article key={run.id}><h3>{run.question}</h3><p className="ra-status">{statuses[run.status][locale === "en" ? 0 : 1]}</p>{run.synthetic && <p className="ra-synthetic">{say(locale, "Synthetic development output", "合成された開発用の出力")}</p>}{run.result ? <ResultBody {...{ locale, run, onOpenEvidence }} /> : <p className={run.error ? "ra-error" : "ra-unavailable"}>{run.error?.[locale] ?? (isRunActive(run.status) ? say(locale, "Activity is running; output is not available yet.", "処理中です。出力はまだありません。") : run.status === "awaiting_clarification" ? say(locale, "Clarification is required before activity can continue.", "処理を続ける前に確認への回答が必要です。") : run.status === "completed" ? say(locale, "Exploration finished. An answer is not available yet.", "探索が完了しました。回答はまだありません。") : run.status === "awaiting_approval" ? say(locale, "Approval is required before activity can continue.", "処理を続ける前に承認が必要です。") : run.status === "cancelled" ? say(locale, "Cancelled without output.", "出力なしでキャンセルされました。") : say(locale, "No output is available.", "出力はありません。"))}</p>}</article>)}</section>;
+  return <section className="ra-results" aria-label={say(locale, "Results", "結果")}>{runs.map((run) => <article key={run.id}><h3>{readableQuestion(run.question, locale)}</h3><p className="ra-status">{statuses[run.status][locale === "en" ? 0 : 1]}</p>{run.synthetic && <p className="ra-synthetic">{say(locale, "Synthetic development output", "合成された開発用の出力")}</p>}{run.result ? <ResultBody {...{ locale, run, onOpenEvidence }} /> : <p className={run.error ? "ra-error" : "ra-unavailable"}>{run.error?.[locale] ?? (isRunActive(run.status) ? say(locale, "Activity is running; output is not available yet.", "処理中です。出力はまだありません。") : run.status === "awaiting_clarification" ? say(locale, "Clarification is required before activity can continue.", "処理を続ける前に確認への回答が必要です。") : run.status === "completed" ? say(locale, "Exploration finished. An answer is not available yet.", "探索が完了しました。回答はまだありません。") : run.status === "awaiting_approval" ? say(locale, "Approval is required before activity can continue.", "処理を続ける前に承認が必要です。") : run.status === "cancelled" ? say(locale, "Cancelled without output.", "出力なしでキャンセルされました。") : say(locale, "No output is available.", "出力はありません。"))}</p>}</article>)}</section>;
 }
 
 /** Evidence selection is supplied by the caller; this never reads a legacy URL. */

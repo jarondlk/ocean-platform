@@ -15,6 +15,7 @@ import { ExperimentSession, reconcileExperimentSelection } from "./experiment-st
 import { ExecutionSession, type ExperimentExecutionClient } from "./experiment-execution-service";
 import type { ExperimentClient } from "./experiment-service";
 import { ResearchHistoryScheduler } from "./research-history-scheduler";
+import { GuidedQuestion } from "./guided-question";
 import { loadResearchRunHistory } from "./research-history";
 import { executeRunMutation, freezeRunContext, isRunActive, mergeRunEvents, mergeRunSnapshot, researchRunAddress, sameRunBinding, type ResearchRun, type ResearchRunTransport, type RunEvidence, type RunContextBinding, type RunMutationIntent } from "./research-run-contract";
 import { ShellSplitPanels, ShellTabs } from "./shell-panels";
@@ -293,11 +294,12 @@ export function ResearchWorkspace({ locale, accessKey, session, preferences, onP
     } }
     finally { clearTimeout(timer); if (operation.current === token) { operation.current = null; if (mounted.current) { setBusy(false); historyScheduler.current?.resume(); } } }
   };
-  const submit = () => {
-    if (!runTransport || !runSubmitEnabled || !active || !conversation || unresolved || checking || archived || pending || pendingRun || (runSource === "service" && !historyVerified) || !draft.trim()) return;
+  const askDisabled = !runTransport || !runSubmitEnabled || !conversation || blocked || checking || archived || unresolved || (runSource === "service" && !historyVerified);
+  const submit = (question: string = draft) => {
+    if (!runTransport || !runSubmitEnabled || !active || !conversation || unresolved || checking || archived || pending || pendingRun || (runSource === "service" && !historyVerified) || !question.trim()) return;
     const binding = { investigation_id: active.investigation.id, conversation_id: conversation.id, revision_id: active.context.id, snapshot_id: active.context.snapshot_id, payload_sha256: active.context.payload_sha256 };
     const context = freezeRunContext({ binding, scope: active.context.scope, attachments: active.context.attachments, pins: active.context.pins });
-    const intent: RunMutationIntent = { method: "submit", request: { context, question: draft, idempotency_key: requestKey() } };
+    const intent: RunMutationIntent = { method: "submit", request: { context, question, idempotency_key: requestKey() } };
     void runAction(async signal => {
       const [fresh, chat] = await Promise.all([client.get({ investigation_id: binding.investigation_id }, signal), client.getConversation({ investigation_id: binding.investigation_id, conversation_id: binding.conversation_id }, signal)]);
       if (!mounted.current || signal.aborted) throw new DOMException("Cancelled", "AbortError");
@@ -337,7 +339,8 @@ export function ResearchWorkspace({ locale, accessKey, session, preferences, onP
     {conversation && answers.inline}
     {answerClient && evidenceClient && runs.length > 0 && <button className="button secondary" onClick={() => { navigate({ workspaceTab: "results", mobilePane: "workspace" }); onPreferences({ workspaceOpen: true }); }}>{say(locale, "All answers and evidence", "すべての回答と根拠")}</button>}
     {nextRunPage && <button className="button secondary" disabled={busy} onClick={() => setHistoryPages(value => value + 1)}>{say(locale, "Show earlier questions", "以前の質問を表示")}</button>}
-    {conversation && <form className="rw-composer" onSubmit={e => { e.preventDefault(); submit(); }}><label htmlFor="research-question">{say(locale, "Your question", "質問")}</label><textarea id="research-question" value={draft} maxLength={8000} disabled={!conversation} placeholder={say(locale, "Ask about the selected data…", "選択したデータについて質問…")} onChange={e => { setDraft(e.target.value); if (location.investigationId && location.conversationId) session.drafts.writeDraft(location.investigationId, location.conversationId, e.target.value); }} /><button className="button primary" disabled={!runTransport || !runSubmitEnabled || !conversation || blocked || checking || archived || unresolved || (runSource === "service" && !historyVerified) || !draft.trim()}>{say(locale, !runTransport ? "Execution unavailable" : runSource === "development-fixture" ? "Submit development question" : "Submit question", !runTransport ? "実行を利用できません" : runSource === "development-fixture" ? "開発用の質問を送信" : "質問を送信")}<ChevronRight size={16} /></button></form>}
+    {conversation && active && <GuidedQuestion key={`${conversation.id}:${active.context.id}`} locale={locale} catalogue={catalogue} snapshotId={active.context.snapshot_id} scope={active.context.scope} disabled={askDisabled} onAsk={submit} />}
+    {conversation && <details className="rw-exact-question"><summary>{say(locale, "Type an exact question instead", "正確な形式で質問を入力")}</summary><p>{say(locale, "OCEAN understands only a few exact question formats for now. Other wording will not be answered. Use the choices above when you can.", "現在、OCEANが理解できるのは決まった形式の質問だけです。それ以外の表現には回答できません。できるだけ上の選択肢を使ってください。")}</p><form className="rw-composer" onSubmit={e => { e.preventDefault(); submit(); }}><label htmlFor="research-question">{say(locale, "Exact question", "正確な形式の質問")}</label><textarea id="research-question" value={draft} maxLength={8000} disabled={!conversation} placeholder={'Find dataset "…"'} onChange={e => { setDraft(e.target.value); if (location.investigationId && location.conversationId) session.drafts.writeDraft(location.investigationId, location.conversationId, e.target.value); }} /><button className="button primary" disabled={askDisabled || !draft.trim()}>{say(locale, !runTransport ? "Execution unavailable" : runSource === "development-fixture" ? "Submit development question" : "Submit question", !runTransport ? "実行を利用できません" : runSource === "development-fixture" ? "開発用の質問を送信" : "質問を送信")}<ChevronRight size={16} /></button></form></details>}
     {conversation && <details className="rw-management"><summary>{say(locale, "Rename conversation", "チャットの名前を変更")}</summary><label>{say(locale, "Conversation name", "チャット名")}<input maxLength={200} value={chatRename} onChange={e => setChatRename(e.target.value)} /></label><button className="button secondary" disabled={blocked || archived || !chatRename.trim()} onClick={() => void mutate({ method: "renameConversation", request: { investigation_id: conversation.investigation_id, conversation_id: conversation.id, name: chatRename.trim(), expected_version: conversation.metadata_version, idempotency_key: requestKey() } })}>{say(locale, "Save name", "名前を保存")}</button></details>}
   </div>;
   return <section className="research-workspace"><header className="runtime-page-heading"><h1>{say(locale, "Research", "リサーチ")}</h1></header>

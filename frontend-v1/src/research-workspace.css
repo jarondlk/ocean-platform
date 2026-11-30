@@ -36,6 +36,12 @@
 .rw-alert .button { margin-top: 9px; }
 .rw-notice { color: var(--blue-ink); font-size: 12px; line-height: 1.7; padding: 9px 0; }
 .rw-composer { border-top: 1px solid var(--line); padding-top: 8px; }
+.rw-guided { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.rw-guided h3 { margin: 0; font-size: 13px; }
+.rw-guided form { display: grid; gap: 6px; }
+.rw-guided select { width: 100%; min-width: 0; }
+.rw-guided-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.rw-exact-question { margin-top: 12px; font-size: 12px; }
 .rw-composer textarea { min-height: 92px; resize: vertical; line-height: 1.6; }
 .rw-composer .button { margin-top: 8px; }
 .rw-management { margin: 15px 0; border-top: 1px solid var(--line); padding-top: 12px; font-size: 12px; }
