@@ -278,7 +278,7 @@ def test_incomplete_duplicate_looping_or_empty_task_listing_refused(pages):
 
 
 @pytest.mark.parametrize('state', ['answers_live', 'answers_serving_drift', 'answers_wrong_image',
-                                   'answers_frontend', 'answers_frontend_drift', 'answers_frontend_unrecorded',
+                                   'answers_frontend', 'answers_frontend_drift', 'answers_frontend_unrecorded', 'answers_frontend_other_base',
                                    'run_order_live', 'run_order_serving_drift', 'run_order_wrong_version',
                                    'daily_limit_live', 'daily_limit_serving_drift', 'daily_limit_wrong_version'])
 def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path, monkeypatch, state):
@@ -346,6 +346,8 @@ def test_answers_deployment_requires_both_services_on_the_receipt_image(tmp_path
                              'frontend_before': 'frontend-old', 'frontend_after': 'frontend-new',
                              'baseline_configuration_sha256': receipt['serving']['configuration_sha256'],
                              'configuration_sha256': delivery.rollout.sha({'template': serving['template'], 'traffic': traffic})}}
+        if state == 'answers_frontend_other_base':
+            ui['answers_receipt_sha256'] = 'other-api-receipt'
         ui_path = tmp_path / 'ui.json'
         ui_path.write_bytes(json.dumps(ui).encode())
         recorded = {} if state == 'answers_frontend_unrecorded' else {'12': (ui_path, hashlib.sha256(ui_path.read_bytes()).hexdigest())}

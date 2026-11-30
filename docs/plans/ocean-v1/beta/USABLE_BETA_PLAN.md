@@ -40,8 +40,8 @@ manual dispatch.
 |---|---|---|
 | Show users when delivery is paused ("answers are delayed") instead of an endless "queued" state | CLI | **Partly done (gen 77):** items queued for 90 s show a saved-and-waiting notice. The runtime cannot see the queue, so a true "paused" message needs a server flag set by the operator |
 | Run the live outbox-health check and the exhausted-task recovery trial (B4 open items) | Operator | Both receipts recorded; no stuck explorations or answers |
-| Rolling 24-hour limits on new questions and answers | CLI | **Built, not deployed:** the live runtime had no such limit. Runtime branch `codex/daily-limit-runtime` (`35c98c2`); the serving API reads `OCEAN_V1_RESEARCH_DAILY_LIMIT_JSON` |
-| Choose the limits and deploy them | Operator decides, CLI deploys | Both services on the new image; limit set on the serving API only and read back |
+| Rolling 24-hour limits on new questions and answers | CLI | **Done (controller gen 13, serving gen 82):** the live runtime had no such limit. Runtime branch `codex/daily-limit-runtime` (`35c98c2`); the serving API reads `OCEAN_V1_RESEARCH_DAILY_LIMIT_JSON` |
+| Choose the limits and deploy them | Operator decides, CLI deploys | **Done (Nov 30):** 20 questions and 20 answers, set on the serving API only and read back ([receipt](usable-20261130/daily-limit-live.json)). Reaching a limit was tested only locally |
 | Set queue rate limits, then resume the queue and Scheduler | Operator | Queue `RUNNING`, Scheduler enabled, limits read back |
 | Supervised soak: 10 real questions over 48 h | Operator + CLI | All answered unattended; alerts silent or acted on; cost measured |
 
@@ -72,7 +72,7 @@ page of questions is covered by tests only.
 
 **Found Nov 30:** Research accepts only a fixed set of exact questions, so
 ordinary wording never reaches the model. This blocks "usable" even with
-automatic delivery. A guided question builder (`185791d`, not deployed) offers
+automatic delivery. A guided question builder (`185791d`, live since gen 82) offers
 only supported questions. Counts of CTD casts and depth observations still need
 a reviewed controller change, and free text needs its own design.
 
@@ -82,7 +82,7 @@ a reviewed controller change, and free text needs its own design.
 | Run them one at a time within the validation allowance; record each outcome | CLI + operator | Each answer matches its reference or the gap is filed |
 | Fix clarification and partial-answer cases found | CLI | Re-run passes |
 | Put the verified questions on the welcome screen as examples | CLI | Examples shown in EN/JA |
-| Mark eDNA as "inventory only — not yet scientifically reviewed" in the catalogue and answers | CLI | **Built, not deployed** (`d3b63c8`) |
+| Mark eDNA as "inventory only — not yet scientifically reviewed" in the catalogue and answers | CLI | **Done (gen 83):** catalogue labels checked live; gen 82 wrongly marked an SST answer as eDNA, fixed in gen 83 ([receipt](usable-20261130/frontend-edna-label-live.json)). No live answer that uses eDNA has been checked |
 
 ### 4. It feels fast enough — important
 

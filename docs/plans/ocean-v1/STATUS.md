@@ -9,9 +9,10 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 | Part | State |
 |---|---|
 | Site | `https://beta.oceaninfobio.com`, Google sign-in, invite-only |
-| Serving | `ocean-v1-beta-serving` generation 81, revision `ocean-v1-beta-serving-order-c440655` (frontend `c440655`; API = run-order image `494f80bc…`) — [receipt](beta/run-order-20261130/run-order-live.json) |
-| Research controller | `ocean-v1-beta-research-controller` generation 12, same run-order image as the serving API |
-| Research delivery | Cloud Tasks queue and Scheduler job last recorded **paused** (Nov 24); manual operator dispatch only |
+| Serving | `ocean-v1-beta-serving` generation 83, revision `ocean-v1-beta-serving-label-c3650fa` (frontend `c3650fa`; API = daily-limit image `5059b589…`) — [API](beta/usable-20261130/daily-limit-live.json) and [frontend](beta/usable-20261130/frontend-edna-label-live.json) receipts |
+| Research controller | `ocean-v1-beta-research-controller` generation 13, same daily-limit image as the serving API |
+| Research limits | 20 new questions and 20 new answers, shared by all users, in any 24 hours. They cap how many are accepted, not cost |
+| Research delivery | Cloud Tasks queue and Scheduler job queue **paused** (read back Nov 30); the only Scheduler job is **paused** (read back earlier on Nov 30); manual operator dispatch only |
 | Data in the catalogue | CTD, metagenome, MUR regional SST (2020–2023) and raw ANEMONE eDNA inventory (39 datasets) |
 | Monitoring | Alert policies for queue backlog, Research delivery failures and SQL backups are active |
 | Experiments | Not available to users (B3 open) |
@@ -31,12 +32,10 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
   is saved and still waiting.
 - **Free-text questions are not understood.** Research accepts a fixed set of
   exact questions; anything else stops for clarification before the model runs.
-  A guided question builder is built but **not deployed**. CTD and metagenome
+  The live guided builder offers only supported questions, but its questions
+  have not been run on the live model. CTD and metagenome
   counts stay unsupported until a controller change is reviewed
   ([starter questions](beta/usable-20261130/STARTER_QUESTIONS.md)).
-- **Live Research has no limit on the number of new questions or answers.**
-  Rolling 24-hour limits are built but **not deployed**. Do not resume the queue
-  before they are live and set.
 - **Answers prepared before Nov 27 keep their old technical wording.** New
   answers read plainly — the re-asked MUR question answered "MUR Miyagi
   2020–2023 — … sea-surface temperature from MUR v04.1; 0.05° grid; … values in
