@@ -53,6 +53,15 @@ def _assistant():
     return Assistant(Path(os.environ[DATA_ENV]))
 
 
+def usage_log(fields: dict, severity: str = "INFO") -> None:
+    """One structured line on stdout; Cloud Run turns it into a jsonPayload log entry.
+
+    Python's logging is not configured in the API container, so logger.info
+    never reaches Cloud Logging. Usage only: never question or answer text.
+    """
+    print(json.dumps({"severity": severity, "message": fields.get("event", "assistant"), **fields}), flush=True)
+
+
 def _error(status, code, message):
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
@@ -89,13 +98,13 @@ async def chat(request: Request):
             for event in assistant.stream(history, question):
                 if event["type"] == "done":
                     # Usage only: no question or answer text in logs.
-                    logger.info(json.dumps({"event": "assistant_turn", "user": str(user.id),
+                    usage_log({"event": "assistant_turn", "user": str(user.id),
                         "tools": [c["name"] for c in event["tool_calls"]], "model_calls": event["model_calls"],
-                        "seconds": event["seconds"], **event["usage"]}))
+                        "seconds": event["seconds"], **event["usage"]})
                     event = {k: v for k, v in event.items() if k != "usage"}
                 yield json.dumps(event, ensure_ascii=False, default=str) + "\n"
         except Exception as error:
-            logger.warning(json.dumps({"event": "assistant_error", "kind": type(error).__name__}))
+            usage_log({"event": "assistant_error", "kind": type(error).__name__}, severity="WARNING")
             yield json.dumps({"type": "error", "message": "The assistant could not finish this answer."}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson",

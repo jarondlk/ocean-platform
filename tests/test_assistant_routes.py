@@ -86,3 +86,12 @@ def test_enabled_only_with_built_data(tmp_path):
     assert not assistant_routes.enabled({assistant_routes.DATA_ENV: str(tmp_path)})
     (tmp_path / "edna_samples.parquet").write_bytes(b"")
     assert assistant_routes.enabled({assistant_routes.DATA_ENV: str(tmp_path)})
+
+
+def test_each_turn_writes_one_usage_line_without_text(client, capsys):
+    http, _ = client
+    ask(http, [{"role": "user", "text": "secret question text"}])
+    lines = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.startswith("{")]
+    turn = [l for l in lines if l["message"] == "assistant_turn"]
+    assert len(turn) == 1 and turn[0]["severity"] == "INFO" and turn[0]["input_tokens"] == 10
+    assert "secret question text" not in json.dumps(lines) and "216 distinct" not in json.dumps(lines)
