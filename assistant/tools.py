@@ -32,6 +32,7 @@ LIMITS = {
         "Detection frequency = samples with the taxon / samples examined; small sample counts make it unreliable.",
         "Taxa assigned above species ('genus', 'family') could be one of several species.",
         "Negative-control samples are excluded unless asked for.",
+        "Sample salinity is shown as ANEMONE recorded it; the unit is not stated (values near 3 suggest percent, not PSU).",
     ],
     "sst": [
         "SST is satellite foundation temperature for the sample's UTC day at the nearest ocean grid cell; it can differ from the water at the sampling spot, especially in bays and rivers.",
@@ -78,6 +79,11 @@ class OceanData:
     @cached_property
     def detections(self) -> pd.DataFrame:
         return pd.read_parquet(self.root / "edna_detections.parquet")
+
+    @cached_property
+    def area_sst(self) -> pd.DataFrame:
+        path = self.root / "area_sst.parquet"
+        return pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=["area", "lat", "lon", "day", "sst_c"])
 
     @cached_property
     def casts(self) -> pd.DataFrame:
@@ -133,8 +139,14 @@ class Tools:
         s, c = self.data.samples, self.data.casts
         real = s[~s.is_control]
         coords = real.dropna(subset=["lat"])
+        north, south = coords.loc[coords.lat.idxmax()], coords.loc[coords.lat.idxmin()]
+        dlat, dlon = math.radians(south.lat - north.lat), math.radians(south.lon - north.lon)
+        h = math.sin(dlat / 2) ** 2 + math.cos(math.radians(north.lat)) * math.cos(math.radians(south.lat)) * math.sin(dlon / 2) ** 2
         return {
             "edna": {"samples": len(real), "negative_controls": int(s.is_control.sum()),
+                     "northernmost": {"site": north.site, "lat": float(north.lat), "lon": float(north.lon)},
+                     "southernmost": {"site": south.site, "lat": float(south.lat), "lon": float(south.lon)},
+                     "north_south_distance_km": round(6371 * 2 * math.asin(math.sqrt(h))),
                      "samples_with_coordinates": len(coords),
                      "distinct_coordinates": int(coords[["lat", "lon"]].drop_duplicates().shape[0]),
                      "site_names": int(real.site.nunique()),
@@ -147,7 +159,7 @@ class Tools:
             "ctd": {"casts": len(c), "observations": len(self.data.profiles), "areas": sorted(c.area.unique().tolist()),
                     "first": str(c.date.min().date()), "last": str(c.date.max().date()),
                     "stations": {a: sorted(g.station.unique().tolist()) for a, g in c.groupby("area")}},
-            "named_areas": sorted(AREAS),
+            "search_areas_defined_by_ocean": {"note": "Approximate boxes OCEAN uses to search by place; not part of ANEMONE", "names": sorted(AREAS)},
             "sources": list(SOURCES.values()),
         }
 
@@ -262,6 +274,31 @@ class Tools:
             out["groups"] = _records(g.rename(columns={"size": "samples"}), 60)
         return out
 
+    def area_sst_series(self, place: str, date_from: str | None = None, date_to: str | None = None,
+                        group_by: str = "month") -> dict:
+        """Daily satellite SST at one representative ocean point of a named area (2017-2023): days available, missing dates, and means by month or year."""
+        area = match_area(place)
+        if not area:
+            return {"error": f"'{place}' is not one of the named search areas: {sorted(AREAS)}"}
+        frame = self.data.area_sst[self.data.area_sst.area == area[0]]
+        if frame.empty:
+            return {"error": f"No daily SST series has been built for {area[0]}."}
+        start = pd.Timestamp(date_from) if date_from else frame.day.min()
+        end = pd.Timestamp(date_to) if date_to else frame.day.max()
+        frame = frame[frame.day.between(start, end)]
+        calendar = pd.date_range(start, end, freq="D")
+        valid = frame.dropna(subset=["sst_c"])
+        missing = calendar.difference(valid.day)
+        key = valid.day.dt.to_period("M" if group_by == "month" else "Y").astype(str).rename(group_by)
+        g = valid.groupby(key).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "days"})
+        return {"area": area[0], "point": {"lat": float(frame.lat.iloc[0]), "lon": float(frame.lon.iloc[0])},
+                "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
+                "days_with_sst": len(valid), "missing_days": len(missing),
+                "missing_dates": [str(d.date()) for d in missing[:40]], "groups": _records(g, 100),
+                "limits": ["Values are daily MUR SST at one ocean grid point chosen near the area's eDNA sites, not an average over the whole area.",
+                           "Missing days are days the MUR server returned no value for that point.", *LIMITS["places"]],
+                "sources": [SOURCES["sst"]]}
+
     def ctd_profiles(self, area: str | None = None, station: str | None = None, date_from: str | None = None,
                      date_to: str | None = None, variable: str = "temperature_c",
                      depth_max_m: float | None = None, group_by: str = "month") -> dict:
@@ -297,4 +334,4 @@ class Tools:
 
 
 TOOL_NAMES = ("overview", "find_places", "list_samples", "sample_taxa", "detection_frequency",
-              "compare_by_sst", "sst_summary", "ctd_profiles", "explain_limits")
+              "compare_by_sst", "sst_summary", "area_sst_series", "ctd_profiles", "explain_limits")

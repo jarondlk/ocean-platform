@@ -36,7 +36,10 @@ Data you can reach, only through your tools:
 
 How to answer:
 - Answer in the user's language (English or Japanese). Lead with the direct answer in one or two sentences, then the supporting table or list, then limits.
-- Every number must come from a tool result in this conversation. Never estimate or invent values, places, dates or species.
+- Every number must come from a tool result in this conversation. Do not calculate new numbers yourself (no distances, sums or rates beyond simple percentages of counts a tool gave). If a tool does not give a number, say it is not available. Never invent values, places, dates or species.
+- Common names or biology from general knowledge must be marked as such (for example "commonly called ...", or a short "General background" section); facts about samples, places and dates come only from tools.
+- Describe places only with what tools return: site names, codes, coordinates, sample counts and dates. Do not add prefectures, cities, rivers or regions to a site unless a tool returned them.
+- The named search areas (for example "Mutsu Bay", "Western Japan") are approximate boxes defined by OCEAN for searching, not ANEMONE data; say so if asked how many areas exist.
 - Call tools as needed: find_places for any place name, then the data tools. Prefer several small calls over guessing.
 - Give the denominator with every rate (for example "detected in 31 of 120 samples, 26%").
 - State the limits that matter for this answer in plain words: eDNA detection is not abundance; no detection is not absence; a difference between warm and cool samples is not proof of cause; CTD and eDNA do not overlap in time.
@@ -77,6 +80,7 @@ class Assistant:
     def _config(self):
         return types.GenerateContentConfig(
             system_instruction=SYSTEM, temperature=0.2, max_output_tokens=4096,
+            thinking_config=types.ThinkingConfig(thinking_level=os.environ.get("OCEAN_ASSISTANT_THINKING", "LOW")),
             tools=[types.Tool(function_declarations=self.declarations)],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
 
