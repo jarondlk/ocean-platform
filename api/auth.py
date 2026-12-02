@@ -553,6 +553,8 @@ def route_permission(method: str, path: str) -> Optional[str]:
         return "database:read"
     if path == "/debug":
         return "system:read"
+    if path.startswith("/admin/evaluation"):
+        return "system:read"
     if path.startswith("/admin/users") or path.startswith("/admin/invitations"):
         return "users:manage"
     if path == "/admin/feedback/export":

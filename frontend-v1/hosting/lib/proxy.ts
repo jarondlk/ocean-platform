@@ -12,7 +12,7 @@ const ALLOWED_PATHS = new Set([
   "/catalogue/coverage", "/catalogue/query", "/catalogue/relationships", "/catalogue/analysis/get-published",
   "/catalogue/sources", "/catalogue/sources/files", "/catalogue/summary",
   "/research/assistant/chats/list", "/research/assistant/chats/get", CHAT_SAVE_PATH, "/research/assistant/chats/delete",
-  "/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke",
+  "/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke", "/admin/evaluation/latest",
 ]);
 export function proxyPath(path: string, method: string): boolean {
   return ALLOWED_PATHS.has(path) && (path === "/v1/runtime" ? method === "GET" : method === "POST");

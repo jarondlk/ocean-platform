@@ -171,3 +171,24 @@ def test_sign_in_time_and_name_are_recorded_at_most_every_15_minutes(independent
         with factory() as session:
             last = session.scalar(select(AppUser)).last_login_at
             assert datetime.now(timezone.utc) - (last if last.tzinfo else last.replace(tzinfo=timezone.utc)) < timedelta(minutes=1)
+
+
+def test_only_administrators_read_the_system_evaluation(independent, tmp_path, monkeypatch):
+    import json as _json
+    from api import v1_evaluation_routes
+
+    _, factory = independent
+    results = tmp_path / 'eval.json'
+    monkeypatch.setenv('OCEAN_EVALUATION_RESULTS', str(results))
+    with TestClient(app(factory), base_url=URL) as client:
+        assert post(client, '/admin/evaluation/latest').status_code == 403
+        make_admin(factory)
+        assert post(client, '/admin/evaluation/latest').json() == {'available': False}
+        results.write_text(_json.dumps({'schema': 'something-else'}))
+        assert post(client, '/admin/evaluation/latest').json() == {'available': False}
+        results.write_text(_json.dumps({'schema': v1_evaluation_routes.SCHEMA, 'summary': {'primary': {}}}))
+        body = post(client, '/admin/evaluation/latest').json()
+        assert body['available'] is True and body['summary'] == {'primary': {}}
+        results.write_text('{broken')
+        assert post(client, '/admin/evaluation/latest').status_code == 503
+        assert client.get('/admin/evaluation/latest', headers=headers()).status_code == 403

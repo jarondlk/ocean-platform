@@ -1,7 +1,8 @@
 "use client";
-/** Local People & access check: the real admin page over an in-memory stand-in for the admin API. */
+/** Local administration check: the real admin pages over an in-memory stand-in for the admin API.
+ * The evaluation tab reads /evaluation-sample.json from public/ when present (copy a results file there). */
 import { useMemo, useState } from "react";
-import { PeopleAdmin } from "../../../src/people-admin";
+import { AdminArea } from "../../../src/system-evaluation";
 import type { Locale } from "../../../src/model";
 
 const day = 86400000, now = Date.now(), iso = (ms: number) => new Date(ms).toISOString();
@@ -47,6 +48,10 @@ export function AdminDevelopment() {
         log("admin.user_updated", user.email, { changes });
         return json({ user });
       }
+      if (path === "/admin/evaluation/latest") {
+        const sample = await fetch("/evaluation-sample.json").catch(() => null);
+        return json(sample?.ok ? { available: true, ...(await sample.json()) } : { available: false });
+      }
       return json({ error: { code: "route_unavailable", message: "" } }, 404);
     };
   }, []);
@@ -54,6 +59,6 @@ export function AdminDevelopment() {
     <aside style={{ padding: 8, fontSize: 12, borderBottom: "1px solid var(--line)" }}>Local admin check · sample data ·{" "}
       <button onClick={() => setLocale(locale === "en" ? "ja" : "en")}>{locale === "en" ? "日本語" : "English"}</button>{" "}
       <button onClick={() => { const root = document.documentElement; root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; }}>Theme</button></aside>
-    <PeopleAdmin locale={locale} fetcher={fetcher} />
+    <AdminArea locale={locale} fetcher={fetcher} />
   </div>;
 }
