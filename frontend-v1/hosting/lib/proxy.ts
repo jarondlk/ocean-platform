@@ -10,6 +10,7 @@ const MAX_CHAT_SAVE_BODY = 900_000, CHAT_SAVE_PATH = "/research/assistant/chats/
 const ALLOWED_PATHS = new Set([
   "/v1/runtime", "/catalogue/snapshots", "/catalogue/overview", "/catalogue/list", "/catalogue/open",
   "/catalogue/coverage", "/catalogue/query", "/catalogue/relationships", "/catalogue/analysis/get-published",
+  "/catalogue/sources", "/catalogue/sources/files",
   "/research/assistant/chats/list", "/research/assistant/chats/get", CHAT_SAVE_PATH, "/research/assistant/chats/delete",
 ]);
 export function proxyPath(path: string, method: string): boolean {

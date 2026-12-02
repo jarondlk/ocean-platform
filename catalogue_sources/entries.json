@@ -1,0 +1,87 @@
+{
+  "schema_version": "ocean-source-register-entries-v1",
+  "note": "Hand-reviewed source facts. null means the fact is not recorded; never fill it with a guess. scripts/build_source_register.py adds the file inventories and writes register.json.",
+  "entries": [
+    {
+      "id": "anemone",
+      "match": {"source_family": "edna_metabarcoding"},
+      "title": {"en": "ANEMONE MiFish eDNA data", "ja": "ANEMONE MiFish 環境DNAデータ"},
+      "made_by": {"en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder", "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"},
+      "original_source": {"name": {"en": "ANEMONE database file server, MiFish folder", "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"}, "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/"},
+      "how_obtained": {"en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.", "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"},
+      "licence": null,
+      "citation": null,
+      "processing": [
+        {"en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.", "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"},
+        {"en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.", "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"},
+        {"en": "Target and non-target assignment methods are kept apart and not added together.", "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"}
+      ],
+      "limits": [
+        {"en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.", "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"},
+        {"en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.", "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"},
+        {"en": "These records have not been scientifically reviewed by OCEAN.", "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"}
+      ]
+    },
+    {
+      "id": "ctd-onagawa",
+      "match": {"source_family": "ctd"},
+      "title": {"en": "CTD profiles, Onagawa Bay", "ja": "女川湾の CTD 観測プロファイル"},
+      "made_by": null,
+      "original_source": {"name": {"en": "Project file CTD_Onagawa.tsv supplied to OCEAN", "ja": "OCEAN に提供されたプロジェクトファイル CTD_Onagawa.tsv"}, "url": null},
+      "how_obtained": {"en": "Supplied to the project as a file. First recorded in OCEAN on 27 Apr 2026.", "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"},
+      "licence": null,
+      "citation": null,
+      "processing": [
+        {"en": "Every depth row was kept for depth, temperature and salinity; other columns stay in the original file.", "ja": "深度・水温・塩分について全ての深度行を保持しました。その他の列は元ファイルに残しています。"},
+        {"en": "Units follow OCEAN's CTD format (m, °C, PSU). Depth signs were not changed.", "ja": "単位は OCEAN の CTD 形式（m・°C・PSU）に従います。深度の符号は変えていません。"}
+      ],
+      "limits": [
+        {"en": "Sensor calibration and units were not independently checked.", "ja": "センサーの校正と単位は独自に確認していません。"},
+        {"en": "Bay and station come from the sample labels, not from checked coordinates.", "ja": "湾と測点はサンプルラベルから取ったもので、確認済みの座標ではありません。"},
+        {"en": "These casts are not matched to eDNA or SST samples.", "ja": "これらの観測は eDNA や海面水温のサンプルと対応付けていません。"}
+      ]
+    },
+    {
+      "id": "metagenome",
+      "match": {"source_family": "metagenome"},
+      "title": {"en": "Metagenome genus tables (Kraken and MetaEuk)", "ja": "メタゲノム属テーブル（Kraken・MetaEuk）"},
+      "made_by": null,
+      "original_source": {"name": {"en": "Project files supplied to OCEAN: Kraken and MetaEuk genus-by-sample tables, run list and read summary", "ja": "OCEAN に提供されたプロジェクトファイル：Kraken・MetaEuk の属×サンプル表、ラン一覧、リード集計"}, "url": null},
+      "how_obtained": {"en": "Supplied to the project as files. First recorded in OCEAN on 27 Apr 2026.", "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"},
+      "licence": null,
+      "citation": null,
+      "processing": [
+        {"en": "Every genus-by-sample cell was kept, including zeros, separately for Kraken and MetaEuk.", "ja": "ゼロを含む全ての属×サンプルのセルを、Kraken と MetaEuk で別々に保持しました。"},
+        {"en": "No renormalisation, percentages or method pooling were applied. Original number text is kept.", "ja": "再正規化・百分率化・手法の統合は行っていません。元の数値表記を保持しています。"}
+      ],
+      "limits": [
+        {"en": "The unit and denominator of the abundance values are unknown.", "ja": "存在量の値の単位と分母は不明です。"},
+        {"en": "Collection day and exact location are unknown; month, bay and station come from the sample labels.", "ja": "採取日と正確な場所は不明です。月・湾・測点はサンプルラベルによるものです。"},
+        {"en": "Genus names are the tools' output and were not reviewed by a taxonomist.", "ja": "属名はツールの出力で、分類学者によるレビューは受けていません。"}
+      ]
+    },
+    {
+      "id": "mur-sst-miyagi",
+      "match": {"source_family": "remote_sensing"},
+      "title": {"en": "MUR sea surface temperature, Miyagi preview 2020–2023", "ja": "MUR 海面水温・宮城プレビュー 2020–2023"},
+      "made_by": {"en": "NASA JPL MUR MEaSUREs Project (the MUR v4.1 product)", "ja": "NASA JPL MUR MEaSUREs プロジェクト（MUR v4.1 プロダクト）"},
+      "original_source": {"name": {"en": "GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis, version 4.1 (final)", "ja": "GHRSST Level 4 MUR 全球ファンデーション海面水温解析 v4.1（確定版）"}, "url": "https://doi.org/10.5067/GHGMR-4FJ04"},
+      "how_obtained": {"en": "Taken from an earlier OCEAN regional summary of the MUR product. How and when that summary downloaded the MUR files was not recorded.", "ja": "MUR プロダクトの以前の OCEAN 地域集計から取得しました。その集計が MUR ファイルをいつ・どのように取得したかは記録されていません。"},
+      "licence": null,
+      "citation": {"en": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04", "ja": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04"},
+      "processing": [
+        {"en": "Daily values were averaged over a provisional Miyagi rectangle using grid points every 0.05°.", "ja": "暫定的な宮城の矩形範囲で、0.05°ごとの格子点を使って日別の値を平均しました。"},
+        {"en": "Six missing days were left as gaps; nothing was filled in.", "ja": "欠測の6日間は欠測のまま残し、補完していません。"}
+      ],
+      "limits": [
+        {"en": "This is satellite foundation temperature for the whole area, not the water at a sampling spot.", "ja": "これは範囲全体の衛星によるファンデーション水温で、採水地点の水温ではありません。"},
+        {"en": "The Miyagi rectangle and the quality rules have not been reviewed.", "ja": "宮城の矩形範囲と品質基準はレビューされていません。"},
+        {"en": "The original satellite files were not re-checked when this entry was built.", "ja": "このエントリ作成時に元の衛星ファイルは再確認していません。"}
+      ]
+    }
+  ],
+  "anemone_project_template": {
+    "title": {"en": "ANEMONE project {project}", "ja": "ANEMONE プロジェクト {project}"},
+    "original_source_url": "https://db.anemone.bio/dist/MiFish/ANEMONE/{project}/"
+  }
+}

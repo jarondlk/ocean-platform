@@ -141,3 +141,23 @@
 .cb-more-filters > summary { cursor: pointer; color: var(--blue-ink); width: max-content; }
 .cb-more-filters-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; margin-top: 10px; }
 .cb-filter-help { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+/* Provenance card: plain facts first, files and technical detail folded away. */
+.pv-card header { display: grid; gap: 6px; margin-bottom: 14px; }
+.pv-card h3 { font-size: 14px; font-weight: 600; margin: 0; }
+.pv-card h4 { font-size: 11px; font-weight: 600; color: var(--muted); margin: 18px 0 6px; }
+.pv-card ul { margin: 0; padding-left: 18px; font-size: 11px; display: grid; gap: 4px; }
+.pv-review { justify-self: start; font-size: 10px; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--box-radius); color: var(--muted); }
+.pv-review.pv-pending { border-style: dashed; }
+.pv-facts { margin: 12px 0; display: grid; gap: 10px; }
+.pv-facts > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; }
+.pv-facts dt { color: var(--muted); font-size: 11px; }
+.pv-facts dd { margin: 0; font-size: 11px; display: grid; gap: 2px; }
+.pv-facts dd a { display: inline-flex; align-items: center; gap: 4px; color: var(--blue-ink); }
+.pv-facts dd small { color: var(--muted); font-size: 10px; }
+.pv-facts code { font-size: 10px; overflow-wrap: anywhere; }
+.pv-missing { color: var(--muted); font-style: italic; }
+.pv-fold { margin: 16px 0 0; border-top: 1px solid var(--line); padding-top: 12px; font-size: 11px; }
+.pv-fold summary { color: var(--blue-ink); cursor: pointer; }
+.pv-fold > p { color: var(--muted); margin: 8px 0; }
+.pv-download { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+@media (max-width: 560px) { .pv-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }

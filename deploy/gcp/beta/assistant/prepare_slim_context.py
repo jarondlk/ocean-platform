@@ -37,9 +37,12 @@ ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent")
 
 
 def migrations(revision: str) -> set[str]:
-    """Alembic loads every migration file by path, so new ones are never reached through imports."""
-    return {n for n in answers.git("ls-tree", "--name-only", revision, "migrations/versions/").decode().split()
-            if re.fullmatch(r"migrations/versions/\d{8}_\d{4}_[a-z0-9_]+\.py", n)}
+    """Files loaded by path, never reached through imports: Alembic migrations and the source register."""
+    names = answers.git("ls-tree", "-r", "--name-only", revision, "migrations/versions/", "catalogue_sources/").decode().split()
+    return {n for n in names
+            if re.fullmatch(r"migrations/versions/\d{8}_\d{4}_[a-z0-9_]+\.py", n)
+            or n == "catalogue_sources/register.json"
+            or re.fullmatch(r"catalogue_sources/files/[a-z0-9-]+\.tsv\.gz", n)}
 
 
 def exists(revision: str, name: str) -> bool:
