@@ -14,7 +14,7 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 | Limits | 50 questions per person and 300 for the site per day; 6 per person per minute |
 | API | Slim API since generation 87 (revision `ocean-v1-beta-serving-slim-033b3d1`, image `snapshot-api@sha256:ef7559c1…`): sign-in, catalogue and chat only; the old research backend is removed from the code and image. Rollback: generation 86 revision `ocean-v1-beta-serving-home-adc63f1` |
 | Context Catalog | Unchanged |
-| Research controller and queue | No longer used (controller generation 13; queue and sweep job paused); removal awaits confirmation |
+| Old research infrastructure | Deleted Dec 2: research controller service, `ocean-v1-beta-research` queue, b4 sweep job, the two research alerts and 17 one-off research/diagnostic jobs. Kept: database jobs, enrollment job, SQL backup alert, service accounts, secrets and all database tables |
 | Plan | [Vision and simplification plan](https://claude.ai/artifact/JVWFjPZSjDA92NNz1mQRKN) |
 
 ## What a signed-in user can do today
