@@ -29,6 +29,8 @@ class RateLimitPolicy:
 
 def policy_for_request(method: str, path: str) -> Optional[RateLimitPolicy]:
     method = method.upper()
+    if method == 'POST' and path == '/research/assistant/chat':
+        return RateLimitPolicy('assistant_chat', 6)
     if method == 'POST' and path == '/research/experiment-executions/cancel':
         return RateLimitPolicy('experiment_cancel', 30)
     if method == 'POST' and path == '/research/experiment-executions/artifact':

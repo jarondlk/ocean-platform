@@ -52,10 +52,10 @@ test("initial actual React hook render never dispatches generation from reads/re
   function Host() { return useResearchAnswers({ locale: "en", accessKey: "one:policy", investigationId: f.inv, conversationId: f.conv, contextRevision: f.key, drafts, runs: [], answers: client, evidence: service.createEvidenceClient(), submitEnabled: true, canExport: false, canAttach: false, externalBusy: false, onAttach: async () => false, onAccessLost() {}, onOpenEvidence() {} }).controls; }
   const html = renderToStaticMarkup(React.createElement(Host)); assert.equal(calls, 0); assert.match(html, /Prepare answer/); assert.match(html, /Checking saved answers/); assert.doesNotMatch(html, /synthetic|C21/);
 });
-test("production runtime and workspace wire independent transport and explicit attachment without changing C20 synthesis", () => {
+test("production runtime wires the chat assistant; the workspace keeps explicit attachment without changing C20 synthesis", () => {
   const runtime = readFileSync(new URL("../src/runtime-app.tsx", import.meta.url), "utf8"), workspace = readFileSync(new URL("../src/research-workspace.tsx", import.meta.url), "utf8");
-  assert.match(runtime, /answerClient=\{!researchRunTransport && bootstrap\.research_evidence\?\.transport === "http-v1" \? serviceAnswers : undefined\}/);
-  assert.match(runtime, /answerSubmitEnabled=\{!researchRunTransport && bootstrap\.research_evidence\?\.submit_enabled === true\}/); assert.match(runtime, /canExport=\{bootstrap\.identity\.permissions\.includes\("data:export"\)\}/);
+  // Research is now the chat assistant; it uses the same signed-in session transport.
+  assert.match(runtime, /destination === "research" && capabilityReady\(bootstrap, destination\) \? <section className="runtime-destination assistant-page"><AssistantChat [^>]*fetcher=\{fetcher\} onAccessLost=\{reload\}/);
   assert.match(workspace, /onAttach: reference => changeContext\(\{ op: "attach", reference \}\)/); assert.match(workspace, /onAccessLost: \(\) => fail\(\{ status_code: 403 \}\)/);
   assert.doesNotMatch(source, /dangerouslySetInnerHTML|localStorage|sessionStorage|exportTable\(|receiptExport\(|investigationExport\(/);
   assert.match(source, /downloadBlob\(result\.content_text, result\.filename, result\.mime_type\)/); assert.match(source, /scheduler\.current\?\.pause\(\); receiptScheduler\.current\?\.pause\(\)/);

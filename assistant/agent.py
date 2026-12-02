@@ -84,40 +84,69 @@ class Assistant:
             tools=[types.Tool(function_declarations=self.declarations)],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
 
-    def reply(self, history: list[types.Content], message: str) -> tuple[Turn, list[types.Content]]:
-        """Answer one user message; returns the turn and the updated history."""
+    @staticmethod
+    def history(messages: list[dict]) -> list[types.Content]:
+        """Earlier turns as plain text: {"role": "user"|"assistant", "text": ...}."""
+        return [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part(text=m["text"])])
+                for m in messages]
+
+    def stream(self, history: list[types.Content], message: str):
+        """Yield events while answering: tool calls as they run, answer text as it arrives, then done."""
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
-        turn = Turn(answer="")
-        usage = {"input_tokens": 0, "output_tokens": 0}
+        calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
         while True:
-            response = self.client.models.generate_content(model=self.model, contents=contents, config=self._config())
-            turn.model_calls += 1
-            if response.usage_metadata:
-                usage["input_tokens"] += response.usage_metadata.prompt_token_count or 0
-                usage["output_tokens"] += response.usage_metadata.candidates_token_count or 0
-            candidate = response.candidates[0]
-            contents.append(candidate.content)
-            calls = [p.function_call for p in candidate.content.parts or [] if p.function_call]
-            if not calls or len(turn.tool_calls) >= MAX_TOOL_CALLS:
-                turn.answer = "".join(p.text for p in candidate.content.parts or [] if p.text).strip()
-                if calls and not turn.answer:
-                    turn.answer = "I could not finish within the tool-call limit. Please ask a narrower question."
+            parts, calls, text, last_usage = [], [], [], None
+            for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=self._config()):
+                if chunk.usage_metadata:
+                    last_usage = chunk.usage_metadata
+                for candidate in chunk.candidates or []:
+                    for part in (candidate.content.parts if candidate.content else None) or []:
+                        parts.append(part)
+                        if part.function_call:
+                            calls.append(part.function_call)
+                        elif part.text and not getattr(part, "thought", False):
+                            text.append(part.text)
+                            if not calls:
+                                yield {"type": "text", "delta": part.text}
+            model_calls += 1
+            if last_usage:
+                usage["input_tokens"] += last_usage.prompt_token_count or 0
+                usage["output_tokens"] += last_usage.candidates_token_count or 0
+            contents.append(types.Content(role="model", parts=parts))
+            if not calls or len(calls_made) >= MAX_TOOL_CALLS:
+                answer = "".join(text).strip()
+                if not answer:
+                    answer = "I could not finish this answer. Please try a narrower question."
+                    yield {"type": "text", "delta": answer}
                 break
             results = []
             for call in calls:
                 args = dict(call.args or {})
+                yield {"type": "tool", "name": call.name, "args": args}
                 try:
                     result = self.functions[call.name](**args) if call.name in self.functions else {"error": "unknown tool"}
                 except Exception as error:  # a bad argument is reported back, not raised
                     result = {"error": f"{type(error).__name__}: {error}"}
-                text = json.dumps(result, ensure_ascii=False, default=str)
-                if len(text) > MAX_RESULT_CHARS:
-                    text = text[:MAX_RESULT_CHARS] + '..."[truncated]"'
-                turn.tool_calls.append({"name": call.name, "args": args, "error": result.get("error") if isinstance(result, dict) else None})
-                results.append(types.Part.from_function_response(name=call.name, response={"result": text}))
+                text_result = json.dumps(result, ensure_ascii=False, default=str)
+                if len(text_result) > MAX_RESULT_CHARS:
+                    text_result = text_result[:MAX_RESULT_CHARS] + '..."[truncated]"'
+                calls_made.append({"name": call.name, "args": args,
+                                   "error": result.get("error") if isinstance(result, dict) else None,
+                                   "sources": result.get("sources", []) if isinstance(result, dict) else []})
+                results.append(types.Part.from_function_response(name=call.name, response={"result": text_result}))
             contents.append(types.Content(role="user", parts=results))
-        turn.seconds, turn.usage = round(time.perf_counter() - started, 2), usage
-        return turn, contents
+        sources = list({s["name"]: s for c in calls_made for s in c.pop("sources")}.values())
+        yield {"type": "done", "answer": answer, "tool_calls": calls_made, "sources": sources,
+               "model_calls": model_calls, "seconds": round(time.perf_counter() - started, 2), "usage": usage}
+
+    def reply(self, history: list[types.Content], message: str) -> tuple[Turn, list[types.Content]]:
+        """Answer one user message without streaming."""
+        done = None
+        for event in self.stream(history, message):
+            if event["type"] == "done":
+                done = event
+        return Turn(answer=done["answer"], tool_calls=done["tool_calls"], model_calls=done["model_calls"],
+                    seconds=done["seconds"], usage=done["usage"]), history
 
 
 def main():
