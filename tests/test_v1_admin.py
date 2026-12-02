@@ -150,3 +150,24 @@ def test_missing_database_grants_report_unavailable_and_let_nobody_new_in(indepe
         assert client.get('/me', headers=headers()).status_code == 200
     with factory() as session:
         assert session.scalars(select(AuditEvent)).all() == []
+
+
+def test_sign_in_time_and_name_are_recorded_at_most_every_15_minutes(independent):
+    _, factory = independent
+    with factory.begin() as session:
+        session.execute(update(AppUser).values(display_name=None, last_login_at=None))
+    with TestClient(app(factory), base_url=URL) as client:
+        assert client.get('/me', headers=headers(name='Owner Name')).status_code == 200
+        with factory() as session:
+            first = session.scalar(select(AppUser))
+            assert first.last_login_at is not None and first.display_name == 'Owner Name'
+        assert client.get('/me', headers=headers(name='Other')).status_code == 200
+        with factory() as session:
+            again = session.scalar(select(AppUser))
+            assert again.last_login_at == first.last_login_at and again.display_name == 'Owner Name'
+        with factory.begin() as session:
+            session.execute(update(AppUser).values(last_login_at=datetime.now(timezone.utc) - timedelta(minutes=16)))
+        client.get('/me', headers=headers())
+        with factory() as session:
+            last = session.scalar(select(AppUser)).last_login_at
+            assert datetime.now(timezone.utc) - (last if last.tzinfo else last.replace(tzinfo=timezone.utc)) < timedelta(minutes=1)
