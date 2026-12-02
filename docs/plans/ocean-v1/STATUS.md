@@ -12,7 +12,8 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 | Home and landing | Public landing page at `/login` (EN/JA); signed-in users open on Home (generation 86, revision `ocean-v1-beta-serving-home-adc63f1`) — [record](../../assistant/assistant-followups-20261202.json) |
 | Ask OCEAN | **Chat assistant** (since Dec 2, serving generation 84; usage logged from generation 85): answers from ANEMONE eDNA, MUR satellite SST and CTD through read-only tools, with sources and limits — [record](../../assistant/assistant-live-20261202.json) |
 | Limits | 50 questions per person and 300 for the site per day; 6 per person per minute |
-| API | Slim API since generation 87 (revision `ocean-v1-beta-serving-slim-033b3d1`, image `snapshot-api@sha256:ef7559c1…`): sign-in, catalogue and chat only; the old research backend is removed from the code and image. Rollback: generation 86 revision `ocean-v1-beta-serving-home-adc63f1` |
+| API | Slim API (since generation 87): sign-in, catalogue, chat and saved chats; the old research backend is removed from the code and image. Current image `snapshot-api@sha256:9c73aaa3…` (generation 89) |
+| Saved chats | Kept per account since Dec 2 (generation 90, revision `ocean-v1-beta-serving-savedui-25cac5e`, frontend `frontend@sha256:c9b5429b…`): table `assistant_chat` (migration `20261202_0022`, applied by the `ocean-v1-beta-db-migrate` job, now on `operator@sha256:353745f6…`); the browser keeps a copy and works offline. Up to 200 chats per account. Rollback: generation 88 revision `ocean-v1-beta-serving-chats-6e4b715` (that API accepts only the old migration head, so roll back to generation 89 `ocean-v1-beta-serving-saved-25cac5e` for the API) |
 | Context Catalog | Unchanged |
 | Old research infrastructure | Deleted Dec 2: research controller service, `ocean-v1-beta-research` queue, b4 sweep job, the two research alerts and 17 one-off research/diagnostic jobs. Kept: database jobs, enrollment job, SQL backup alert, service accounts, secrets and all database tables |
 | Plan | [Vision and simplification plan](https://claude.ai/artifact/JVWFjPZSjDA92NNz1mQRKN) |
@@ -21,13 +22,13 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 - Ask questions about eDNA samples, fish detected, places, satellite SST and CTD in English or Japanese, with follow-ups.
 - Browse the catalogue by collection, folder, search and filters.
+- Keep many chats with rename, archive and delete; they are saved to the account and appear on any device.
 - Report a problem by email from the app menu or the About page.
 
 ## What does not work yet
 
 - Answers are not scientifically reviewed; the eDNA taxa and the chat's definitions need a reviewer.
 - CTD (2024-01 to 2026-11) and eDNA (2017-12 to 2023-12) do not overlap in time.
-- Chats are kept in the browser only (multiple chats with rename, archive and delete since generation 88, revision `ocean-v1-beta-serving-chats-6e4b715`; rollback: generation 87, revision `ocean-v1-beta-serving-slim-033b3d1`).
 - Some answers take up to about 90 s.
 - The first catalogue load on a new instance can time out (data version list over 15 s); a retry works.
 
