@@ -18,13 +18,8 @@ from starlette.concurrency import run_in_threadpool
 
 import config
 from api.auth import CurrentUser, get_current_user
-from api.research_evidence_routes import configured_answer_service, configured_evidence_service
 from orchestration.catalogue_browser import CatalogueBrowser
 from orchestration.catalogue_service import CatalogueService
-from orchestration.investigations import InvestigationService
-from orchestration.research_runs import ResearchRunService
-from orchestration.research_experiments import ResearchExperimentService
-from orchestration.experiment_workspace import ExperimentWorkspaceService
 from schema.context_catalogue import Identifier, canonical_json
 
 VERSION = "ocean-v1-runtime-v1"
@@ -38,7 +33,7 @@ REQUIRED_PERMISSIONS = MappingProxyType({
     "about": ("profile:read",),
 })
 DEFERRED_REASONS = MappingProxyType({
-    "research": "The configured research context services are unavailable.",
+    "research": "The data assistant is unavailable.",
     "catalogue": "The configured catalogue browser services are unavailable.",
     "tools": "Specialist tools are not integrated in this shell stage.",
     "administration": "V1 administration workflows are not integrated in this shell stage.",
@@ -90,115 +85,13 @@ def _catalogue_available(service, browser):
         return False
 
 
-def _research_available(configuration, catalogue_service, catalogue_browser, investigation_service):
-    """Context management readiness; this never enables production execution."""
-    try:
-        return (
-            _catalogue_available(catalogue_service, catalogue_browser)
-            and config.v1_investigations_enabled()
-            and isinstance(investigation_service, InvestigationService)
-            and investigation_service.catalogue is catalogue_service
-            and investigation_service.site_id == configuration.site_id
-        )
-    except config.SecurityConfigurationError:
-        return False
+def _research_available(catalogue_service, catalogue_browser):
+    """The research destination is the data assistant; it needs the catalogue and its data."""
+    from api import assistant_routes
+    return _catalogue_available(catalogue_service, catalogue_browser) and assistant_routes.enabled()
 
 
-def _research_runs(configuration, user, research_status, investigations, service):
-    capability = {
-        "version": "research-runs-v1", "transport": "unavailable",
-        "submit_enabled": False, "dispatch_enabled": False,
-        "synthesis": "unavailable", "reason": "Research execution is unavailable.",
-    }
-    try:
-        history_available = (
-            research_status == "ready" and {"chat:use", "data:read"} <= user.permissions
-            and config.v1_research_runs_enabled()
-            and isinstance(service, ResearchRunService)
-            and service.investigations is investigations
-            and service.site_id == configuration.site_id
-        )
-    except config.SecurityConfigurationError:
-        history_available = False
-    if not history_available:
-        return capability
-    capability["transport"] = "http-v1"
-    capability["reason"] = "New research execution is unavailable. Saved research remains accessible."
-    try:
-        dispatch = (
-            config.v1_research_dispatch_enabled() and config.v1_research_controller_enabled()
-            and service.dispatch_available is True
-        )
-    except config.SecurityConfigurationError:
-        dispatch = False
-    capability["submit_enabled"] = capability["dispatch_enabled"] = dispatch
-    if dispatch:
-        capability["reason"] = None
-    return capability
-
-
-def _research_evidence(user, research_status, investigations, evidence, answers):
-    capability = {'version': 'research-evidence-v1', 'transport': 'unavailable',
-        'synthesis': 'unavailable', 'submit_enabled': False, 'reason': 'Retained evidence is unavailable.'}
-    try:
-        history = (research_status == 'ready' and {'chat:use', 'data:read'} <= user.permissions
-            and config.v1_evidence_enabled() and configured_evidence_service(evidence, investigations)
-            and configured_answer_service(answers, evidence))
-        if not history:
-            return capability
-        capability['transport'] = 'http-v1'
-        capability['reason'] = 'New answer preparation is unavailable. Retained evidence remains accessible.'
-        if (config.v1_synthesis_enabled() and configured_answer_service(answers, evidence)
-                and answers.dispatch_available is True):
-            capability.update(synthesis='http-v1', submit_enabled=True, reason=None)
-    except config.SecurityConfigurationError:
-        pass
-    return capability
-
-
-def _research_experiments(configuration, user, research_status, investigations, experiments, workspace):
-    """Discovery is configured by the host and closes current DB authority."""
-    capability = {
-        'version': 'research-experiments-v1', 'proposal_transport': 'unavailable', 'approval_enabled': False,
-        'execution_version': 'research-experiment-executions-v1', 'execution_transport': 'unavailable',
-        'execution_source': 'unavailable', 'start_enabled': False, 'cancel_enabled': False, 'artifacts_enabled': False,
-        'reason': 'Experiment services are unavailable.',
-    }
-    if (research_status != 'ready' or user.role not in {'researcher', 'admin'}
-            or not {'chat:use', 'data:read', 'data:export'} <= user.permissions
-            or not isinstance(experiments, ResearchExperimentService)
-            or experiments.investigations is not investigations or experiments.site_id != configuration.site_id
-            or experiments.session_factory is not investigations.session_factory):
-        return capability
-    try:
-        with experiments._transaction() as session:
-            experiments._actor(session, user=user)
-        approval = False
-        try:
-            experiments._require_enabled()
-            approval = not experiments.read_only
-        except Exception:
-            pass
-        capability.update(proposal_transport='http-v1', approval_enabled=approval,
-            reason='Proposal review is available; execution is unavailable.')
-        if (isinstance(workspace, ExperimentWorkspaceService) and workspace.experiments is experiments
-                and workspace.site_id == configuration.site_id and workspace.session_factory is experiments.session_factory):
-            current = workspace.capability(user)['capability']
-            capability.update(execution_transport=current['transport'], execution_source=current['source'],
-                cancel_enabled=current['cancel_enabled'], artifacts_enabled=current['artifacts_enabled'],
-                reason=current['reason']['en'] if current['reason'] else None)
-        with experiments._transaction() as session:
-            experiments._actor(session, user=user)
-        return capability
-    except Exception:
-        return {**capability, 'proposal_transport': 'unavailable', 'approval_enabled': False,
-            'execution_transport': 'unavailable', 'execution_source': 'unavailable',
-            'cancel_enabled': False, 'artifacts_enabled': False, 'reason': 'Experiment services are unavailable.'}
-
-
-def runtime_response(user, configured, catalogue_service=None, catalogue_browser=None, investigation_service=None,
-                     research_run_service=None, research_evidence_service=None, research_answer_service=None,
-                     research_experiment_service=None, experiment_workspace_service=None):
+def runtime_response(user, configured, catalogue_service=None, catalogue_browser=None):
     """Own configuration callback lifetime and serialization in the same worker."""
     if not isinstance(user, CurrentUser):
         return _error(401, "authentication_required", "Authentication is required")
@@ -218,7 +111,7 @@ def runtime_response(user, configured, catalogue_service=None, catalogue_browser
                 if not _catalogue_available(catalogue_service, catalogue_browser):
                     status = "unavailable"
             if name == "research" and status == "ready":
-                if not _research_available(configuration, catalogue_service, catalogue_browser, investigation_service):
+                if not _research_available(catalogue_service, catalogue_browser):
                     status = "unavailable"
             reason = None if status == "ready" else (
                 "This identity does not have the required permissions." if not permitted
@@ -233,28 +126,13 @@ def runtime_response(user, configured, catalogue_service=None, catalogue_browser
             "role": user.role, "account_type": user.account_type,
             "status": user.status, "permissions": sorted(user.permissions),
         }
-        research_runs = _research_runs(
-            configuration, user, capabilities["research"]["status"],
-            investigation_service, research_run_service,
-        )
-        extra = {}
-        if research_evidence_service is not None or research_answer_service is not None:
-            extra['research_evidence'] = _research_evidence(user, capabilities['research']['status'],
-                investigation_service, research_evidence_service, research_answer_service)
-        if research_experiment_service is not None or experiment_workspace_service is not None:
-            extra['research_experiments'] = _research_experiments(configuration, user, capabilities['research']['status'],
-                investigation_service, research_experiment_service, experiment_workspace_service)
         revision = hashlib.sha256(canonical_json({
             "identity": identity, "site_id": configuration.site_id,
             "configuration_revision": configuration.revision, "capabilities": capabilities,
-            "research_runs": research_runs,
-            **extra,
         }).encode()).hexdigest()
         return JSONResponse(content={
             "version": VERSION, "deployment": "v1", "identity": identity,
             "permission_revision": revision, "capabilities": capabilities,
-            "research_runs": research_runs,
-            **extra,
         })
     except Exception:
         # Host callbacks/configuration may fail; paths and provider text are not
@@ -272,12 +150,6 @@ async def runtime(request: Request):
         runtime_response, user, configured,
         getattr(request.app.state, "catalogue_service", None),
         getattr(request.app.state, "catalogue_browser", None),
-        getattr(request.app.state, "investigation_service", None),
-        getattr(request.app.state, "research_run_service", None),
-        getattr(request.app.state, "research_evidence_service", None),
-        getattr(request.app.state, "research_answer_service", None),
-        getattr(request.app.state, "research_experiment_service", None),
-        getattr(request.app.state, "experiment_workspace_service", None),
     )
     await checkpoint()
     return response

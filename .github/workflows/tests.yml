@@ -108,30 +108,7 @@ jobs:
           python scripts/export_catalogue_types.py --check
           python scripts/export_catalogue_snapshot.py --check
 
-      - name: Run isolated C26 complete 100000-object traversal and lab budget
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_C26_SCALE_ACCEPTANCE: "1"
-        run: python -m pytest tests/test_system_acceptance_scale.py -q --tb=short
-
-      - name: Run C26 shared-service integration with fresh-process coverage
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          ENABLE_MOCK_LOGIN: "false"
-          PERSIST_LOCAL_CHAT: "false"
-          COVERAGE_CORE: sysmon
-        run: |
-          python -m pytest tests/test_experimental_artifact_integration.py \
-            tests/test_system_acceptance_integration.py -x -vv --tb=short \
-            -o faulthandler_timeout=0 \
-            --junitxml=c26-integration-coverage.xml \
-            --cov=api --cov=config --cov=db --cov=preprocessing --cov=ingestion \
-            --cov=orchestration --cov=schema --cov=evaluation \
-            --cov-report= --cov-fail-under=0
-
-      - name: Run remaining tests and enforce combined coverage
+      - name: Run tests and enforce coverage
         env:
           AUTH_MODE: disabled
           DEPLOYMENT_ENV: test
@@ -140,9 +117,6 @@ jobs:
           COVERAGE_CORE: sysmon
         run: |
           python -m pytest tests/ -x -vv --tb=short -o faulthandler_timeout=120 \
-            --ignore=tests/test_experimental_artifact_integration.py \
-            --ignore=tests/test_system_acceptance_integration.py \
-            --cov-append \
             --cov=api \
             --cov=config \
             --cov=db \
@@ -482,111 +456,7 @@ jobs:
           C17_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
         run: >-
           python -m pytest tests/integration/test_investigation_postgres.py
-          tests/integration/test_investigation_service_postgres.py
           -q -s --tb=short
-
-      - name: Create isolated C20 durable execution test database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
-              isolation_level="AUTOCOMMIT",
-          )
-          with engine.connect() as connection:
-              connection.execute(text("CREATE DATABASE ocean_c20_execution_test"))
-          engine.dispose()
-          PY
-
-      - name: Verify C20 durable execution races and immutable replay
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_POSTGRES_INTEGRATION: "1"
-          C20_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c20_execution_test
-          C20_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
-        run: >-
-          python -m pytest tests/integration/test_research_runs_postgres.py
-          -q -s --tb=short
-
-      - name: Create isolated C21 evidence and synthesis test database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
-              isolation_level="AUTOCOMMIT",
-          )
-          with engine.connect() as connection:
-              connection.execute(text("CREATE DATABASE ocean_c21_evidence_test"))
-          engine.dispose()
-          PY
-
-      - name: Verify C21 retained evidence and durable synthesis fences
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_POSTGRES_INTEGRATION: "1"
-          C21_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c21_evidence_test
-          C21_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
-        run: >-
-          python -m pytest tests/integration/test_research_evidence_postgres.py
-          -q -s --tb=short
-
-      - name: Create isolated C22 experiment proposal test database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
-              isolation_level="AUTOCOMMIT",
-          )
-          with engine.connect() as connection:
-              connection.execute(text("CREATE DATABASE ocean_c22_experiments_test"))
-          engine.dispose()
-          PY
-
-      - name: Verify C22 immutable proposals and transactional reservations
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_POSTGRES_INTEGRATION: "1"
-          C22_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c22_experiments_test
-          C22_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
-        run: >-
-          python -m pytest tests/integration/test_research_experiments_postgres.py
-          -q -s --tb=short
-
-      - name: Create isolated C23 execution ledger test database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
-              isolation_level="AUTOCOMMIT",
-          )
-          with engine.connect() as connection:
-              connection.execute(text("CREATE DATABASE ocean_c23_execution_test"))
-          engine.dispose()
-          PY
-
-      - name: Verify C23 execution fences, restricted proof release and C25 public read compatibility
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_C23_POSTGRES_INTEGRATION: "1"
-          C23_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c23_execution_test
-          C23_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
-        run: >-
-          python -m pytest tests/integration/test_experiment_execution_postgres.py
-          tests/integration/test_experiment_workspace_postgres.py
-          tests/integration/test_experimental_artifact_postgres.py
-          tests/integration/test_experiment_execution_offline_postgres.py
-          tests/integration/test_retained_reserve_postgres.py
-          tests/integration/test_retained_admission_postgres.py
-          tests/integration/test_retained_admission_edges_postgres.py
-          tests/integration/test_retained_acceptance_helpers_postgres.py
-          -x -vv -s --tb=short -o faulthandler_timeout=0
 
       - name: Verify database backup and isolated restore
         env:

@@ -22,7 +22,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
       res.setHeader("Content-Type", "application/json");
       if (req.url === "/me") { meCalls++; res.statusCode = active ? 200 : 403; res.end(JSON.stringify(active ? ACCOUNT : { detail: "Suspended" })); }
       else if (req.url === "/v1/runtime") { runtimeCalls++; res.end(JSON.stringify({ fixture: "actual-private-http-boundary-only" })); }
-      else if (req.url === "/research/runs/submit") {
+      else if (req.url === "/catalogue/list") {
         submissionCalls++;
         res.statusCode = 403;
         res.end(JSON.stringify({ error: { code: "readonly_stage" } }));
@@ -120,7 +120,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     assert.deepEqual((await signedIn.json()).v1Identity, IDENTITY);
     const runtime = await call("/v1/runtime", { headers: sessionHeaders }); assert.equal(runtime.status, 200);
     assert.deepEqual(await runtime.json(), { fixture: "actual-private-http-boundary-only" }); assert.equal(runtimeCalls, 1); assert(meCalls >= 2);
-    const submission = await call("/research/runs/submit", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "{}" });
+    const submission = await call("/catalogue/list", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "{}" });
     assert.equal(submission.status, 403);
     assert.deepEqual(await submission.json(), { error: { code: "readonly_stage" } });
     assert.equal(submissionCalls, 1);
@@ -135,7 +135,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     assert(loggedOut.headers.getSetCookie().some(c => c.startsWith(SESSION_COOKIE + "=") && /Max-Age=0/i.test(c)));
     active = false;
     const revoked = await call("/v1/runtime", { headers: sessionHeaders }); assert.equal(revoked.status, 401); assert.equal(runtimeCalls, 1);
-    const revokedSubmission = await call("/research/runs/submit", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "{}" });
+    const revokedSubmission = await call("/catalogue/list", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "{}" });
     assert.equal(revokedSubmission.status, 401);
     assert.equal(submissionCalls, 1);
   } finally {

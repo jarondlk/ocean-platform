@@ -410,40 +410,6 @@ def test_parsed_models_are_revalidated_after_nested_mutation():
         derive_metrics(oracle(), observed)
 
 
-def test_actual_legacy_and_v1_share_published_source_rows_with_native_wrappers_explicit(
-    tmp_path,
-):
-    from tests.system_acceptance_comparison_support import run_publication_comparison
-
-    result = run_publication_comparison(tmp_path, source_revision=SOURCE)
-    assert result["comparison"]["status"] == "passed"
-    assert result["comparison"]["live_quality_established"] is False
-    assert result["observations"][0]["input"] == result["observations"][1]["input"]
-    assert (
-        result["observations"][0]["numbers"]
-        == result["observations"][1]["numbers"]
-        == result["expected"]["numbers"]
-    )
-    native = result["native_bindings"]
-    assert native["legacy_analysis_id"] == native["shared_source_snapshot_id"]
-    assert native["v1_controller_snapshot_id"] == native["v1_registry_snapshot_id"]
-    assert native["identical_native_wrapper_ids_claimed"] is False
-    assert (
-        result["model_calls"]["legacy"] == 0
-        and result["model_calls"]["v1_scripted_fixture"] > 0
-    )
-    assert result["legacy_count_probe"]["status"] == "blocked"
-    assert result["legacy_count_probe"]["model_invoked"] is False
-    altered = deepcopy(result["observations"][1])
-    altered["numbers"]["ranking:A"] = "999"
-    assert (
-        compare_controllers(
-            result["expected"], result["observations"][0], altered
-        ).v1.numerical.status
-        == "failed"
-    )
-
-
 @pytest.mark.parametrize(
     "raw",
     [

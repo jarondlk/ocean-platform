@@ -241,27 +241,20 @@ def test_catalogue_ready_requires_explicit_configuration_flags_and_same_service(
 
 @pytest.fixture
 def research_application(application, tmp_path, monkeypatch):
-    """Real compatible configured services; bootstrap must never open a session."""
-    from orchestration.investigations import InvestigationService
+    """Real configured catalogue plus assistant data; bootstrap never opens a session."""
     from tests.test_catalogue_browser import configured
 
     app, state = application
-    for flag in ("ENABLE_V1_CATALOGUE", "ENABLE_V1_CATALOGUE_BROWSER", "ENABLE_V1_INVESTIGATIONS"):
+    for flag in ("ENABLE_V1_CATALOGUE", "ENABLE_V1_CATALOGUE_BROWSER"):
         monkeypatch.setenv(flag, "true")
-    store, catalogue, browser, _, _, _ = configured(tmp_path, count=1)
-
-    def no_database_session():
-        pytest.fail("Runtime context readiness must not connect to a database")
-
-    investigations = InvestigationService(
-        session_factory=no_database_session, site_id="v1:runtime-context-tests",
-        catalogue_service=catalogue, snapshot_store=store,
-        registrations=catalogue.resolver.registrations,
-    )
+    _, catalogue, browser, _, _, _ = configured(tmp_path, count=1)
+    data = tmp_path / "assistant-data"
+    data.mkdir()
+    (data / "edna_samples.parquet").write_bytes(b"")
+    monkeypatch.setenv("OCEAN_ASSISTANT_DATA", str(data))
     app.state.catalogue_service = catalogue
     app.state.catalogue_browser = browser
-    app.state.investigation_service = investigations
-    initial = V1RuntimeConfiguration(site_id=investigations.site_id, revision="context-ready-1")
+    initial = V1RuntimeConfiguration(site_id="v1:runtime-context-tests", revision="context-ready-1")
     app.state.v1_runtime_configuration = V1RuntimeConfiguration(
         site_id=initial.site_id, revision=initial.revision,
         capabilities={**initial.capabilities, "research": "ready", "catalogue": "ready"},
@@ -270,10 +263,9 @@ def research_application(application, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("gate", [
-    "ready", "catalogue_flag", "browser_flag", "investigations_flag", "invalid_catalogue_flag",
-    "invalid_browser_flag", "invalid_investigations_flag", "catalogue_missing", "browser_missing",
-    "investigations_missing", "catalogue_wrong_type", "browser_wrong_type", "investigations_wrong_type",
-    "browser_mismatch", "investigations_mismatch", "site_mismatch", "not_requested", "disabled",
+    "ready", "catalogue_flag", "browser_flag", "invalid_catalogue_flag",
+    "invalid_browser_flag", "catalogue_missing", "browser_missing",
+    "catalogue_wrong_type", "browser_wrong_type", "browser_mismatch", "no_assistant_data", "not_requested", "disabled",
     "without_chat", "without_data", "viewer", "admin", "no_profile",
 ])
 def test_research_context_ready_requires_all_explicit_bindings_and_current_permissions(research_application, monkeypatch, gate):
@@ -284,23 +276,19 @@ def test_research_context_ready_requires_all_explicit_bindings_and_current_permi
     flags = {
         "catalogue_flag": ("ENABLE_V1_CATALOGUE", "false"),
         "browser_flag": ("ENABLE_V1_CATALOGUE_BROWSER", "false"),
-        "investigations_flag": ("ENABLE_V1_INVESTIGATIONS", "false"),
         "invalid_catalogue_flag": ("ENABLE_V1_CATALOGUE", "invalid"),
         "invalid_browser_flag": ("ENABLE_V1_CATALOGUE_BROWSER", "invalid"),
-        "invalid_investigations_flag": ("ENABLE_V1_INVESTIGATIONS", "invalid"),
     }
     if gate in flags:
         monkeypatch.setenv(*flags[gate])
-    if gate.endswith("_missing"):
-        delattr(app.state, {"catalogue_missing": "catalogue_service", "browser_missing": "catalogue_browser", "investigations_missing": "investigation_service"}[gate])
+    if gate == "no_assistant_data":
+        monkeypatch.delenv("OCEAN_ASSISTANT_DATA")
+    elif gate.endswith("_missing"):
+        delattr(app.state, {"catalogue_missing": "catalogue_service", "browser_missing": "catalogue_browser"}[gate])
     elif gate.endswith("_wrong_type"):
-        setattr(app.state, {"catalogue_wrong_type": "catalogue_service", "browser_wrong_type": "catalogue_browser", "investigations_wrong_type": "investigation_service"}[gate], object())
+        setattr(app.state, {"catalogue_wrong_type": "catalogue_service", "browser_wrong_type": "catalogue_browser"}[gate], object())
     elif gate == "browser_mismatch":
         app.state.catalogue_browser.service = synthetic_service(1)[2]
-    elif gate == "investigations_mismatch":
-        app.state.investigation_service.catalogue = synthetic_service(1)[2]
-    elif gate == "site_mismatch":
-        app.state.investigation_service.site_id = "v1:another-independent-site"
     elif gate in {"not_requested", "disabled"}:
         app.state.v1_runtime_configuration = V1RuntimeConfiguration(
             site_id=initial.site_id, revision=initial.revision,
@@ -336,10 +324,10 @@ def test_research_readiness_changes_with_fresh_permissions_and_configuration(res
         revoked = client.get("/v1/runtime").json()
         assert revoked["capabilities"]["research"]["status"] == "forbidden"
         state["user"] = user()
-        monkeypatch.setenv("ENABLE_V1_INVESTIGATIONS", "false")
+        monkeypatch.setenv("ENABLE_V1_CATALOGUE", "false")
         unavailable = client.get("/v1/runtime").json()
         assert unavailable["capabilities"]["research"]["status"] == "unavailable"
-        monkeypatch.setenv("ENABLE_V1_INVESTIGATIONS", "yes")
+        monkeypatch.setenv("ENABLE_V1_CATALOGUE", "yes")
         recovered = client.get("/v1/runtime").json()
     assert ready["permission_revision"] == recovered["permission_revision"]
     assert len({ready["permission_revision"], revoked["permission_revision"], unavailable["permission_revision"]}) == 3
@@ -349,7 +337,7 @@ def test_research_readiness_changes_with_fresh_permissions_and_configuration(res
 def test_c17_service_configuration_keeps_research_unavailable_by_default(research_application):
     app, _ = research_application
     app.state.v1_runtime_configuration = V1RuntimeConfiguration(
-        site_id=app.state.investigation_service.site_id, revision="c17-default",
+        site_id="v1:runtime-context-tests", revision="c17-default",
     )
     with TestClient(app) as client:
         response = client.get("/v1/runtime")
@@ -377,10 +365,10 @@ def test_context_configuration_guard_and_encoding_share_worker_and_cancel_suppre
     app.state.v1_runtime_configuration = configured
     original_guard, original_response = routes._research_available, routes.JSONResponse
 
-    def guard(current_configuration, catalogue, browser, investigations):
+    def guard(catalogue, browser):
         stages.append(("guard", threading.get_ident()))
-        assert investigations is app.state.investigation_service
-        return original_guard(current_configuration, catalogue, browser, investigations)
+        assert catalogue is app.state.catalogue_service
+        return original_guard(catalogue, browser)
 
     class Encoded(original_response):
         def __init__(self, *args, **kwargs):
