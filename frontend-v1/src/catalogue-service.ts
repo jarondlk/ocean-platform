@@ -2,6 +2,7 @@
 import { parseCatalogueContractModel } from "./catalogue-contract.ts";
 import type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, JsonValue, LocalizedText, Ordering, QueryResult } from "./catalogue-contract.ts";
 import { parseFileList, parseRegister, type SourceFileList, type SourceRegister } from "./source-register.ts";
+import { parseSummary, type SummaryState } from "./catalogue-summary.ts";
 export type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, Ordering } from "./catalogue-contract.ts";
 
 export type CatalogueBaseRequest = { schema_version?: "context-catalogue-v1"; snapshot_id: string; scope: EvidenceScope };
@@ -29,6 +30,8 @@ export type CatalogueClient = {
   /** The reviewed source register; optional so older clients and test doubles still fit. */
   sources?(signal?: AbortSignal): Promise<SourceRegister>;
   sourceFiles?(id: string, signal?: AbortSignal): Promise<SourceFileList>;
+  /** One overview of every collection; "building" until the server has read them all. */
+  summary?(signal?: AbortSignal): Promise<SummaryState>;
 };
 export class CatalogueClientError extends Error {
   readonly code: string; readonly status_code: number;
@@ -265,5 +268,6 @@ export function createCatalogueClient(options: { fetcher?: (input: string, init?
   return { ...methods,
     sources: (signal?: AbortSignal) => register("sources", {}, signal, parseRegister),
     sourceFiles: (id: string, signal?: AbortSignal) => register("sources/files", { id }, signal, (raw) => parseFileList(raw, id)),
+    summary: (signal?: AbortSignal) => register("summary", {}, signal, parseSummary),
   } as CatalogueClient;
 }
