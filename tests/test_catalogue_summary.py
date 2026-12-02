@@ -130,3 +130,62 @@ def test_unexpected_build_errors_become_unavailable(monkeypatch):
 def test_summary_is_a_read_only_catalogue_path():
     assert routes.PATHS <= READ_POST_PATHS
     assert route_permission("POST", "/catalogue/summary") == "data:read"
+
+
+def stored_copy():
+    return {"schema_version": "ocean-catalogue-summary-v1", "access_revision": "stored", "snapshots": SNAPSHOTS,
+            "datasets": [{"snapshot_id": "a" * 64, "id": "e1", "family": "edna_metabarcoding", "project": P},
+                         {"snapshot_id": "b" * 64, "id": "c1", "family": "ctd", "project": None}],
+            "sites": [[34.9, 139.8, P, 2], [35.6, 139.7, "Other", 1]]}
+
+
+def test_stored_summary_answers_at_once_cut_to_what_the_user_sees(monkeypatch):
+    calls = []
+    monkeypatch.setattr(summary_module, "invoke_catalogue", fake_invoke(calls))
+
+    class OneCollection(Browser):
+        def discover(self, payload, user):
+            return {"snapshots": SNAPSHOTS[1:2], "next_cursor": None, "access_revision": "mine"}
+
+    cache = SummaryCache()
+    response = routes.summary_response(object(), OneCollection(), None, cache=cache, stored=stored_copy)
+    body = json.loads(response.body)
+    assert response.status_code == 200 and body["stored"] and body["access_revision"] == "mine"
+    assert [d["id"] for d in body["datasets"]] == ["c1"] and body["sites"] == [] and len(body["snapshots"]) == 1
+    assert calls == []  # nothing read beyond discovery
+
+    response = routes.summary_response(object(), Browser(), None, cache=cache, stored=stored_copy)
+    body = json.loads(response.body)
+    assert [d["id"] for d in body["datasets"]] == ["e1", "c1"] and body["sites"] == [[34.9, 139.8, P, 2]]
+
+
+def test_a_collection_missing_from_the_stored_copy_falls_back_to_a_build(monkeypatch):
+    calls = []
+    monkeypatch.setattr(summary_module, "invoke_catalogue", fake_invoke(calls))
+    partial = lambda: {**stored_copy(), "snapshots": SNAPSHOTS[:2]}  # noqa: E731
+    response = routes.summary_response(object(), Browser(), None, cache=SummaryCache(), stored=partial)
+    assert response.status_code == 200 and "stored" not in json.loads(response.body)
+    assert routes.summary_response(object(), Browser(), None, cache=SummaryCache(), budget=0, stored=lambda: None).status_code in {200, 202}
+
+
+def test_stored_file_loading_and_the_save_script(tmp_path):
+    from scripts import save_catalogue_summary as save
+    assert summary_module.stored_summary(tmp_path / "missing.json") is None
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"schema_version": "x"}')
+    assert summary_module.stored_summary(bad) is None
+    source = tmp_path / "live.json"
+    source.write_text(json.dumps({**stored_copy(), "access_revision": "c16:someone", "stored": True}))
+    out = tmp_path / "out.json"
+    assert save.main([str(source), "--output", str(out)]) == 0
+    saved = summary_module.stored_summary(out)
+    assert saved["access_revision"] == "stored" and "stored" not in saved
+    assert save.problems({**stored_copy(), "datasets": [{"snapshot_id": "z", "id": "x", "family": "ctd"}]})
+    assert save.main([str(bad), "--output", str(tmp_path / "no.json")]) == 1
+
+
+def test_the_shipped_summary_is_valid_when_present():
+    from scripts import save_catalogue_summary as save
+    if summary_module.STORED.exists():
+        assert save.problems(json.loads(summary_module.STORED.read_text(encoding="utf-8"))) == []
+        assert summary_module.stored_summary() is not None

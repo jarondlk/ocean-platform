@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.auth import get_current_user
 from orchestration.catalogue_service import CatalogueServiceError
-from orchestration.catalogue_summary import CatalogueSummary, SummaryCache, SummaryUnavailable
+from orchestration.catalogue_summary import CatalogueSummary, SummaryCache, SummaryUnavailable, from_stored, stored_summary
 
 logger = logging.getLogger("ocean.catalogue.summary")
 router = APIRouter(prefix="/catalogue", tags=["catalogue-summary"])
@@ -30,13 +30,17 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
-def summary_response(service, browser, user, cache: SummaryCache = _cache, budget: float = WAIT_BUDGET) -> JSONResponse:
+def summary_response(service, browser, user, cache: SummaryCache = _cache, budget: float = WAIT_BUDGET, stored=stored_summary) -> JSONResponse:
     started = time.monotonic()
     if service is None or browser is None:
         return _error(503, "catalogue_unavailable", "Catalogue is unavailable")
     summary = CatalogueSummary(service, browser, user)
     try:
         found = summary.snapshots()
+        # The summary saved with the release answers at once when it covers what this user sees.
+        saved = from_stored(stored(), found[0], found[1])
+        if saved is not None:
+            return JSONResponse(saved)
         key = found[1] + ":" + ",".join(sorted(s["snapshot_id"] for s in found[0]))
         state, value = cache.get(key, lambda: summary.build(found))
         remaining = budget - (time.monotonic() - started)

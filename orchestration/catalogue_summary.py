@@ -15,8 +15,11 @@ background per (access revision, snapshot set) and kept for the process life.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
+from functools import lru_cache
+from pathlib import Path
 from collections import Counter
 from typing import Any, Callable
 
@@ -46,6 +49,39 @@ def full_scope() -> dict:
         "remote_sensing": {"enabled": True, "filters": {**box, "dataset_id": None}},
         "edna_metabarcoding": {"enabled": True, "filters": edna, "analysis_id": None},
     }}
+
+
+STORED = Path(__file__).resolve().parents[1] / "catalogue_sources" / "catalogue_summary.json"
+
+
+@lru_cache(maxsize=4)
+def stored_summary(path: Path = STORED) -> dict | None:
+    """The summary saved with the release (scripts/save_catalogue_summary.py), or None."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if value.get("schema_version") != SCHEMA or not isinstance(value.get("datasets"), list):
+        return None
+    return value
+
+
+def from_stored(stored: dict | None, visible: list[dict], revision: str) -> dict | None:
+    """The stored summary cut to what this user can see, or None when it does not cover it.
+
+    Every visible collection must be in the stored file with the same snapshot id; stored
+    collections the user cannot see are left out, with their datasets and sample sites.
+    """
+    if not stored:
+        return None
+    ids = {s["snapshot_id"] for s in visible}
+    if not ids <= {s["snapshot_id"] for s in stored["snapshots"]}:
+        return None
+    datasets = [d for d in stored["datasets"] if d["snapshot_id"] in ids]
+    projects = {d.get("project") for d in datasets if d.get("family") == "edna_metabarcoding"}
+    return {**stored, "access_revision": revision, "stored": True,
+            "snapshots": [s for s in stored["snapshots"] if s["snapshot_id"] in ids],
+            "datasets": datasets, "sites": [s for s in stored["sites"] if s[2] in projects]}
 
 
 class SummaryUnavailable(Exception):
