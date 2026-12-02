@@ -136,7 +136,8 @@ def prepare(revision: str, output: Path) -> dict:
              "steps": [
                  {"name": answers.BUILDER, "id": "verify-live-base-image", "args": [*run, BASE_IMAGE, "-c",
                   answers.base_check(answers.digest(base_manifest), answers.digest(base_host))
-                  .replace("reconstructed B2", "live assistant").replace("178 image files", "all image files")]},
+                  .replace("reconstructed B2", "live assistant").replace("178 image files", "all image files")
+                  .replace("== 181 and len(pins) == 178", f"== {len(base_pins)} and len(pins) == {len(base_pins) - len(answers.NOT_IN_IMAGE)}")]},
                  {"name": answers.BUILDER, "id": "build-slim-api", "env": ["DOCKER_BUILDKIT=1"],
                   "args": ["build", "--platform=linux/amd64", "--tag=" + image, "--label=org.opencontainers.image.revision=" + revision, "."]},
                  {"name": answers.BUILDER, "id": "verify-slim-api-offline",
