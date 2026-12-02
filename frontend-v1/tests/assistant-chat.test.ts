@@ -42,3 +42,16 @@ test("empty chat shows examples and the review note; without a session the box i
   assert.match(out, /How many sampling locations are recorded in ANEMONE\?/); assert.match(out, /not scientifically reviewed/);
   assert.match(out, /<textarea[^>]*disabled=""/);
 });
+
+const home = load("home-view.tsx", { "./assistant-chat": chat });
+test("home offers the chat, the catalogue, example questions and the data figures in both languages", () => {
+  for (const locale of ["en", "ja"] as const) {
+    const out = renderToStaticMarkup(React.createElement(home.HomeView, { locale, onAsk() {}, onBrowse() {}, canAsk: true, canBrowse: true }));
+    assert.match(out, locale === "en" ? /Ask a question.*Browse the data/s : /質問する.*データを見る/s);
+    assert.match(out, /3,155.*216.*2017–2023.*534/s);
+    for (const example of chat.EXAMPLES) assert.ok(out.includes(example[locale === "en" ? 0 : 1].replace(/'/g, "&#x27;")));
+    assert.match(out, locale === "en" ? /not scientifically reviewed/ : /科学的なレビューは受けていません/);
+  }
+  const off = renderToStaticMarkup(React.createElement(home.HomeView, { locale: "en", onAsk() {}, onBrowse() {}, canAsk: false, canBrowse: false }));
+  assert.equal((off.match(/disabled=""/g) ?? []).length, 2 + chat.EXAMPLES.length);
+});

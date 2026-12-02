@@ -284,3 +284,11 @@ test("background revalidation keeps screens mounted unless access changed", () =
   assert.equal(backgroundRuntimeDecision(ready(), failed("error")), "keep");
   assert.equal(backgroundRuntimeDecision(ready(), failed("unavailable")), "keep");
 });
+
+test("the site root opens Home; views and support pages keep their addresses", async () => {
+  const runtime = await import("../src/runtime.ts");
+  assert.equal(runtime.destinationFromLocation("/", "", "home"), "home");
+  assert.equal(runtime.destinationFromLocation("/", "?view=research", "home"), "research");
+  assert.equal(runtime.destinationFromLocation("/about", "", "home"), "about");
+  assert.equal(runtime.destinationPath("home"), "/");
+});

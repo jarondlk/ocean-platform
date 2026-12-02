@@ -4,7 +4,8 @@ export const MODE_VERSION = "ocean-v1-mode-v1" as const;
 export const MAX_RUNTIME_BYTES = 64 * 1024;
 export const RUNTIME_DESTINATIONS = ["research", "catalogue", "tools", "settings", "administration", "feedback", "about"] as const;
 export type RuntimeDestination = typeof RUNTIME_DESTINATIONS[number];
-export type ShellDestination = RuntimeDestination | "admin";
+/** "home" is a page of the app, not a server capability. */
+export type ShellDestination = RuntimeDestination | "admin" | "home";
 export type RuntimeMode = "service" | "synthetic-preview";
 export const REQUIRED_PERMISSIONS: Readonly<Record<RuntimeDestination, readonly string[]>> = Object.freeze({
   research: Object.freeze(["chat:use", "data:read"]), catalogue: Object.freeze(["data:read"]), tools: Object.freeze(["data:read"]),
@@ -162,7 +163,7 @@ export function parseRuntimeBootstrap(value: unknown): RuntimeBootstrap {
 }
 
 function destinationKey(destination: RuntimeDestination | ShellDestination): RuntimeDestination {
-  return destination === "admin" ? "administration" : destination;
+  return destination === "admin" ? "administration" : destination === "home" ? "about" : destination;
 }
 export function getCapability(bootstrap: RuntimeBootstrap, destination: RuntimeDestination | ShellDestination): RuntimeCapability | undefined {
   return bootstrap.capabilities[destinationKey(destination)];
@@ -178,7 +179,7 @@ export function capabilityReady(bootstrap: RuntimeBootstrap, destination: Runtim
 }
 const paths: Record<ShellDestination, string> = {
   research: "/?view=research", catalogue: "/?view=catalogue", tools: "/?view=tools", settings: "/?view=settings",
-  administration: "/admin", admin: "/admin", feedback: "/feedback", about: "/about",
+  administration: "/admin", admin: "/admin", feedback: "/feedback", about: "/about", home: "/",
 };
 export function destinationPath(destination: RuntimeDestination | ShellDestination): string {
   return paths[destination === "administration" ? "admin" : destination];
