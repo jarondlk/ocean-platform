@@ -78,6 +78,7 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
   const [location, setLocation] = useState<CatalogueLocation>(() => parseCatalogueLocation(""));
   // A source record opened from a chat answer (?source=<register id>); cleared by any catalogue navigation.
   const [sourceId, setSourceId] = useState<string | null>(null);
+  const sourceRef = useRef<string | null>(null);
   const [located, setLocated] = useState(false);
   const [retry, setRetry] = useState(0);
   const [search, setSearch] = useState("");
@@ -100,8 +101,10 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
   const navigate = useCallback((patch: Partial<CatalogueLocation>, replace = false) => {
     const next = updateCatalogueLocation(locationRef.current, patch);
     locationRef.current = next;
-    if (!pinnedSnapshotId) window.history[replace ? "replaceState" : "pushState"](null, "", catalogueLocationUrl(next));
-    setSourceId(null);
+    // Replacing (choosing the latest data version on load) keeps an open source record; any other navigation closes it.
+    const record = replace ? sourceRef.current : null;
+    if (!pinnedSnapshotId) window.history[replace ? "replaceState" : "pushState"](null, "", catalogueLocationUrl(next) + (record ? `&source=${record}` : ""));
+    sourceRef.current = record; setSourceId(record);
     setLocation(next);
   }, [pinnedSnapshotId]);
   const invalidate = useCallback((error: unknown) => {
@@ -136,7 +139,7 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
       catch { setLocation(parseCatalogueLocation("")); setBlocked({ code: "invalid_location" }); }
       setPreviousPages([]); setTreeOpen(false);
       const record = pinnedSnapshotId ? null : sourceRecordId(window.location.search);
-      setSourceId(record); if (record) setInspectOpen(true);
+      sourceRef.current = record; setSourceId(record); if (record) setInspectOpen(true);
     };
     restore(); setLocated(true);
     window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore);
