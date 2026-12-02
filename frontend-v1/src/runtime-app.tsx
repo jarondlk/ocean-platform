@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Database, Globe2, Info, Layers3, LockKeyhole, LogOut, Mail, MessageSquare, Moon, RefreshCw, Settings2, ShieldCheck, Sun, UserRound, Wrench } from "lucide-react";
+import { ArrowRight, ChevronDown, Database, Globe2, House, Info, Layers3, LockKeyhole, LogOut, Mail, MessageSquare, Moon, RefreshCw, Settings2, ShieldCheck, Sun, UserRound, Wrench } from "lucide-react";
 import { ApplicationShell, ShellDialog, type ShellLink } from "./application-shell";
 import { ShellSplitPanels } from "./shell-panels";
 import { CatalogueBrowser } from "./catalogue-browser";
 import { AssistantChat } from "./assistant-chat";
+import { HomeView } from "./home-view";
 import { createCatalogueClient } from "./catalogue-service";
 import {
   backgroundRuntimeDecision, capabilityReady, capabilityVisible, createRuntimeTransport, destinationFromLocation, shouldRevalidateRuntime,
@@ -17,21 +18,22 @@ import type { Locale } from "./model";
 
 export type { ShellDestination } from "./runtime";
 
-const labels: Record<RuntimeDestination, readonly [string, string]> = {
-  research: ["Research", "リサーチ"], catalogue: ["Context Catalog", "コンテキストカタログ"], tools: ["Tools", "ツール"],
+type View = RuntimeDestination | "home";
+const labels: Record<View, readonly [string, string]> = {
+  home: ["Home", "ホーム"], research: ["Ask OCEAN", "OCEANに質問"], catalogue: ["Context Catalog", "コンテキストカタログ"], tools: ["Tools", "ツール"],
   settings: ["Settings", "設定"], administration: ["Administration", "管理"], feedback: ["Feedback", "フィードバック"], about: ["About", "概要"],
 };
-const primary: RuntimeDestination[] = ["research", "catalogue", "tools"];
+const primary: View[] = ["home", "research", "catalogue", "tools"];
 const support: RuntimeDestination[] = ["settings", "administration", "about", "feedback"];
-const icons = { research: MessageSquare, catalogue: Layers3, tools: Wrench, settings: Settings2, administration: ShieldCheck, about: Info, feedback: MessageSquare };
-const canonical = (destination: ShellDestination): RuntimeDestination => destination === "admin" ? "administration" : destination;
-const label = (destination: RuntimeDestination, locale: Locale) => labels[destination][locale === "en" ? 0 : 1];
+const icons = { home: House, research: MessageSquare, catalogue: Layers3, tools: Wrench, settings: Settings2, administration: ShieldCheck, about: Info, feedback: MessageSquare };
+const canonical = (destination: ShellDestination): View => destination === "admin" ? "administration" : destination;
+const label = (destination: View, locale: Locale) => labels[destination][locale === "en" ? 0 : 1];
 const language = (locale: Locale, english: string, japanese: string) => locale === "en" ? english : japanese;
 /** Beta support contact, chosen by the project owner (2026-11-27). */
 export const SUPPORT_EMAIL = "dilokkalayakul.jaronchai.p8@dc.tohoku.ac.jp";
 export const supportMailto = (locale: Locale) => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(language(locale, "OCEAN beta feedback", "OCEANベータへのフィードバック"))}`;
 
-export function RuntimeApp({ initialDestination = "research", transport, fetcher, signOutAction }: {
+export function RuntimeApp({ initialDestination = "home", transport, fetcher, signOutAction }: {
   initialDestination?: ShellDestination; transport?: RuntimeTransport;
   fetcher?: Fetcher; signOutAction?: () => Promise<void>;
 }) {
@@ -40,7 +42,8 @@ export function RuntimeApp({ initialDestination = "research", transport, fetcher
   // Preview and other callers retain the original credential-free defaults.
   const hostCatalogue = useMemo(() => fetcher ? createCatalogueClient({ fetcher }) : undefined, [fetcher]);
   const [runtime, setRuntime] = useState<RuntimeState>({ status: "loading" });
-  const [destination, setDestination] = useState<RuntimeDestination>(() => canonical(initialDestination));
+  const [destination, setDestination] = useState<View>(() => canonical(initialDestination));
+  const [starter, setStarter] = useState<string | undefined>();
   const [preferences, setPreferences] = useState(defaultPresentation);
   const [presentationReady, setPresentationReady] = useState(false);
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -125,12 +128,13 @@ export function RuntimeApp({ initialDestination = "research", transport, fetcher
     if (next !== destination) { window.history.pushState(null, "", destinationPath(next)); setDestination(next); }
     requestAnimationFrame(() => document.getElementById("main-content")?.focus({ preventScroll: true }));
   };
-  const home = () => navigate({ id: "research", href: destinationPath("research"), label: label("research", locale) });
+  const home = () => navigate({ id: "home", href: destinationPath("home"), label: label("home", locale) });
+  const ask = (question?: string) => { setStarter(question); navigate({ id: "research", href: destinationPath("research"), label: label("research", locale) }); };
   const bootstrap = runtime.status === "ready" ? runtime.bootstrap : undefined;
   // Sections that are not integrated yet are hidden instead of leading to a dead end.
   const hiddenWhenUnavailable: RuntimeDestination[] = ["tools", "administration", "feedback"];
-  const links = (destinations: RuntimeDestination[]): ShellLink[] => destinations.filter((item) => bootstrap && capabilityVisible(bootstrap, item)
-    && !(hiddenWhenUnavailable.includes(item) && getCapability(bootstrap, item)?.status !== "ready")).map((item) => {
+  const links = (destinations: View[]): ShellLink[] => destinations.filter((item) => bootstrap && (item === "home" || capabilityVisible(bootstrap, item))
+    && !(item !== "home" && hiddenWhenUnavailable.includes(item) && getCapability(bootstrap, item)?.status !== "ready")).map((item) => {
     const Icon = icons[item]; return { id: item, href: destinationPath(item), label: label(item, locale), icon: <Icon size={16} /> };
   });
   const primaryLinks = links(primary), supportLinks = links(support);
@@ -157,10 +161,11 @@ export function RuntimeApp({ initialDestination = "research", transport, fetcher
       }}>{link.icon}<span>{link.label}</span></a>)}
     <a className="sidebar-link" href={supportMailto(locale)}><Mail size={16} /><span>{language(locale, "Report a problem", "問題を報告")}</span></a>
   </nav>;
-  const permitted = bootstrap && routeAccessible(bootstrap, destination);
+  const permitted = bootstrap && (destination === "home" || routeAccessible(bootstrap, destination));
   const content = !bootstrap ? <RuntimeBoundary state={runtime} locale={locale} retry={reload} />
     : !permitted ? <RuntimeMessage kind="denied" locale={locale} title={language(locale, "Access is restricted", "アクセスが制限されています")} />
-    : destination === "research" && capabilityReady(bootstrap, destination) ? <section className="runtime-destination assistant-page"><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} /></section>
+    : destination === "home" ? <HomeView locale={locale} onAsk={ask} onBrowse={() => navigate({ id: "catalogue", href: destinationPath("catalogue"), label: label("catalogue", locale) })} canAsk={capabilityReady(bootstrap, "research")} canBrowse={capabilityReady(bootstrap, "catalogue")} />
+    : destination === "research" && capabilityReady(bootstrap, destination) ? <section className="runtime-destination assistant-page"><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} starter={starter} onStarterUsed={() => setStarter(undefined)} /></section>
     : destination === "catalogue" && capabilityReady(bootstrap, destination) ? <CatalogueBrowser key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} client={hostCatalogue} onAccessLost={reload} />
     : destination === "settings" && capabilityReady(bootstrap, destination) ? <section className="runtime-page"><PageHeading destination={destination} locale={locale} /><div className="runtime-preferences"><label>{language(locale, "Language", "言語")}<select value={locale} onChange={(event) => setPreferences((current) => ({ ...current, locale: event.target.value as Locale }))}><option value="en">English</option><option value="ja">日本語</option></select></label><label>{language(locale, "Theme", "テーマ")}<select value={preferences.theme} onChange={(event) => setPreferences((current) => ({ ...current, theme: event.target.value as "light" | "dark" }))}><option value="light">{language(locale, "Light", "ライト")}</option><option value="dark">{language(locale, "Dark", "ダーク")}</option></select></label></div></section>
     : destination === "about" && capabilityReady(bootstrap, destination) ? <section className="runtime-page"><PageHeading destination={destination} locale={locale} /><dl className="runtime-account-details"><div><dt>{language(locale, "Application", "アプリケーション")}</dt><dd>OCEAN</dd></div><div><dt>{language(locale, "Questions and problems", "質問・問題の連絡先")}</dt><dd><a href={supportMailto(locale)}>{SUPPORT_EMAIL}</a></dd></div></dl></section>

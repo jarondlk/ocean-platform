@@ -8,7 +8,7 @@ async function signOutAction() {
   await signOut({ redirectTo: "/login" });
 }
 
-export async function HostPage({ destination = "research" }: { destination?: ShellDestination }) {
+export async function HostPage({ destination = "home" }: { destination?: ShellDestination }) {
   const session = await auth();
   if (!session) redirect("/login");
   return <HostRuntime destination={destination} signOutAction={signOutAction} />;

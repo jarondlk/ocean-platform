@@ -53,7 +53,7 @@ function load(accessKey: string): ChatMessage[] {
   } catch { return []; }
 }
 
-export function AssistantChat({ locale, accessKey, fetcher, onAccessLost }: { locale: Locale; accessKey: string; fetcher?: Fetcher; onAccessLost?: () => void }) {
+export function AssistantChat({ locale, accessKey, fetcher, onAccessLost, starter, onStarterUsed }: { locale: Locale; accessKey: string; fetcher?: Fetcher; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), loaded = useRef(false);
@@ -64,6 +64,8 @@ export function AssistantChat({ locale, accessKey, fetcher, onAccessLost }: { lo
     end.current?.scrollIntoView({ block: "end" });
   }, [messages, accessKey]);
   useEffect(() => () => abort.current?.abort(), []);
+  // A question chosen on the home page is asked once the saved chat has loaded.
+  useEffect(() => { if (starter && loaded.current && fetcher) { onStarterUsed?.(); void send(starter); } }, [starter, messages.length === 0 && loaded.current]);
 
   const update = (change: (last: ChatMessage) => ChatMessage) => setMessages(current => [...current.slice(0, -1), change(current[current.length - 1])]);
   const send = async (text: string) => {
