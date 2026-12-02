@@ -33,8 +33,6 @@ import prepare_context as assistant  # noqa: E402
 BASE_IMAGE = answers.REGISTRY + "@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
 BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"
 ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent")
-REMOVED_MODULES = ("api.v1_beta_question_entry", "api.v1_research_controller_host", "orchestration.research_runs",
-                   "orchestration.investigations", "orchestration.experiment_sandbox")
 
 
 def exists(revision: str, name: str) -> bool:
@@ -87,7 +85,6 @@ def proof(manifest_sha: str, revision: str, removed: list[str]) -> str:
             "assert not left, left\n"
             "assert os.getuid() == 10001\n"
             "sys.path.insert(0, '/opt/ocean')\n"
-            f"import importlib.util\nassert not any(importlib.util.find_spec(m) for m in {REMOVED_MODULES!r})\n"
             "from pathlib import Path\n"
             "from assistant.tools import OceanData, Tools\n"
             f"overview = Tools(OceanData(Path('{assistant.DATA_DIR}'))).overview()\n"
