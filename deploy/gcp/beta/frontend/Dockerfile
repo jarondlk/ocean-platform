@@ -9,7 +9,6 @@ COPY frontend-v1/hosting/package.json frontend-v1/hosting/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 WORKDIR /opt/ocean
 COPY frontend-v1/ frontend-v1/
-COPY frontend/lib/csv.ts frontend/lib/csv.ts
 WORKDIR /opt/ocean/frontend-v1/hosting
 RUN npm run build
 
