@@ -91,7 +91,7 @@ def test_route_builds_once_in_the_background_and_reports_failures(monkeypatch):
     calls = []
     monkeypatch.setattr(summary_module, "invoke_catalogue", fake_invoke(calls))
     cache = SummaryCache()
-    first = routes.summary_response(object(), Browser(), object(), cache)
+    first = routes.summary_response(object(), Browser(), object(), cache, budget=0)
     assert first.status_code == 202 and json.loads(first.body)["status"] == "building"
     cache.wait(5)
     opened = calls.count("catalogue.open")
@@ -102,13 +102,18 @@ def test_route_builds_once_in_the_background_and_reports_failures(monkeypatch):
 
     monkeypatch.setattr(summary_module, "invoke_catalogue", lambda *a: (403, {"error": {"code": "access_denied", "message": "no"}}))
     failing = SummaryCache()
-    assert routes.summary_response(object(), Browser(), object(), failing).status_code == 202
+    assert routes.summary_response(object(), Browser(), object(), failing, budget=0).status_code == 202
     failing.wait(5)
     assert routes.summary_response(object(), Browser(), object(), failing).status_code == 403
     # The failure is reported once; the next request starts again.
-    assert routes.summary_response(object(), Browser(), object(), failing).status_code == 202
+    assert routes.summary_response(object(), Browser(), object(), failing, budget=0).status_code == 202
     failing.wait(5)
     assert routes.summary_response(None, Browser(), object()).status_code == 503
+
+
+def test_a_poll_waits_for_a_short_build(monkeypatch):
+    monkeypatch.setattr(summary_module, "invoke_catalogue", fake_invoke([]))
+    assert routes.summary_response(object(), Browser(), object(), SummaryCache(), budget=5).status_code == 200
 
 
 def test_unexpected_build_errors_become_unavailable(monkeypatch):
@@ -116,7 +121,7 @@ def test_unexpected_build_errors_become_unavailable(monkeypatch):
         raise RuntimeError("boom")
     monkeypatch.setattr(summary_module, "invoke_catalogue", broken)
     cache = SummaryCache()
-    routes.summary_response(object(), Browser(), object(), cache)
+    routes.summary_response(object(), Browser(), object(), cache, budget=0)
     cache.wait(5)
     failed = routes.summary_response(object(), Browser(), object(), cache)
     assert failed.status_code == 503 and b"boom" not in failed.body

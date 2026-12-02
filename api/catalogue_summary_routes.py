@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from anyio.lowlevel import checkpoint
 from fastapi import APIRouter, Request
@@ -19,14 +20,18 @@ logger = logging.getLogger("ocean.catalogue.summary")
 router = APIRouter(prefix="/catalogue", tags=["catalogue-summary"])
 PATHS = frozenset({"/catalogue/summary"})
 _cache = SummaryCache()
-RETRY_AFTER = 10
+RETRY_AFTER = 1
+# Cloud Run gives this container CPU only while a request is open, so a poll waits for the
+# build (within the frontend proxy's 15 s limit) instead of leaving it idle between polls.
+WAIT_BUDGET = 11.0
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
-def summary_response(service, browser, user, cache: SummaryCache = _cache) -> JSONResponse:
+def summary_response(service, browser, user, cache: SummaryCache = _cache, budget: float = WAIT_BUDGET) -> JSONResponse:
+    started = time.monotonic()
     if service is None or browser is None:
         return _error(503, "catalogue_unavailable", "Catalogue is unavailable")
     summary = CatalogueSummary(service, browser, user)
@@ -34,6 +39,10 @@ def summary_response(service, browser, user, cache: SummaryCache = _cache) -> JS
         found = summary.snapshots()
         key = found[1] + ":" + ",".join(sorted(s["snapshot_id"] for s in found[0]))
         state, value = cache.get(key, lambda: summary.build(found))
+        remaining = budget - (time.monotonic() - started)
+        if state == "building" and remaining > 0:
+            cache.wait(remaining)
+            state, value = cache.get(key, lambda: summary.build(found))
     except SummaryUnavailable as exc:
         return JSONResponse(status_code=exc.status, content=exc.body)
     except CatalogueServiceError as exc:
