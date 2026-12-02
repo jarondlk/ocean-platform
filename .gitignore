@@ -265,3 +265,6 @@ docs/plans/**/*.sqlite3
 docs/plans/**/*.gz
 docs/plans/**/*.log
 docs/plans/**/source/
+
+# Built chat assistant data (rebuilt from raw sources)
+data/assistant/
