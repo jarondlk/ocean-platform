@@ -49,6 +49,12 @@ test("the account's saved chats are forwarded; only a chat save may carry a larg
   assert.equal((await proxyRequest(post("/research/assistant/chats/save", "x".repeat(900_001)), SETTINGS, session, fetcher)).status, 413);
   assert.deepEqual(seen, ["http://127.0.0.1:8000/research/assistant/chats/save"]);
 });
+test("people administration is forwarded as POST only, and nothing else under /admin", () => {
+  for (const path of ["/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke"]) {
+    assert(proxyPath(path, "POST")); assert.equal(proxyPath(path, "GET"), false); assert.equal(proxyPath(path, "PATCH"), false);
+  }
+  for (const path of ["/admin/users", "/admin/invitations", "/admin/feedback/export", "/admin/users/delete"]) assert.equal(proxyPath(path, "POST"), false);
+});
 test("only runtime and catalogue reads are admitted", () => {
   for (const path of ["/catalogue/list", "/catalogue/open", "/catalogue/query"]) assert(proxyPath(path, "POST"));
   assert(proxyPath("/v1/runtime", "GET")); assert.equal(proxyPath("/v1/runtime", "POST"), false); assert.equal(proxyPath("/catalogue/list", "GET"), false);

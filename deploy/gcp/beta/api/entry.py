@@ -14,7 +14,7 @@ import sys
 
 PROJECT = 'ocean-v1-beta-20261101'
 DATABASE = 'ocean_v1_beta'
-HEAD = '20261202_0022'
+HEAD = '20261203_0023'
 ROOT = Path(__file__).resolve().parent
 EXECUTION_FLAGS = (
     'ENABLE_V1_RESEARCH_CONTROLLER', 'ENABLE_V1_RESEARCH_DISPATCH',

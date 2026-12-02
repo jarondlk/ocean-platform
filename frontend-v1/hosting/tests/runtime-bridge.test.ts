@@ -33,7 +33,7 @@ function render(destination: "research" | "catalogue", fetcher?: runtime.Fetcher
     "./application-shell": { ApplicationShell: () => null, ShellDialog: () => null },
     "./shell-panels": { ShellSplitPanels: () => null },
     "./context-catalog": { ContextCatalog: () => null },
-    "./assistant-chat": { AssistantChat: () => null }, "./home-view": { HomeView: () => null },
+    "./assistant-chat": { AssistantChat: () => null }, "./home-view": { HomeView: () => null }, "./people-admin": { PeopleAdmin: () => null },
     "./runtime": runtime, "./catalogue-service": catalogue, "./presentation": presentation,
   };
   const source = readFileSync(new URL("../../src/runtime-app.tsx", import.meta.url), "utf8");

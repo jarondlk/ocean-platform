@@ -25,6 +25,7 @@ import jwt
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from starlette.concurrency import run_in_threadpool
 
@@ -36,16 +37,17 @@ from api.catalogue_browser_routes import router as browser_router
 from api.catalogue_routes import router as catalogue_router
 from api.source_register_routes import router as sources_router
 from api.catalogue_summary_routes import router as summary_router
+from api import v1_admin_routes as admin_routes
 from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, policy_for_request
 from api.v1_runtime_routes import V1RuntimeConfiguration, router as runtime_router
 from db.app_models import AppUser
 from orchestration.catalogue_browser import CatalogueBrowser
 from orchestration.catalogue_service import CatalogueService, FrozenCatalogueResolver
 
-MIGRATION_HEAD = '20261202_0022'
-# The previous head is still accepted so this API can roll out before the
-# saved-chats migration runs; saved chats then report unavailable.
-ACCEPTED_HEADS = frozenset({'20261027_0021', MIGRATION_HEAD})
+MIGRATION_HEAD = '20261203_0023'
+# Earlier heads are still accepted so this API can roll out before a migration
+# runs: before 0022 saved chats report unavailable, before 0023 administration does.
+ACCEPTED_HEADS = frozenset({'20261027_0021', '20261202_0022', MIGRATION_HEAD})
 MAX_REQUEST_BYTES = 1024 * 1024
 READ_POST_PATHS = frozenset({
     '/catalogue/snapshots', '/catalogue/overview', '/catalogue/list', '/catalogue/open',
@@ -157,6 +159,10 @@ def _authenticate(request, session_factory, settings, secret):
             # never import or provision users from the legacy site or by email.
             user = session.scalar(select(AppUser).where(AppUser.auth_provider == claims['provider'],
                 AppUser.auth_subject == claims['sub']))
+            if user is None:
+                user = _invited(session, claims, email)
+                if user is not None:
+                    return user
             if user is None or user.status != 'active' or user.email != email:
                 raise AuthenticationFailure(403, 'This identity has no active v1 account')
             if user.role not in {'viewer', 'researcher', 'admin'} or user.account_type not in {'research', 'commercial', 'internal'}:
@@ -166,6 +172,18 @@ def _authenticate(request, session_factory, settings, secret):
         raise
     except Exception:
         raise AuthenticationFailure(503, 'Independent authentication store is unavailable') from None
+
+
+def _invited(session, claims, email):
+    """An administrator's pending invitation for this verified address becomes its account."""
+    name = claims.get('name') if isinstance(claims.get('name'), str) else None
+    try:
+        return admin_routes.accept_invitation(session, provider=claims['provider'], subject=claims['sub'],
+                                              email=email, name=name)
+    except SQLAlchemyError:
+        # Without the admin grants (or on a race with a second sign-in) nobody is enrolled.
+        session.rollback()
+        return None
 
 
 def _failure(status, code, message):
@@ -209,6 +227,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
     capabilities = dict(initial.capabilities)
     if services.catalogue_service and services.catalogue_browser:
         capabilities['catalogue'] = 'ready'
+    capabilities['administration'] = 'ready'
     if capabilities['catalogue'] == 'ready' and assistant_paths:
         capabilities['research'] = 'ready'
     app.state.v1_runtime_configuration = V1RuntimeConfiguration(
@@ -230,7 +249,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
                 internal_secret.get_secret_value())
             await checkpoint()
             if not ((request.method == 'GET' and request.url.path in {'/me', '/v1/runtime'})
-                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | assistant_paths):
+                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | assistant_paths | admin_routes.PATHS):
                 return _failure(403, 'readonly_stage', 'This action is unavailable in the read-only v1 stage')
             permission = route_permission(request.method, request.url.path)
             if permission is None or permission not in user.permissions:
@@ -273,7 +292,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             'role': user.role, 'account_type': user.account_type, 'status': user.status,
             'permissions': sorted(user.permissions), 'auth_provider': user.auth_provider}
 
-    for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router):
+    for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, admin_routes.router):
         app.include_router(router)
     if assistant_paths:
         app.include_router(assistant_routes.router)
