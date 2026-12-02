@@ -1,6 +1,6 @@
 """Read-only source register: where each catalogue source came from.
 
-- /catalogue/sources        {}      -> {"schema_version", "built", "entries": [...]}
+- /catalogue/sources        {}      -> {"schema_version", "built", "entries": [...], "assistant_data"}
 - /catalogue/sources/files  {"id"}  -> {"id", "set_sha256", "tsv"}
 
 The register is a reviewed file in the release (catalogue_sources/), built by
@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -46,9 +47,29 @@ def register(root: Path = ROOT) -> dict:
     return value
 
 
+# The data assistant's built tables; their checksums identify the data version it answers from.
+ASSISTANT_DATA = ("edna_samples.parquet", "edna_detections.parquet", "edna_sst.parquet", "area_sst.parquet",
+                  "ctd_casts.parquet", "ctd_profiles.parquet", "summary.json")
+
+
+@lru_cache(maxsize=4)
+def assistant_data(folder: str | None) -> dict | None:
+    """Version of the data the running assistant reads, hashed from the files themselves."""
+    if not folder:
+        return None
+    rows = []
+    for name in ASSISTANT_DATA:
+        path = Path(folder) / name
+        if not path.is_file():
+            return None
+        rows.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}\t{path.stat().st_size}\t{name}\n")
+    return {"set_sha256": hashlib.sha256("".join(rows).encode()).hexdigest(), "count": len(rows),
+            "bytes": sum(int(row.split("\t")[1]) for row in rows)}
+
+
 def file_list(entry_id: str, root: Path = ROOT) -> dict | None:
     entry = next((e for e in register(root)["entries"] if e["id"] == entry_id), None)
-    if entry is None:
+    if entry is None or entry["files"] is None:
         return None
     text = gzip.decompress((root / "files" / f"{entry_id}.tsv.gz").read_bytes())
     if hashlib.sha256(text).hexdigest() != entry["files"]["set_sha256"]:
@@ -68,7 +89,7 @@ async def sources(request: Request):
     if await _body(request, _Empty) is None:
         return _error(422, "invalid_request", "No fields are accepted")
     try:
-        return register()
+        return {**register(), "assistant_data": assistant_data(os.environ.get("OCEAN_ASSISTANT_DATA"))}
     except (OSError, ValueError):
         return _error(503, "sources_unavailable", "Source records are unavailable")
 

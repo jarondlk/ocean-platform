@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Download, ExternalLink } from "lucide-react";
 import type { CatalogueNode } from "./catalogue-contract";
 import type { CatalogueClient } from "./catalogue-service";
-import { formatBytes, matchSource, type SourceEntry, type SourceRegister, type Text } from "./source-register";
+import { catalogueLocationUrl } from "./catalogue-browser-state";
+import { formatBytes, matchSource, sourceRecordUrl, type SourceEntry, type SourceFiles, type SourceRegister, type Text } from "./source-register";
 import type { Locale } from "./model";
 
 const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
@@ -21,22 +22,26 @@ function loadRegister(client: CatalogueClient): Promise<SourceRegister> {
   return pending;
 }
 
-type State = { status: "loading" } | { status: "ready"; entry: SourceEntry | null } | { status: "error" };
+type State = { status: "loading" } | { status: "ready"; entry: SourceEntry | null; register: SourceRegister | null } | { status: "error" };
+type Target = { node: Pick<CatalogueNode, "source_family">; projectId?: unknown; entryId?: never } | { entryId: string; node?: never; projectId?: never };
 
-/** Plain-language provenance for one catalogue object, with files and technical detail folded away. */
-export function ProvenanceCard({ client, node, projectId, locale, technical }: { client: CatalogueClient; node: Pick<CatalogueNode, "source_family">; projectId?: unknown; locale: Locale; technical: ReactNode }) {
+/** Plain-language provenance for one catalogue object or one source record, with files and technical detail folded away. */
+export function ProvenanceCard({ client, locale, technical, ...target }: Target & { client: CatalogueClient; locale: Locale; technical?: ReactNode }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const family = target.node?.source_family ?? null, entryId = target.entryId ?? null, projectId = target.projectId;
   useEffect(() => {
-    if (!client.sources || !node.source_family) { setState({ status: "ready", entry: null }); return; }
+    if (!client.sources || (!family && !entryId)) { setState({ status: "ready", entry: null, register: null }); return; }
     let live = true;
     setState({ status: "loading" });
-    loadRegister(client).then((register) => { if (live) setState({ status: "ready", entry: matchSource(register, node, projectId) }); })
-      .catch(() => { if (live) setState({ status: "error" }); });
+    loadRegister(client).then((register) => {
+      const entry = entryId ? register.entries.find(e => e.id === entryId) ?? null : matchSource(register, { source_family: family as never }, projectId);
+      if (live) setState({ status: "ready", entry, register });
+    }).catch(() => { if (live) setState({ status: "error" }); });
     return () => { live = false; };
-  }, [client, node.source_family, projectId]);
+  }, [client, family, entryId, projectId]);
 
   const text = (value: Text | null) => value ? value[locale] : <span className="pv-missing">{say(locale, "Not recorded", "記録なし")}</span>;
-  const technicalDetails = <details className="pv-fold"><summary>{say(locale, "Technical details", "技術的な詳細")}</summary>{technical}</details>;
+  const technicalDetails = technical && <details className="pv-fold"><summary>{say(locale, "Technical details", "技術的な詳細")}</summary>{technical}</details>;
   if (state.status === "loading") return <div className="cb-loading" role="status">{say(locale, "Loading source record…", "出典の記録を読み込み中…")}</div>;
   if (state.status === "error" || !state.entry) return <>
     <p className="cb-qualification">{state.status === "error"
@@ -45,8 +50,13 @@ export function ProvenanceCard({ client, node, projectId, locale, technical }: {
     {technicalDetails}
   </>;
 
-  const entry = state.entry;
+  const entry = state.entry, register = state.register!;
   const source = entry.original_source;
+  const byId = (id: string) => register.entries.find(e => e.id === id);
+  // Records describing the same original data, processed separately (chat copy ↔ catalogue copy).
+  const related = [...entry.same_origin.map(byId), ...register.entries.filter(e => e.same_origin.includes(entry.id))]
+    .filter((e): e is SourceEntry => !!e && e.id !== entry.id);
+  const version = entry.assistant_source ? register.assistant_data : undefined;
   return <section className="pv-card" aria-label={say(locale, "Where this data comes from", "このデータの出典")}>
     <header><h3>{entry.title[locale]}</h3><span className={entry.reviewed ? "pv-review" : "pv-review pv-pending"}>{entry.reviewed
       ? say(locale, `Record last reviewed ${entry.reviewed.on} by ${entry.reviewed.by}`, `記録の最終確認：${entry.reviewed.on}（${entry.reviewed.by}）`)
@@ -59,19 +69,29 @@ export function ProvenanceCard({ client, node, projectId, locale, technical }: {
       <div><dt>{say(locale, "How we got it", "入手方法")}</dt><dd>{text(entry.how_obtained)}</dd></div>
       <div><dt>{say(locale, "Licence", "ライセンス")}</dt><dd>{text(entry.licence)}</dd></div>
       <div><dt>{say(locale, "How to cite", "引用方法")}</dt><dd>{text(entry.citation)}</dd></div>
+      {entry.assistant_source && <div><dt>{say(locale, "Data assistant", "データアシスタント")}</dt><dd>{version
+        ? <>{say(locale, "Answers use this data, version", "回答はこのデータを使用しています。バージョン")} <code title={version.set_sha256}>{version.set_sha256.slice(0, 12)}</code><small>{say(locale, `SHA-256 of the assistant's ${version.count} data files`, `アシスタントのデータファイル ${version.count} 件の SHA-256`)}</small></>
+        : say(locale, "Answers use this data", "回答はこのデータを使用しています")}</dd></div>}
     </dl>
     <h4>{say(locale, "What we did to it", "OCEAN での処理")}</h4>
     <ul>{entry.processing.map((item, index) => <li key={index}>{item[locale]}</li>)}</ul>
     <h4>{say(locale, "What it can't tell you", "このデータで分からないこと")}</h4>
     <ul>{entry.limits.map((item, index) => <li key={index}>{item[locale]}</li>)}</ul>
-    <FileFold client={client} entry={entry} locale={locale} />
+    {(related.length > 0 || entry.match) && <><h4>{say(locale, "Related records", "関連する記録")}</h4><ul className="pv-related">
+      {entry.match && entryId && <li><a href={catalogueLocationUrl({ snapshotId: null, nodeId: null, parentId: null, cursor: null, section: "overview", limit: 100,
+        filters: { roots: ["data"], kinds: ["dataset"], source_families: [entry.match.source_family as never], authorities: [], search: entry.match.provider_project_id ?? null } })}>{say(locale, "Browse these datasets in the Context Catalog", "コンテキストカタログでこのデータセットを見る")}</a></li>}
+      {related.map(other => <li key={other.id}><a href={sourceRecordUrl(other.id)!}>{other.title[locale]}</a> · {other.assistant_source
+        ? say(locale, "the copy the data assistant uses, processed separately", "データアシスタントが使う複製（別に処理）")
+        : say(locale, "the copy in the Context Catalog, processed separately", "コンテキストカタログの複製（別に処理）")}</li>)}
+    </ul></>}
+    {entry.files ? <FileFold client={client} entry={entry} files={entry.files} locale={locale} />
+      : <p className="pv-note">{say(locale, "No source files are kept for this record; values are fetched as described above.", "この記録には元ファイルを保持していません。値は上記の方法で取得しています。")}</p>}
     {technicalDetails}
   </section>;
 }
 
-function FileFold({ client, entry, locale }: { client: CatalogueClient; entry: SourceEntry; locale: Locale }) {
+function FileFold({ client, entry, files, locale }: { client: CatalogueClient; entry: SourceEntry; files: SourceFiles; locale: Locale }) {
   const [download, setDownload] = useState<"idle" | "busy" | "failed">("idle");
-  const files = entry.files;
   async function save() {
     if (!client.sourceFiles) return;
     setDownload("busy");

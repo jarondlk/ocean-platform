@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createCatalogueClient } from "../src/catalogue-service.ts";
-import { formatBytes, matchSource, parseFileList, parseRegister } from "../src/source-register.ts";
+import { formatBytes, matchSource, parseFileList, parseRegister, sourceRecordId, sourceRecordUrl } from "../src/source-register.ts";
 
 const committed = JSON.parse(readFileSync(new URL("../../catalogue_sources/register.json", import.meta.url), "utf8"));
 
@@ -51,4 +51,26 @@ test("the client posts to the register routes and refuses bad replies", async ()
   await assert.rejects(client.sourceFiles!("metagenome"), { code: "invalid_response" });
   const failing = createCatalogueClient({ fetcher: async () => new Response("{}", { status: 503 }) });
   await assert.rejects(failing.sources!(), { code: "catalogue_unavailable" });
+});
+
+test("chat-only records never stand in for catalogue objects", () => {
+  const register = parseRegister(committed)!;
+  assert.equal(matchSource(register, { source_family: "ctd" })?.id, "ctd-onagawa");
+  const stations = register.entries.find(e => e.id === "ctd-stations")!;
+  assert.equal(stations.match, null);
+  assert.deepEqual(stations.same_origin, ["ctd-onagawa"]);
+  assert.equal(register.entries.find(e => e.id === "mur-sst-erddap")!.files, null);
+});
+
+test("source record addresses accept register ids only", () => {
+  assert.equal(sourceRecordUrl("ctd-stations"), "/?view=catalogue&source=ctd-stations");
+  for (const bad of [undefined, "", "../x", "a b", "javascript:alert(1)", 3]) assert.equal(sourceRecordUrl(bad), null);
+  assert.equal(sourceRecordId("?view=catalogue&source=anemone"), "anemone");
+  assert.equal(sourceRecordId("?view=catalogue&source=%2E%2E"), null);
+});
+
+test("the assistant data version is optional but checked", () => {
+  assert.ok(parseRegister({ ...committed, assistant_data: null }));
+  assert.ok(parseRegister({ ...committed, assistant_data: { set_sha256: "c".repeat(64), count: 7, bytes: 10 } }));
+  assert.equal(parseRegister({ ...committed, assistant_data: { set_sha256: "nope", count: 7, bytes: 10 } }), null);
 });

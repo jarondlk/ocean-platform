@@ -6,7 +6,8 @@ import { ProvenanceCard } from "../../../../src/provenance-card";
 import type { Locale } from "../../../../src/model";
 import "../../../../src/catalogue-browser.css";
 
-const cases = [["edna_metabarcoding", "2022EarthWatch"], ["edna_metabarcoding", undefined], ["ctd", undefined], ["metagenome", undefined], ["remote_sensing", undefined]] as const;
+const cases = [["edna_metabarcoding", "2022EarthWatch"], ["edna_metabarcoding", undefined], ["ctd", undefined], ["metagenome", undefined], ["remote_sensing", undefined],
+  ["record", "ctd-stations"], ["record", "mur-sst-erddap"], ["record", "anemone"]] as const;
 
 export default function ProvenanceDevelopmentPage() {
   const [locale, setLocale] = useState<Locale>("en");
@@ -19,7 +20,8 @@ export default function ProvenanceDevelopmentPage() {
       <button onClick={() => setLocale(locale === "en" ? "ja" : "en")}>{locale === "en" ? "日本語" : "English"}</button>
     </aside>
     <div className="cb-inspector-content" style={{ background: "var(--surface)", border: "1px solid var(--line)" }}>
-      <ProvenanceCard client={client} node={{ source_family: family }} projectId={project} locale={locale} technical={<p>(technical details)</p>} />
+      {family === "record" ? <ProvenanceCard client={client} entryId={project} locale={locale} />
+        : <ProvenanceCard client={client} node={{ source_family: family }} projectId={project} locale={locale} technical={<p>(technical details)</p>} />}
     </div>
   </div>;
 }

@@ -19,10 +19,11 @@ MAX_ROWS = 50
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
 SOURCES = {
-    "edna": {"name": "ANEMONE MiFish eDNA database (3NN QC community tables)", "url": "https://db.anemone.bio/"},
+    # "id" is the entry in catalogue_sources/register.json describing where the data came from.
+    "edna": {"name": "ANEMONE MiFish eDNA database (3NN QC community tables)", "url": "https://db.anemone.bio/", "id": "anemone"},
     "sst": {"name": "MUR SST v4.1 (JPL), daily 0.01°, via NOAA CoastWatch ERDDAP",
-            "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.html"},
-    "ctd": {"name": "CTD station profiles: Ishinomaki, Mutsu, Onagawa (project files)", "url": None},
+            "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.html", "id": "mur-sst-erddap"},
+    "ctd": {"name": "CTD station profiles: Ishinomaki, Mutsu, Onagawa (project files)", "url": None, "id": "ctd-stations"},
 }
 LIMITS = {
     "edna": [

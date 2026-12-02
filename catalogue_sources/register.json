@@ -56,6 +56,8 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "assistant_source": "edna",
+   "same_origin": [],
    "files": {
     "count": 24654,
     "bytes": 28804143532,
@@ -126,6 +128,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 1344,
@@ -197,6 +200,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 455,
@@ -268,6 +272,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 5768,
@@ -339,6 +344,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 434,
@@ -410,6 +416,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 511,
@@ -481,6 +488,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 4445,
@@ -552,6 +560,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 52,
@@ -623,6 +632,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 1806,
@@ -694,6 +704,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 5140,
@@ -765,6 +776,7 @@
      "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
     }
    ],
+   "same_origin": [],
    "parent": "anemone",
    "files": {
     "count": 4699,
@@ -828,6 +840,7 @@
      "ja": "これらの観測は eDNA や海面水温のサンプルと対応付けていません。"
     }
    ],
+   "same_origin": [],
    "files": {
     "count": 1,
     "bytes": 1242925,
@@ -890,6 +903,7 @@
      "ja": "属名はツールの出力で、分類学者によるレビューは受けていません。"
     }
    ],
+   "same_origin": [],
    "files": {
     "count": 4,
     "bytes": 1388124,
@@ -958,6 +972,7 @@
      "ja": "このエントリ作成時に元の衛星ファイルは再確認していません。"
     }
    ],
+   "same_origin": [],
    "files": {
     "count": 5,
     "bytes": 2619780,
@@ -971,6 +986,124 @@
      "ja": "カタログ作成時に記録したチェックサム"
     }
    },
+   "reviewed": null
+  },
+  {
+   "id": "ctd-stations",
+   "match": null,
+   "assistant_source": "ctd",
+   "same_origin": [
+    "ctd-onagawa"
+   ],
+   "title": {
+    "en": "CTD profiles, Ishinomaki, Mutsu and Onagawa",
+    "ja": "石巻・むつ・女川の CTD 観測プロファイル"
+   },
+   "made_by": null,
+   "original_source": {
+    "name": {
+     "en": "Project files S_Ishinomaki.tsv, S_Mutsu.tsv and S_Onagawa.tsv supplied to OCEAN",
+     "ja": "OCEAN に提供されたプロジェクトファイル S_Ishinomaki.tsv・S_Mutsu.tsv・S_Onagawa.tsv"
+    },
+    "url": null
+   },
+   "how_obtained": {
+    "en": "Supplied to the project as files. When they were received was not recorded.",
+    "ja": "ファイルとしてプロジェクトに提供されました。受け取った日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "The three files were joined into one table of casts and depth rows; values were not changed.",
+     "ja": "3つのファイルを観測（キャスト）と深度行の表にまとめました。値は変えていません。"
+    },
+    {
+     "en": "The station is taken from the last part of each cast label.",
+     "ja": "測点は各キャストのラベルの末尾から取っています。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "Sensor calibration and units were not independently checked.",
+     "ja": "センサーの校正と単位は独自に確認していません。"
+    },
+    {
+     "en": "The casts (2024-01 to 2026-11) do not overlap the eDNA samples (2017-12 to 2023-12).",
+     "ja": "観測期間（2024年1月〜2026年11月）は eDNA サンプル（2017年12月〜2023年12月）と重なりません。"
+    },
+    {
+     "en": "The Onagawa file differs from the one in the Context Catalog; they have not been compared.",
+     "ja": "女川のファイルはコンテキストカタログのものとは異なり、比較は行っていません。"
+    }
+   ],
+   "files": {
+    "count": 3,
+    "bytes": 10746930,
+    "set_sha256": "e81cbd6538b1e150a9600a785f904ffea38fe51f8328f43680f35be322b97be9",
+    "basis": {
+     "en": "The files the data assistant's CTD tables were built from",
+     "ja": "データアシスタントの CTD 表の作成に使ったファイル"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "mur-sst-erddap",
+   "match": null,
+   "assistant_source": "sst",
+   "same_origin": [
+    "mur-sst-miyagi"
+   ],
+   "title": {
+    "en": "MUR sea surface temperature at each eDNA sample",
+    "ja": "各 eDNA サンプル地点の MUR 海面水温"
+   },
+   "made_by": {
+    "en": "NASA JPL MUR MEaSUREs Project (the MUR v4.1 product)",
+    "ja": "NASA JPL MUR MEaSUREs プロジェクト（MUR v4.1 プロダクト）"
+   },
+   "original_source": {
+    "name": {
+     "en": "MUR SST v4.1 (jplMURSST41) on NOAA CoastWatch ERDDAP",
+     "ja": "NOAA CoastWatch ERDDAP の MUR SST v4.1（jplMURSST41）"
+    },
+    "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.html"
+   },
+   "how_obtained": {
+    "en": "Fetched from ERDDAP for each eDNA sample with coordinates. The fetch dates were not recorded.",
+    "ja": "座標のある各 eDNA サンプルについて ERDDAP から取得しました。取得日は記録されていません。"
+   },
+   "licence": null,
+   "citation": {
+    "en": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04",
+    "ja": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04"
+   },
+   "processing": [
+    {
+     "en": "For each sample, the ±0.05° box around it was read for its UTC day and the nearest ocean cell kept, so coastal sites still get a value; the distance to that cell is recorded.",
+     "ja": "各サンプルについて、その UTC 日の周囲 ±0.05° を読み、最寄りの海洋格子点の値を使います。沿岸の地点でも値が得られ、その格子点までの距離を記録しています。"
+    },
+    {
+     "en": "Daily series for named search areas use one ocean cell near the average position of the area's sample sites. Days the server did not return stay missing.",
+     "ja": "名前付きの検索範囲の日別値は、範囲内のサンプル地点の平均位置に近い1つの海洋格子点を使います。サーバーが返さなかった日は欠測のままです。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "Satellite foundation temperature can differ from the water at the sampling spot, especially in bays and rivers.",
+     "ja": "衛星のファンデーション水温は、特に湾や河川で採水地点の水温と異なることがあります。"
+    },
+    {
+     "en": "A warm/cool difference is an association, not proof that temperature causes it.",
+     "ja": "水温の高低による違いは関連であり、水温が原因である証明ではありません。"
+    }
+   ],
+   "files": null,
    "reviewed": null
   }
  ]

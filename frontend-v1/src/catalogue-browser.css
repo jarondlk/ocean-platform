@@ -161,3 +161,5 @@
 .pv-fold > p { color: var(--muted); margin: 8px 0; }
 .pv-download { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
 @media (max-width: 560px) { .pv-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+.pv-related a { color: var(--blue-ink); }
+.pv-note { color: var(--muted); font-size: 11px; margin-top: 16px; }

@@ -7,6 +7,7 @@ import { createCatalogueClient, defaultCatalogueScope, type CatalogueClient, typ
 import { browseCatalogueCollection, catalogueListingRequest, catalogueLocationUrl, parseCatalogueLocation, updateCatalogueLocation, type CatalogueLocation, type CatalogueSelectionEvent, type DatasetSection } from "./catalogue-browser-state";
 import { ScientificContextLabels } from "./shell-panels";
 import { ProvenanceCard } from "./provenance-card";
+import { sourceRecordId } from "./source-register";
 import type { Locale } from "./model";
 import "./catalogue-browser.css";
 
@@ -75,6 +76,8 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
   const client = useMemo(() => providedClient ?? createCatalogueClient(), [providedClient]);
   const scope = useMemo(() => providedScope ?? defaultCatalogueScope(), [providedScope]);
   const [location, setLocation] = useState<CatalogueLocation>(() => parseCatalogueLocation(""));
+  // A source record opened from a chat answer (?source=<register id>); cleared by any catalogue navigation.
+  const [sourceId, setSourceId] = useState<string | null>(null);
   const [located, setLocated] = useState(false);
   const [retry, setRetry] = useState(0);
   const [search, setSearch] = useState("");
@@ -98,6 +101,7 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
     const next = updateCatalogueLocation(locationRef.current, patch);
     locationRef.current = next;
     if (!pinnedSnapshotId) window.history[replace ? "replaceState" : "pushState"](null, "", catalogueLocationUrl(next));
+    setSourceId(null);
     setLocation(next);
   }, [pinnedSnapshotId]);
   const invalidate = useCallback((error: unknown) => {
@@ -131,6 +135,8 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
       try { setLocation(parseCatalogueLocation(pinnedSnapshotId ? "" : window.location.search)); }
       catch { setLocation(parseCatalogueLocation("")); setBlocked({ code: "invalid_location" }); }
       setPreviousPages([]); setTreeOpen(false);
+      const record = pinnedSnapshotId ? null : sourceRecordId(window.location.search);
+      setSourceId(record); if (record) setInspectOpen(true);
     };
     restore(); setLocated(true);
     window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore);
@@ -281,7 +287,8 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
           </>}
         </div>
         <aside ref={inspectorRef} className={`cb-inspector ${inspectOpen ? "is-open" : ""}`} inert={treeOpen} aria-label={say(locale, "Object inspector", "項目のインスペクター")}><div className="cb-pane-heading"><h2>{say(locale, "Inspector", "インスペクター")}</h2><button className="icon-button cb-mobile-close" onClick={() => setInspectOpen(false)} aria-label={say(locale, "Close inspector", "インスペクターを閉じる")}><X size={16} /></button></div>
-          {!selectedId ? <Notice title={say(locale, "Select an object", "項目を選択してください")} locale={locale}></Notice> : details?.status === "loading" ? <Loading locale={locale} /> : details?.status === "error" ? <ErrorPanel error={details.error} locale={locale} retry={resetList} /> : details?.status === "ready" && <ObjectInspector key={detailKey} value={details.data} client={client} base={base!} locale={locale} section={location.section} allowRetainedAnalysisScope={!providedScope && !pinnedSnapshotId} onSection={(section) => navigate({ section })} onBrowse={() => { setPreviousPages([]); navigate({ parentId: details.data.node.id, nodeId: details.data.node.id, cursor: null, filters: emptyFilters(), section: "overview" }); setInspectOpen(false); }} onOpenId={(nodeId) => { navigate({ nodeId, section: "overview" }); setInspectOpen(true); }} onSelect={onSelect} onError={observeError} />}
+          {sourceId ? <article className="cb-object-inspector"><header><span className="small-badge">{say(locale, "Source record", "出典の記録")}</span></header><div className="cb-inspector-content"><ProvenanceCard client={client} entryId={sourceId} locale={locale} /></div></article>
+          : !selectedId ? <Notice title={say(locale, "Select an object", "項目を選択してください")} locale={locale}></Notice> : details?.status === "loading" ? <Loading locale={locale} /> : details?.status === "error" ? <ErrorPanel error={details.error} locale={locale} retry={resetList} /> : details?.status === "ready" && <ObjectInspector key={detailKey} value={details.data} client={client} base={base!} locale={locale} section={location.section} allowRetainedAnalysisScope={!providedScope && !pinnedSnapshotId} onSection={(section) => navigate({ section })} onBrowse={() => { setPreviousPages([]); navigate({ parentId: details.data.node.id, nodeId: details.data.node.id, cursor: null, filters: emptyFilters(), section: "overview" }); setInspectOpen(false); }} onOpenId={(nodeId) => { navigate({ nodeId, section: "overview" }); setInspectOpen(true); }} onSelect={onSelect} onError={observeError} />}
         </aside>
       </div>
     </>}
