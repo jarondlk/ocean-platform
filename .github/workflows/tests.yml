@@ -14,8 +14,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Decide which jobs this change needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.decide.outputs.backend }}
+      frontend_v1: ${{ steps.decide.outputs.frontend_v1 }}
+      legacy_frontend: ${{ steps.decide.outputs.legacy_frontend }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: List changed files
+        id: decide
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          # Run everything when the comparison point is unknown (new branch, force push).
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No usable base; running every job"
+            printf 'backend=true\nfrontend_v1=true\nlegacy_frontend=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$BASE" "$HEAD" > changed.txt
+          echo "Changed files:"; cat changed.txt
+          all=false
+          grep -q '^\.github/workflows/' changed.txt && all=true
+          # Backend: anything outside the two frontends, docs and Markdown.
+          backend=$all
+          grep -qvE '^(frontend-v1/|frontend/|docs/)|\.md$' changed.txt && backend=true
+          frontend_v1=$all
+          grep -q '^frontend-v1/' changed.txt && frontend_v1=true
+          legacy_frontend=$all
+          grep -q '^frontend/' changed.txt && legacy_frontend=true
+          printf 'backend=%s\nfrontend_v1=%s\nlegacy_frontend=%s\n' "$backend" "$frontend_v1" "$legacy_frontend" | tee -a "$GITHUB_OUTPUT"
+
   backend:
     name: Backend tests and security boundary
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -114,6 +156,8 @@ jobs:
 
   frontend:
     name: Frontend typecheck and build
+    needs: changes
+    if: needs.changes.outputs.legacy_frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -158,6 +202,8 @@ jobs:
 
   frontend-v1:
     name: OCEAN v1 prototype tests and build
+    needs: changes
+    if: needs.changes.outputs.frontend_v1 == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -196,6 +242,8 @@ jobs:
 
   frontend-v1-host:
     name: OCEAN v1 authenticated host tests and build
+    needs: changes
+    if: needs.changes.outputs.frontend_v1 == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -244,6 +292,8 @@ jobs:
 
   postgres-integration:
     name: PostgreSQL migration and metadata integration
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
