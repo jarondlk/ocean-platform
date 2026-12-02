@@ -34,5 +34,6 @@
       "live_check": "Home opens at /; an example question opened Ask OCEAN and was answered; landing page checked in English and Japanese, no sideways scroll on a phone"
     }
   ],
-  "ci": "Gen 85: CI run 46831041281 passed except the known legacy frontend audit. Gen 86: both v1 frontend jobs passed; the backend and PostgreSQL jobs were not awaited because only frontend-v1 changed (user's direction)."
+  "ci": "Gen 85: CI run 46831041281 passed except the known legacy frontend audit. Gen 86: both v1 frontend jobs passed; the backend and PostgreSQL jobs were not awaited because only frontend-v1 changed (user's direction).",
+  "ci_change": "From 2026-12-02 CI runs backend and PostgreSQL jobs only when non-frontend, non-doc files change; v1 frontend jobs for frontend-v1/; the legacy job for frontend/ (workflow changes run everything)."
 }
