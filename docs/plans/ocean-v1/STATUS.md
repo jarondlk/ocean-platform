@@ -12,8 +12,9 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 | Home and landing | Public landing page at `/login` (EN/JA); signed-in users open on Home (generation 86, revision `ocean-v1-beta-serving-home-adc63f1`) — [record](../../assistant/assistant-followups-20261202.json) |
 | Ask OCEAN | **Chat assistant** (since Dec 2, serving generation 84; usage logged from generation 85): answers from ANEMONE eDNA, MUR satellite SST and CTD through read-only tools, with sources and limits — [record](../../assistant/assistant-live-20261202.json) |
 | Limits | 50 questions per person and 300 for the site per day; 6 per person per minute |
+| API | Slim API since generation 87 (revision `ocean-v1-beta-serving-slim-033b3d1`, image `snapshot-api@sha256:ef7559c1…`): sign-in, catalogue and chat only; the old research backend is removed from the code and image. Rollback: generation 86 revision `ocean-v1-beta-serving-home-adc63f1` |
 | Context Catalog | Unchanged |
-| Research controller and queue | Unchanged (generation 13; queue paused); not used by the chat |
+| Research controller and queue | No longer used (controller generation 13; queue and sweep job paused); removal awaits confirmation |
 | Plan | [Vision and simplification plan](https://claude.ai/artifact/JVWFjPZSjDA92NNz1mQRKN) |
 
 ## What a signed-in user can do today
@@ -28,6 +29,7 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 - CTD (2024-01 to 2026-11) and eDNA (2017-12 to 2023-12) do not overlap in time.
 - Chats are kept in the browser only.
 - Some answers take up to about 90 s.
+- The first catalogue load on a new instance can time out (data version list over 15 s); a retry works.
 
 ## Milestones
 
