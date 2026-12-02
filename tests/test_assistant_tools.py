@@ -83,6 +83,16 @@ def test_sst_comparison_refuses_tiny_groups_and_states_association(tools):
     assert "too few" in tools.compare_by_sst("Engraulis japonicus")["error"]
 
 
+def test_area_sst_series_lists_missing_days(tools, tmp_path):
+    days = pd.to_datetime(["2021-06-01", "2021-06-02", "2021-06-04"])
+    pd.DataFrame({"area": "Mutsu Bay", "lat": 40.9, "lon": 140.85, "day": days, "sst_c": [15.0, None, 16.0]}
+                 ).to_parquet(tools.data.root / "area_sst.parquet")
+    result = tools.area_sst_series("陸奥湾", "2021-06-01", "2021-06-04")
+    assert (result["calendar_days"], result["days_with_sst"], result["missing_days"]) == (4, 2, 2)
+    assert result["missing_dates"] == ["2021-06-02", "2021-06-03"]
+    assert "error" in tools.area_sst_series("Atlantis")
+
+
 def test_ctd_summary_groups_by_month(tools):
     result = tools.ctd_profiles(area="Onagawa", variable="temperature_c")
     assert result["groups"][0]["month"] == "2024-01" and result["observations"] == 2
