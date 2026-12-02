@@ -24,7 +24,7 @@ DATABASE = "ocean_v1_beta"
 CONNECTION = PROJECT + ":asia-northeast1:ocean-v1-beta-sql"
 MIGRATOR = "ocean_v1_migrator"
 SERVING = "ocean_v1_serving"
-HEAD = "20261027_0021"
+HEAD = "20261202_0022"
 ROLES = (MIGRATOR, SERVING)
 PROBE_ROLE = "ocean_v1_beta_setup_probe"
 FLAGS = (
@@ -216,7 +216,7 @@ def validate(
             or not re.fullmatch(
                 r"asia-northeast1-docker\.pkg\.dev/"
                 + PROJECT
-                + r"/ocean-v1-beta/api@sha256:[a-f0-9]{64}",
+                + r"/ocean-v1-beta/(?:snapshot-)?api@sha256:[a-f0-9]{64}",
                 manifest["api_image"],
             )
         ):
@@ -934,6 +934,7 @@ def finalize(connection):
         "app_user": {"SELECT"},
         "alembic_version": {"SELECT"},
         "rate_limit_bucket": {"SELECT", "INSERT", "UPDATE"},
+        "assistant_chat": {"SELECT", "INSERT", "UPDATE", "DELETE"},
     }
     verify_serving_privileges(connection, allowed)
     if connection.scalar(

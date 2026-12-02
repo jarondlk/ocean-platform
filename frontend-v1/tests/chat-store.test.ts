@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  archiveChat, createChat, deleteChat, emptyStore, loadStore, MAX_CHATS, renameChat, saveStore, setMessages, sorted, storeKey, titleFrom,
-  type KeyValueStorage, type StoredMessage,
+  archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, isSynced, loadStore, markSynced, MAX_CHATS, mergeServer,
+  pendingUploads, renameChat, saveStore, setMessages, sorted, storeKey, titleFrom,
+  type ChatStore, type KeyValueStorage, type StoredMessage,
 } from "../src/chat-store.ts";
 
 function memory(initial: Record<string, string> = {}, limit = Infinity): KeyValueStorage & { data: Map<string, string> } {
@@ -101,4 +102,106 @@ test("at most the newest chats are kept", () => {
   const storage = memory(); saveStore(storage, "u", store);
   const kept = loadStore(storage, "u").chats;
   assert.equal(kept.length, MAX_CHATS); assert.ok(!kept.some(c => c.title === "q0"));
+});
+
+const summary = (id: string, updated: number, title = id) => ({ id, title, created: 1, updated, archived: false });
+function withChat(store: ChatStore, updated: number, text = "q"): [ChatStore, string] {
+  const [next, chat] = createChat(store, 1);
+  return [setMessages(next, chat.id, ask(text), updated), chat.id];
+}
+
+test("a new chat is uploaded once, and is then in step with the account", () => {
+  let [store, id] = withChat(emptyStore(), 10);
+  assert.deepEqual(pendingUploads(store).map(c => c.id), [id]);
+  store = markSynced(store, id, 10);
+  assert.ok(isSynced(store.chats[0])); assert.deepEqual(pendingUploads(store), []);
+  // Renaming or archiving is a change the account must also get, even within the same millisecond.
+  store = renameChat(store, id, "Named", 10);
+  assert.ok(store.chats[0].updated > 10); assert.deepEqual(pendingUploads(store).map(c => c.id), [id]);
+  store = markSynced(store, id, store.chats[0].updated);
+  store = archiveChat(store, id, true, 5);
+  assert.deepEqual(pendingUploads(store).map(c => c.id), [id]);
+  // Renaming to the same name is not a change.
+  store = markSynced(store, id, store.chats[0].updated);
+  assert.equal(renameChat(store, id, "Named").chats[0].updated, store.chats[0].updated);
+});
+
+test("an answer still streaming, an empty chat or a chat not yet loaded is never uploaded", () => {
+  let [store, id] = withChat(emptyStore(), 10);
+  store = setMessages(store, id, [{ role: "user", text: "q" }, { role: "assistant", text: "", status: "streaming" }], 11);
+  let empty; [store, empty] = createChat(store, 12);
+  store = mergeServer(store, [summary("cfromphone", 50)]);
+  assert.deepEqual(pendingUploads(store), []);
+  assert.ok(empty);
+});
+
+test("chats saved on another device are listed, then fetched when opened", () => {
+  let [store, mine] = withChat(emptyStore(), 10);
+  store = mergeServer(store, [summary("cfromphone", 50, "Phone chat")]);
+  const phone = store.chats.find(c => c.id === "cfromphone")!;
+  assert.equal(phone.partial, true); assert.equal(phone.title, "Phone chat"); assert.deepEqual(phone.messages, []);
+  assert.deepEqual(pendingUploads(store).map(c => c.id), [mine]);
+  store = fillChat(store, { ...summary("cfromphone", 50, "Phone chat"), messages: ask("from my phone") });
+  const opened = store.chats.find(c => c.id === "cfromphone")!;
+  assert.equal(opened.partial, false); assert.equal(opened.messages[0].text, "from my phone"); assert.ok(isSynced(opened));
+});
+
+test("the newer copy wins in both directions", () => {
+  let [store, id] = withChat(emptyStore(), 10, "here");
+  store = markSynced(store, id, 10);
+  // Changed later on another device: the list shows the newer name and the messages are fetched again.
+  let merged = mergeServer(store, [{ ...summary(id, 20, "Renamed elsewhere") }]);
+  assert.equal(merged.chats[0].title, "Renamed elsewhere"); assert.equal(merged.chats[0].partial, true);
+  // Changed later here: this browser's copy is kept and uploaded.
+  store = setMessages(store, id, ask("here, later"), 30);
+  merged = mergeServer(store, [summary(id, 20)]);
+  assert.equal(merged.chats[0].messages[0].text, "here, later"); assert.deepEqual(pendingUploads(merged).map(c => c.id), [id]);
+  // A fetched copy older than this browser's own change is ignored.
+  assert.equal(fillChat(store, { ...summary(id, 20), messages: ask("old") }).chats[0].messages[0].text, "here, later");
+});
+
+test("a chat deleted on another device goes, unless it was changed here since", () => {
+  let [store, a] = withChat(emptyStore(), 10, "a");
+  let b; [store, b] = withChat(store, 11, "b");
+  let c; [store, c] = withChat(store, 12, "c");
+  store = markSynced(markSynced(store, a, 10), b, 11);
+  store = setMessages(store, b, ask("b, edited offline"), 40);
+  const merged = mergeServer(store, []);
+  // a was saved and is gone from the account; b was changed here since; c was never uploaded.
+  assert.deepEqual(merged.chats.map(x => x.id).sort(), [b, c].sort());
+});
+
+test("a chat deleted here is not brought back before the account confirms the deletion", () => {
+  let [store, id] = withChat(emptyStore(), 10);
+  store = markSynced(store, id, 10);
+  store = deleteChat(store, id);
+  assert.deepEqual(store.deleted, [id]);
+  assert.deepEqual(mergeServer(store, [summary(id, 10)]).chats, []);
+  store = confirmDeleted(store, [id]);
+  assert.equal(store.deleted, undefined);
+});
+
+test("sync markers and pending deletions are kept in this browser", () => {
+  const storage = memory();
+  let [store, id] = withChat(emptyStore(), 10);
+  store = mergeServer(markSynced(store, id, 10), [summary(id, 10), summary("cother", 5)]);
+  store = deleteChat(store, "cgone");
+  saveStore(storage, "u", store);
+  const loaded = loadStore(storage, "u");
+  assert.ok(isSynced(loaded.chats.find(c => c.id === id)!));
+  assert.equal(loaded.chats.find(c => c.id === "cother")!.partial, true);
+  assert.deepEqual(loaded.deleted, ["cgone"]);
+});
+
+test("when the browser store is full, copies the account already holds are forgotten before any chat", () => {
+  let store = emptyStore(); const ids: string[] = [];
+  for (let i = 0; i < 3; i++) { let id; [store, id] = withChat(store, 100 + i, `q${i}` + "x".repeat(400)); ids.push(id); }
+  store = markSynced(store, ids[0], 100);
+  const full = JSON.stringify(store).length;
+  const storage = memory({}, full - 200);
+  assert.ok(saveStore(storage, "u", store));
+  const loaded = loadStore(storage, "u");
+  assert.equal(loaded.chats.length, 3);
+  assert.equal(loaded.chats.find(c => c.id === ids[0])!.partial, true);
+  assert.ok(loaded.chats.find(c => c.id === ids[1])!.messages.length);
 });
