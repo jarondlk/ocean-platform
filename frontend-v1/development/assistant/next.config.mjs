@@ -2,5 +2,7 @@
 export default {
   poweredByHeader: false,
   experimental: { cpus: 2, externalDir: true },
-  async rewrites() { return [{ source: "/research/assistant/:path*", destination: "http://127.0.0.1:3111/research/assistant/:path*" }]; },
+  async rewrites() { return [{ source: "/research/assistant/:path*", destination: "http://127.0.0.1:3111/research/assistant/:path*" },
+    { source: "/catalogue/sources/:path*", destination: "http://127.0.0.1:3111/catalogue/sources/:path*" },
+    { source: "/catalogue/sources", destination: "http://127.0.0.1:3111/catalogue/sources" }]; },
 };

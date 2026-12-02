@@ -1,0 +1,977 @@
+{
+ "schema_version": "ocean-source-register-v1",
+ "built": "2026-12-02",
+ "entries": [
+  {
+   "id": "anemone",
+   "match": {
+    "source_family": "edna_metabarcoding"
+   },
+   "title": {
+    "en": "ANEMONE MiFish eDNA data",
+    "ja": "ANEMONE MiFish 環境DNAデータ"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "files": {
+    "count": 24654,
+    "bytes": 28804143532,
+    "set_sha256": "7e626f1995ed65be07ed3e82061c4826abdd9494127cf139c1d6b6616ee22d7e",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2019kibans",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2019KibanS"
+   },
+   "title": {
+    "en": "ANEMONE project 2019KibanS",
+    "ja": "ANEMONE プロジェクト 2019KibanS"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2019KibanS/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 1344,
+    "bytes": 1035613988,
+    "set_sha256": "124a4a7fdd275be6b3a38b94bafe404527401f77eb7d610db8f47581852218d0",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2020earthwatch",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2020EarthWatch"
+   },
+   "title": {
+    "en": "ANEMONE project 2020EarthWatch",
+    "ja": "ANEMONE プロジェクト 2020EarthWatch"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2020EarthWatch/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 455,
+    "bytes": 185533652,
+    "set_sha256": "20ad8fe9854ef79d3a7b79e270518d5448e6140367ae0b1eeebe8ff73a96f942",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2020kibans",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2020KibanS"
+   },
+   "title": {
+    "en": "ANEMONE project 2020KibanS",
+    "ja": "ANEMONE プロジェクト 2020KibanS"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2020KibanS/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 5768,
+    "bytes": 5997347084,
+    "set_sha256": "ac50140403aedab1a144765593c100fe304596611288bed7d8a9ebffae32e1b9",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2021earthwatch",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2021EarthWatch"
+   },
+   "title": {
+    "en": "ANEMONE project 2021EarthWatch",
+    "ja": "ANEMONE プロジェクト 2021EarthWatch"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2021EarthWatch/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 434,
+    "bytes": 543838408,
+    "set_sha256": "b6e642fbef039e186f85c4a1d5b3b8a33ff1645c24521d5c75b6c901cec17289",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2021kanagawapref",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2021KanagawaPref"
+   },
+   "title": {
+    "en": "ANEMONE project 2021KanagawaPref",
+    "ja": "ANEMONE プロジェクト 2021KanagawaPref"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2021KanagawaPref/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 511,
+    "bytes": 388237868,
+    "set_sha256": "6084ee6f4a0f3aa2afa5b759ad163d75d6940bcdc954ae7733fc104bf11f4bad",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2021kibans",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2021KibanS"
+   },
+   "title": {
+    "en": "ANEMONE project 2021KibanS",
+    "ja": "ANEMONE プロジェクト 2021KibanS"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2021KibanS/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 4445,
+    "bytes": 3090572096,
+    "set_sha256": "bb9b5863472ffdfd366dd72f87d87b92407de5f24d5af8478b396ccdf2cfee77",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2021nipponyusen",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2021NipponYusen"
+   },
+   "title": {
+    "en": "ANEMONE project 2021NipponYusen",
+    "ja": "ANEMONE プロジェクト 2021NipponYusen"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2021NipponYusen/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 52,
+    "bytes": 28564124,
+    "set_sha256": "19d250c4b784571b8c6e1e2ce6a90bad8f29457f89cdd09484834686de86c719",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2022earthwatch",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2022EarthWatch"
+   },
+   "title": {
+    "en": "ANEMONE project 2022EarthWatch",
+    "ja": "ANEMONE プロジェクト 2022EarthWatch"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2022EarthWatch/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 1806,
+    "bytes": 1557264280,
+    "set_sha256": "d31a2918767170c2a9f27dc4ab4abd1f6a5054d8cce4f24037701290d4b95ff0",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2022kibans",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2022KibanS"
+   },
+   "title": {
+    "en": "ANEMONE project 2022KibanS",
+    "ja": "ANEMONE プロジェクト 2022KibanS"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2022KibanS/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 5140,
+    "bytes": 8788632852,
+    "set_sha256": "e8b73f57d92f247d051540b9bc0d8f7a0ce58f11724eab0b7a0394c4564336ef",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "anemone-2023kibans",
+   "match": {
+    "source_family": "edna_metabarcoding",
+    "provider_project_id": "2023KibanS"
+   },
+   "title": {
+    "en": "ANEMONE project 2023KibanS",
+    "ja": "ANEMONE プロジェクト 2023KibanS"
+   },
+   "made_by": {
+    "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+    "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+   },
+   "original_source": {
+    "name": {
+     "en": "ANEMONE database file server, MiFish folder",
+     "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+    },
+    "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/2023KibanS/"
+   },
+   "how_obtained": {
+    "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+    "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+     "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+    },
+    {
+     "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+     "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+    },
+    {
+     "en": "Target and non-target assignment methods are kept apart and not added together.",
+     "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+     "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+    },
+    {
+     "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+     "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+    },
+    {
+     "en": "These records have not been scientifically reviewed by OCEAN.",
+     "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+    }
+   ],
+   "parent": "anemone",
+   "files": {
+    "count": 4699,
+    "bytes": 7188539180,
+    "set_sha256": "84f7747a6d114b9a2414c7621515de6e39b94401a553d3b45f82404c947cee29",
+    "basis": {
+     "en": "OCEAN's copy of the original ANEMONE files. The catalogue does not record which of these files each record came from.",
+     "ja": "OCEAN が保持する ANEMONE の元ファイルの複製。各記録がどのファイルに由来するかはカタログに記録されていません。"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "ctd-onagawa",
+   "match": {
+    "source_family": "ctd"
+   },
+   "title": {
+    "en": "CTD profiles, Onagawa Bay",
+    "ja": "女川湾の CTD 観測プロファイル"
+   },
+   "made_by": null,
+   "original_source": {
+    "name": {
+     "en": "Project file CTD_Onagawa.tsv supplied to OCEAN",
+     "ja": "OCEAN に提供されたプロジェクトファイル CTD_Onagawa.tsv"
+    },
+    "url": null
+   },
+   "how_obtained": {
+    "en": "Supplied to the project as a file. First recorded in OCEAN on 27 Apr 2026.",
+    "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Every depth row was kept for depth, temperature and salinity; other columns stay in the original file.",
+     "ja": "深度・水温・塩分について全ての深度行を保持しました。その他の列は元ファイルに残しています。"
+    },
+    {
+     "en": "Units follow OCEAN's CTD format (m, °C, PSU). Depth signs were not changed.",
+     "ja": "単位は OCEAN の CTD 形式（m・°C・PSU）に従います。深度の符号は変えていません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "Sensor calibration and units were not independently checked.",
+     "ja": "センサーの校正と単位は独自に確認していません。"
+    },
+    {
+     "en": "Bay and station come from the sample labels, not from checked coordinates.",
+     "ja": "湾と測点はサンプルラベルから取ったもので、確認済みの座標ではありません。"
+    },
+    {
+     "en": "These casts are not matched to eDNA or SST samples.",
+     "ja": "これらの観測は eDNA や海面水温のサンプルと対応付けていません。"
+    }
+   ],
+   "files": {
+    "count": 1,
+    "bytes": 1242925,
+    "set_sha256": "5bce79db0ff6b6643abadd56dc964f922c76298e53c95b33fcfa27724b0656cc",
+    "basis": {
+     "en": "The file the catalogue entry was built from",
+     "ja": "カタログのエントリ作成に使ったファイル"
+    },
+    "checked": {
+     "en": "Hashed on 2026-12-02",
+     "ja": "2026-12-02 にハッシュを計算"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "metagenome",
+   "match": {
+    "source_family": "metagenome"
+   },
+   "title": {
+    "en": "Metagenome genus tables (Kraken and MetaEuk)",
+    "ja": "メタゲノム属テーブル（Kraken・MetaEuk）"
+   },
+   "made_by": null,
+   "original_source": {
+    "name": {
+     "en": "Project files supplied to OCEAN: Kraken and MetaEuk genus-by-sample tables, run list and read summary",
+     "ja": "OCEAN に提供されたプロジェクトファイル：Kraken・MetaEuk の属×サンプル表、ラン一覧、リード集計"
+    },
+    "url": null
+   },
+   "how_obtained": {
+    "en": "Supplied to the project as files. First recorded in OCEAN on 27 Apr 2026.",
+    "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"
+   },
+   "licence": null,
+   "citation": null,
+   "processing": [
+    {
+     "en": "Every genus-by-sample cell was kept, including zeros, separately for Kraken and MetaEuk.",
+     "ja": "ゼロを含む全ての属×サンプルのセルを、Kraken と MetaEuk で別々に保持しました。"
+    },
+    {
+     "en": "No renormalisation, percentages or method pooling were applied. Original number text is kept.",
+     "ja": "再正規化・百分率化・手法の統合は行っていません。元の数値表記を保持しています。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "The unit and denominator of the abundance values are unknown.",
+     "ja": "存在量の値の単位と分母は不明です。"
+    },
+    {
+     "en": "Collection day and exact location are unknown; month, bay and station come from the sample labels.",
+     "ja": "採取日と正確な場所は不明です。月・湾・測点はサンプルラベルによるものです。"
+    },
+    {
+     "en": "Genus names are the tools' output and were not reviewed by a taxonomist.",
+     "ja": "属名はツールの出力で、分類学者によるレビューは受けていません。"
+    }
+   ],
+   "files": {
+    "count": 4,
+    "bytes": 1388124,
+    "set_sha256": "cc23e7371d23b604abf76f9acc39ab49d3357cfe286548b4452ba15b22dbb28b",
+    "basis": {
+     "en": "The files the catalogue entry was built from",
+     "ja": "カタログのエントリ作成に使ったファイル"
+    },
+    "checked": {
+     "en": "Re-hashed on 2026-12-02; matches the catalogue build",
+     "ja": "2026-12-02 に再計算。カタログ作成時と一致"
+    }
+   },
+   "reviewed": null
+  },
+  {
+   "id": "mur-sst-miyagi",
+   "match": {
+    "source_family": "remote_sensing"
+   },
+   "title": {
+    "en": "MUR sea surface temperature, Miyagi preview 2020–2023",
+    "ja": "MUR 海面水温・宮城プレビュー 2020–2023"
+   },
+   "made_by": {
+    "en": "NASA JPL MUR MEaSUREs Project (the MUR v4.1 product)",
+    "ja": "NASA JPL MUR MEaSUREs プロジェクト（MUR v4.1 プロダクト）"
+   },
+   "original_source": {
+    "name": {
+     "en": "GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis, version 4.1 (final)",
+     "ja": "GHRSST Level 4 MUR 全球ファンデーション海面水温解析 v4.1（確定版）"
+    },
+    "url": "https://doi.org/10.5067/GHGMR-4FJ04"
+   },
+   "how_obtained": {
+    "en": "Taken from an earlier OCEAN regional summary of the MUR product. How and when that summary downloaded the MUR files was not recorded.",
+    "ja": "MUR プロダクトの以前の OCEAN 地域集計から取得しました。その集計が MUR ファイルをいつ・どのように取得したかは記録されていません。"
+   },
+   "licence": null,
+   "citation": {
+    "en": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04",
+    "ja": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04"
+   },
+   "processing": [
+    {
+     "en": "Daily values were averaged over a provisional Miyagi rectangle using grid points every 0.05°.",
+     "ja": "暫定的な宮城の矩形範囲で、0.05°ごとの格子点を使って日別の値を平均しました。"
+    },
+    {
+     "en": "Six missing days were left as gaps; nothing was filled in.",
+     "ja": "欠測の6日間は欠測のまま残し、補完していません。"
+    }
+   ],
+   "limits": [
+    {
+     "en": "This is satellite foundation temperature for the whole area, not the water at a sampling spot.",
+     "ja": "これは範囲全体の衛星によるファンデーション水温で、採水地点の水温ではありません。"
+    },
+    {
+     "en": "The Miyagi rectangle and the quality rules have not been reviewed.",
+     "ja": "宮城の矩形範囲と品質基準はレビューされていません。"
+    },
+    {
+     "en": "The original satellite files were not re-checked when this entry was built.",
+     "ja": "このエントリ作成時に元の衛星ファイルは再確認していません。"
+    }
+   ],
+   "files": {
+    "count": 5,
+    "bytes": 2619780,
+    "set_sha256": "a6b6392749e14401ecca4e3fe2db1a56f0827a439c10a275ece0dfaec7782022",
+    "basis": {
+     "en": "The OCEAN regional summary files the catalogue entry was built from (not the original satellite files)",
+     "ja": "カタログのエントリ作成に使った OCEAN 地域集計ファイル（元の衛星ファイルではありません）"
+    },
+    "checked": {
+     "en": "Checksums recorded when the catalogue was built",
+     "ja": "カタログ作成時に記録したチェックサム"
+    }
+   },
+   "reviewed": null
+  }
+ ]
+}

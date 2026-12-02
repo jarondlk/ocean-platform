@@ -1,6 +1,7 @@
 /** C16 public catalogue transport. All authorization context remains server-owned. */
 import { parseCatalogueContractModel } from "./catalogue-contract.ts";
 import type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, JsonValue, LocalizedText, Ordering, QueryResult } from "./catalogue-contract.ts";
+import { parseFileList, parseRegister, type SourceFileList, type SourceRegister } from "./source-register.ts";
 export type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, Ordering } from "./catalogue-contract.ts";
 
 export type CatalogueBaseRequest = { schema_version?: "context-catalogue-v1"; snapshot_id: string; scope: EvidenceScope };
@@ -25,6 +26,9 @@ export type CatalogueClient = {
   query(request: CatalogueQueryRequest, signal?: AbortSignal): Promise<ScientificResponse>;
   relationships(request: CatalogueRelationshipsRequest, signal?: AbortSignal): Promise<CatalogueListing>;
   getPublished(request: CataloguePublishedRequest, signal?: AbortSignal): Promise<ScientificResponse>;
+  /** The reviewed source register; optional so older clients and test doubles still fit. */
+  sources?(signal?: AbortSignal): Promise<SourceRegister>;
+  sourceFiles?(id: string, signal?: AbortSignal): Promise<SourceFileList>;
 };
 export class CatalogueClientError extends Error {
   readonly code: string; readonly status_code: number;
@@ -243,5 +247,23 @@ export function createCatalogueClient(options: { fetcher?: (input: string, init?
       throw new CatalogueClientError("invalid_response", "Catalogue response is invalid or unavailable");
     }
   }
-  return Object.fromEntries((Object.keys(endpoint) as Method[]).map((method) => [method, (request: unknown, signal?: AbortSignal) => call(method, request, signal)])) as CatalogueClient;
+  async function register(path: string, body: unknown, signal: AbortSignal | undefined, parse: (raw: unknown) => unknown): Promise<any> {
+    aborted(signal);
+    const token = await cancellable(Promise.resolve(options.tokenProvider?.()), signal); aborted(signal);
+    try {
+      const response = await cancellable(fetcher(`/catalogue/${path}`, { method: "POST", credentials: "omit", cache: "no-store", redirect: "error", signal, headers: { Accept: "application/json", "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }), signal, (late) => { void discard(late); });
+      if (!response.ok) { void discard(response); const [code, message] = statusErrors[response.status] ?? statusErrors[503]; throw new CatalogueClientError(code, message, response.status); }
+      const parsed = parse(await boundedJson(response, maximum, signal)); aborted(signal);
+      return parsed ?? invalid();
+    } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw abort();
+      if (error instanceof CatalogueClientError) throw error;
+      throw new CatalogueClientError("invalid_response", "Catalogue response is invalid or unavailable");
+    }
+  }
+  const methods = Object.fromEntries((Object.keys(endpoint) as Method[]).map((method) => [method, (request: unknown, signal?: AbortSignal) => call(method, request, signal)]));
+  return { ...methods,
+    sources: (signal?: AbortSignal) => register("sources", {}, signal, parseRegister),
+    sourceFiles: (id: string, signal?: AbortSignal) => register("sources/files", { id }, signal, (raw) => parseFileList(raw, id)),
+  } as CatalogueClient;
 }

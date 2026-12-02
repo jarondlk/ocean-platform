@@ -34,6 +34,7 @@ from api.auth import (
 )
 from api.catalogue_browser_routes import router as browser_router
 from api.catalogue_routes import router as catalogue_router
+from api.source_register_routes import router as sources_router
 from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, policy_for_request
 from api.v1_runtime_routes import V1RuntimeConfiguration, router as runtime_router
 from db.app_models import AppUser
@@ -48,6 +49,7 @@ MAX_REQUEST_BYTES = 1024 * 1024
 READ_POST_PATHS = frozenset({
     '/catalogue/snapshots', '/catalogue/overview', '/catalogue/list', '/catalogue/open',
     '/catalogue/coverage', '/catalogue/query', '/catalogue/relationships', '/catalogue/analysis/get-published',
+    '/catalogue/sources', '/catalogue/sources/files',
 })
 
 
@@ -270,7 +272,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             'role': user.role, 'account_type': user.account_type, 'status': user.status,
             'permissions': sorted(user.permissions), 'auth_provider': user.auth_provider}
 
-    for router in (runtime_router, catalogue_router, browser_router):
+    for router in (runtime_router, catalogue_router, browser_router, sources_router):
         app.include_router(router)
     if assistant_paths:
         app.include_router(assistant_routes.router)
