@@ -5,15 +5,8 @@ import { ArrowRight, ChevronDown, Database, Globe2, Info, Layers3, LockKeyhole, 
 import { ApplicationShell, ShellDialog, type ShellLink } from "./application-shell";
 import { ShellSplitPanels } from "./shell-panels";
 import { CatalogueBrowser } from "./catalogue-browser";
-import { createResearchSession } from "./research-workspace";
 import { AssistantChat } from "./assistant-chat";
-import type { ResearchRunTransport } from "./research-run-contract";
-import { createExperimentClient } from "./experiment-service";
-import { createExperimentExecutionClient } from "./experiment-execution-service";
-import { createResearchRunTransport } from "./research-run-service";
-import { createAnswerClient, createEvidenceClient } from "./research-evidence-service";
 import { createCatalogueClient } from "./catalogue-service";
-import { createInvestigationClient } from "./investigation-service";
 import {
   backgroundRuntimeDecision, capabilityReady, capabilityVisible, createRuntimeTransport, destinationFromLocation, shouldRevalidateRuntime,
   destinationPath, getCapability, parseRuntimeBootstrap, routeAccessible,
@@ -38,20 +31,14 @@ const language = (locale: Locale, english: string, japanese: string) => locale =
 export const SUPPORT_EMAIL = "dilokkalayakul.jaronchai.p8@dc.tohoku.ac.jp";
 export const supportMailto = (locale: Locale) => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(language(locale, "OCEAN beta feedback", "OCEANベータへのフィードバック"))}`;
 
-export function RuntimeApp({ initialDestination = "research", transport, researchRunTransport, fetcher, signOutAction }: {
-  initialDestination?: ShellDestination; transport?: RuntimeTransport; researchRunTransport?: ResearchRunTransport;
+export function RuntimeApp({ initialDestination = "research", transport, fetcher, signOutAction }: {
+  initialDestination?: ShellDestination; transport?: RuntimeTransport;
   fetcher?: Fetcher; signOutAction?: () => Promise<void>;
 }) {
   const dependency = useMemo(() => transport ?? createRuntimeTransport({ fetcher }), [transport, fetcher]);
-  const serviceExperiments = useMemo(() => createExperimentClient({ fetcher }), [fetcher]);
-  const serviceExecutions = useMemo(() => createExperimentExecutionClient({ fetcher }), [fetcher]);
-  const serviceRuns = useMemo(() => createResearchRunTransport({ fetcher }), [fetcher]);
-  const serviceAnswers = useMemo(() => createAnswerClient({ fetcher }), [fetcher]);
-  const serviceEvidence = useMemo(() => createEvidenceClient({ fetcher }), [fetcher]);
   // The authenticated host explicitly supplies a same-origin session transport.
   // Preview and other callers retain the original credential-free defaults.
   const hostCatalogue = useMemo(() => fetcher ? createCatalogueClient({ fetcher }) : undefined, [fetcher]);
-  const hostInvestigations = useMemo(() => fetcher ? createInvestigationClient({ fetcher }) : undefined, [fetcher]);
   const [runtime, setRuntime] = useState<RuntimeState>({ status: "loading" });
   const [destination, setDestination] = useState<RuntimeDestination>(() => canonical(initialDestination));
   const [preferences, setPreferences] = useState(defaultPresentation);
@@ -61,9 +48,6 @@ export function RuntimeApp({ initialDestination = "research", transport, researc
   const generation = useRef(0); const controller = useRef<AbortController | null>(null);
   const deadline = useRef<ReturnType<typeof setTimeout> | null>(null);
   const locale = preferences.locale;
-  const researchSession = useRef(createResearchSession());
-  const researchIdentity = useRef<string | null>(null);
-  const clearResearch = () => { researchSession.current.drafts.bind(null); researchSession.current.runs.clear(); researchSession.current.experiments.clear(); researchSession.current.executions.clear(); researchIdentity.current = null; };
   const reload = useCallback(() => {
     const request = ++generation.current;
     controller.current?.abort();
@@ -82,15 +66,10 @@ export function RuntimeApp({ initialDestination = "research", transport, researc
       if (result.status === "ready") {
         try {
           const verified = parseRuntimeBootstrap(result.bootstrap);
-          const identity = `${verified.identity.id}:${verified.permission_revision}`;
-          if (researchIdentity.current !== identity) researchSession.current.runs.clear();
-          researchSession.current.drafts.bind({ accountId: verified.identity.id, permissionRevision: verified.permission_revision });
-          researchSession.current.experiments.bind(identity); researchSession.current.executions.bind(identity);
-          researchIdentity.current = identity;
           setRuntime({ status: "ready", bootstrap: verified });
         }
         catch { setRuntime({ status: "error", message: "The v1 runtime response could not be verified", retryable: true }); }
-      } else { if (result.status === "unauthorized" || result.status === "forbidden") clearResearch(); setRuntime(result); }
+      } else setRuntime(result);
     }).catch(() => {
       if (!nextController.signal.aborted && request === generation.current) setRuntime({ status: "error", message: "The v1 service could not be reached", retryable: true });
     }).finally(() => clearTimeout(timer));
@@ -114,16 +93,8 @@ export function RuntimeApp({ initialDestination = "research", transport, researc
       }
       const decision = backgroundRuntimeDecision(runtimeRef.current, next);
       if (decision === "keep") return;
-      if (decision === "clear") { clearResearch(); setRuntime(next); return; }
-      if (next.status === "ready") {
-        const identity = `${next.bootstrap.identity.id}:${next.bootstrap.permission_revision}`;
-        if (decision === "remount") {
-          if (researchIdentity.current !== identity) researchSession.current.runs.clear();
-          researchSession.current.drafts.bind({ accountId: next.bootstrap.identity.id, permissionRevision: next.bootstrap.permission_revision });
-          researchSession.current.experiments.bind(identity); researchSession.current.executions.bind(identity);
-          researchIdentity.current = identity; setAccountOpen(false);
-        }
-      }
+      if (decision === "clear") { setRuntime(next); return; }
+      if (next.status === "ready" && decision === "remount") setAccountOpen(false);
       setRuntime(next);
     }).catch(() => undefined).finally(() => { clearTimeout(timer); revalidating.current = false; });
   }, [dependency]);
@@ -156,8 +127,6 @@ export function RuntimeApp({ initialDestination = "research", transport, researc
   };
   const home = () => navigate({ id: "research", href: destinationPath("research"), label: label("research", locale) });
   const bootstrap = runtime.status === "ready" ? runtime.bootstrap : undefined;
-  const runTransport = researchRunTransport ?? (bootstrap?.research_runs?.transport === "http-v1" ? serviceRuns : undefined);
-  const runSource = researchRunTransport ? "development-fixture" as const : "service" as const;
   // Sections that are not integrated yet are hidden instead of leading to a dead end.
   const hiddenWhenUnavailable: RuntimeDestination[] = ["tools", "administration", "feedback"];
   const links = (destinations: RuntimeDestination[]): ShellLink[] => destinations.filter((item) => bootstrap && capabilityVisible(bootstrap, item)

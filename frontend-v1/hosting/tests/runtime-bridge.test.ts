@@ -5,11 +5,6 @@ import { createRequire } from "node:module";
 import ts from "typescript";
 import * as runtime from "../../src/runtime.ts";
 import * as catalogue from "../../src/catalogue-service.ts";
-import * as investigations from "../../src/investigation-service.ts";
-import * as runs from "../../src/research-run-service.ts";
-import * as evidence from "../../src/research-evidence-service.ts";
-import * as experiments from "../../src/experiment-service.ts";
-import * as executions from "../../src/experiment-execution-service.ts";
 import * as presentation from "../../src/presentation.ts";
 import { sessionFetcher } from "../lib/session-fetch.ts";
 
@@ -38,10 +33,8 @@ function render(destination: "research" | "catalogue", fetcher?: runtime.Fetcher
     "./application-shell": { ApplicationShell: () => null, ShellDialog: () => null },
     "./shell-panels": { ShellSplitPanels: () => null },
     "./catalogue-browser": { CatalogueBrowser: () => null },
-    "./research-workspace": { ResearchWorkspace: () => null, createResearchSession: () => ({}) },
-    "./runtime": runtime, "./catalogue-service": catalogue, "./investigation-service": investigations,
-    "./research-run-service": runs, "./research-evidence-service": evidence,
-    "./experiment-service": experiments, "./experiment-execution-service": executions, "./presentation": presentation,
+    "./assistant-chat": { AssistantChat: () => null },
+    "./runtime": runtime, "./catalogue-service": catalogue, "./presentation": presentation,
   };
   const source = readFileSync(new URL("../../src/runtime-app.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -51,21 +44,19 @@ function render(destination: "research" | "catalogue", fetcher?: runtime.Fetcher
   return root.props.children[0].props.children.props;
 }
 
-test("actual RuntimeApp opt-in transport reaches catalogue and investigation children with session credentials", async () => {
+test("actual RuntimeApp gives the chat and the catalogue the signed-in session transport", async () => {
   const calls: Array<{ path: string; credentials: RequestCredentials | undefined }> = [];
   const fetcher = sessionFetcher((async (path, init) => { calls.push({ path: String(path), credentials: init?.credentials }); return Response.json({}, { status: 503 }); }) as typeof fetch);
-  const research = render("research", fetcher);
-  assert(research.client); assert(research.catalogueClient);
-  await assert.rejects(research.client.get({ investigation_id: "11111111-1111-4111-8111-111111111111" }));
-  await assert.rejects(research.catalogueClient.snapshots({ scope: catalogue.defaultCatalogueScope() }));
+  const chat = render("research", fetcher).children.props;
+  assert.equal(chat.fetcher, fetcher); assert.equal(typeof chat.onAccessLost, "function");
+  await chat.fetcher("/research/assistant/chat", { method: "POST", body: "{}" });
   const standalone = render("catalogue", fetcher);
-  assert(standalone.client);
   await assert.rejects(standalone.client.snapshots({ scope: catalogue.defaultCatalogueScope() }));
-  assert.deepEqual(calls.map(row => row.path), ["/research/investigations/get", "/catalogue/snapshots", "/catalogue/snapshots"]);
+  assert.deepEqual(calls.map(row => row.path), ["/research/assistant/chat", "/catalogue/snapshots"]);
   assert(calls.every(row => row.credentials === "same-origin"));
 });
 
-test("RuntimeApp callers without host opt-in retain original child/client defaults", () => {
-  const research = render("research"); assert.equal(research.client, undefined); assert.equal(research.catalogueClient, undefined);
-  const standalone = render("catalogue"); assert.equal(standalone.client, undefined);
+test("RuntimeApp callers without host opt-in get no session transport", () => {
+  assert.equal(render("research").children.props.fetcher, undefined);
+  assert.equal(render("catalogue").client, undefined);
 });

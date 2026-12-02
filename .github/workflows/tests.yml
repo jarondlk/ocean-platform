@@ -59,9 +59,6 @@ jobs:
       - name: Check generated chat scope contract
         run: python scripts/export_chat_scope.py --check
 
-      - name: Check C21 evidence and answer wire contract
-        run: python docs/plans/ocean-v1/evidence/C21/frontend-export-contract.py --check
-
       - name: Check frozen catalogue contracts and examples
         run: |
           python scripts/export_context_catalogue.py --check
