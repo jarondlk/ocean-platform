@@ -27,7 +27,7 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 - Answers are not scientifically reviewed; the eDNA taxa and the chat's definitions need a reviewer.
 - CTD (2024-01 to 2026-11) and eDNA (2017-12 to 2023-12) do not overlap in time.
-- Chats are kept in the browser only.
+- Chats are kept in the browser only (multiple chats with rename, archive and delete since generation 88, revision `ocean-v1-beta-serving-chats-6e4b715`; rollback: generation 87, revision `ocean-v1-beta-serving-slim-033b3d1`).
 - Some answers take up to about 90 s.
 - The first catalogue load on a new instance can time out (data version list over 15 s); a retry works.
 
