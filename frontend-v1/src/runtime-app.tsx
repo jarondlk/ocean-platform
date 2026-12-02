@@ -7,7 +7,7 @@ import { ShellSplitPanels } from "./shell-panels";
 import { ContextCatalog } from "./context-catalog";
 import { AssistantChat } from "./assistant-chat";
 import { HomeView } from "./home-view";
-import { PeopleAdmin } from "./people-admin";
+import { AdminArea } from "./system-evaluation";
 import { createCatalogueClient } from "./catalogue-service";
 import {
   backgroundRuntimeDecision, capabilityReady, capabilityVisible, createRuntimeTransport, destinationFromLocation, shouldRevalidateRuntime,
@@ -168,7 +168,7 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
     : destination === "home" ? <HomeView locale={locale} onAsk={ask} onBrowse={() => navigate({ id: "catalogue", href: destinationPath("catalogue"), label: label("catalogue", locale) })} canAsk={capabilityReady(bootstrap, "research")} canBrowse={capabilityReady(bootstrap, "catalogue")} />
     : destination === "research" && capabilityReady(bootstrap, destination) ? <section className="runtime-destination assistant-page"><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} userId={bootstrap.identity.id} locale={locale} fetcher={fetcher} onAccessLost={reload} starter={starter} onStarterUsed={() => setStarter(undefined)} /></section>
     : destination === "catalogue" && capabilityReady(bootstrap, destination) ? <ContextCatalog key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} client={hostCatalogue} onAccessLost={reload} />
-    : destination === "administration" && capabilityReady(bootstrap, destination) && fetcher ? <PeopleAdmin key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} />
+    : destination === "administration" && capabilityReady(bootstrap, destination) && fetcher ? <AdminArea key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} />
     : destination === "settings" && capabilityReady(bootstrap, destination) ? <section className="runtime-page"><PageHeading destination={destination} locale={locale} /><div className="runtime-preferences"><label>{language(locale, "Language", "言語")}<select value={locale} onChange={(event) => setPreferences((current) => ({ ...current, locale: event.target.value as Locale }))}><option value="en">English</option><option value="ja">日本語</option></select></label><label>{language(locale, "Theme", "テーマ")}<select value={preferences.theme} onChange={(event) => setPreferences((current) => ({ ...current, theme: event.target.value as "light" | "dark" }))}><option value="light">{language(locale, "Light", "ライト")}</option><option value="dark">{language(locale, "Dark", "ダーク")}</option></select></label></div></section>
     : destination === "about" && capabilityReady(bootstrap, destination) ? <section className="runtime-page"><PageHeading destination={destination} locale={locale} /><dl className="runtime-account-details"><div><dt>{language(locale, "Application", "アプリケーション")}</dt><dd>OCEAN</dd></div><div><dt>{language(locale, "Questions and problems", "質問・問題の連絡先")}</dt><dd><a href={supportMailto(locale)}>{SUPPORT_EMAIL}</a></dd></div></dl></section>
     : <section className="runtime-destination"><PageHeading destination={destination} locale={locale} />{destination === "research" || destination === "catalogue" ? <ShellSplitPanels

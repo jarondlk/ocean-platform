@@ -81,9 +81,9 @@ test("incomplete provider identity cannot mint a trusted user token", async () =
 test("explicit host fetcher sends same-origin cookies only on fixed relative v1 paths", async () => {
   const calls: Array<[string, RequestInit]> = [];
   const fetcher = sessionFetcher((async (input, init) => { calls.push([String(input), init!]); return new Response("{}", { status: 503 }); }) as typeof fetch);
-  for (const path of ["/v1/runtime", "/catalogue/list", "/catalogue/open", "/admin/users/list", "/admin/invitations/create"]) await fetcher(path, { method: path === "/v1/runtime" ? "GET" : "POST", credentials: "omit" });
-  assert.equal(calls.length, 5); assert(calls.every(([, init]) => init.credentials === "same-origin" && init.cache === "no-store" && init.redirect === "error"));
+  for (const path of ["/v1/runtime", "/catalogue/list", "/catalogue/open", "/admin/users/list", "/admin/invitations/create", "/admin/evaluation/latest"]) await fetcher(path, { method: path === "/v1/runtime" ? "GET" : "POST", credentials: "omit" });
+  assert.equal(calls.length, 6); assert(calls.every(([, init]) => init.credentials === "same-origin" && init.cache === "no-store" && init.redirect === "error"));
   for (const path of ["https://evil.invalid/catalogue/list", "//evil.invalid/research/list", "/v1/runtimeevil", "/catalogue/../admin", "/research/%2e%2e/admin", "/research/runs/list?target=evil", "/catalogue/list#fragment", "/catalogue\\list", "/admin/feedback/export", "/admin/users/../retention"]) await assert.rejects(fetcher(path));
   await assert.rejects(fetcher("/v1/runtime", { headers: { Authorization: "Bearer caller" } }));
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
 });
