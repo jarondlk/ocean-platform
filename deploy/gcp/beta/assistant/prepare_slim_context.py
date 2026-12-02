@@ -134,9 +134,16 @@ def prepare(revision: str, output: Path) -> dict:
     if folders:
         lines.append("RUN mkdir -p " + " ".join(folders) + " && chmod 0555 " + " ".join(folders))
     # The serving entry point lives at its image name (beta_entry.py), not its source path.
-    lines += [f"COPY --chown=0:0 --chmod=0444 application/{n} /opt/ocean/{answers.RENAMED.get(n, n)}" for n in copied]
-    lines += [f"COPY --chown=0:0 --chmod=0444 {n} /opt/ocean/{n}" for n in
-              ("source-manifest.json", "beta-host-config.json", "slim-api-package.json")]
+    # One COPY per destination folder: a layer per file would pass Docker's 125-layer limit.
+    by_folder: dict[str, list[str]] = {}
+    for n in copied:
+        target = answers.RENAMED.get(n, n)
+        if Path(target).name != Path(n).name:
+            lines.append(f"COPY --chown=0:0 --chmod=0444 application/{n} /opt/ocean/{target}")
+        else:
+            by_folder.setdefault(str(Path("/opt/ocean", target).parent) + "/", []).append("application/" + n)
+    lines += [f"COPY --chown=0:0 --chmod=0444 {' '.join(sources)} {folder}" for folder, sources in sorted(by_folder.items())]
+    lines.append("COPY --chown=0:0 --chmod=0444 source-manifest.json beta-host-config.json slim-api-package.json /opt/ocean/")
     lines += ["USER 10001:10001", ""]
     run = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=python"]
     build = {"serviceAccount": answers.BUILD_ACCOUNT, "timeout": "900s",
