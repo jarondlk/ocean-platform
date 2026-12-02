@@ -9,7 +9,8 @@ work is in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 | Part | State |
 |---|---|
 | Site | `https://beta.oceaninfobio.com`, Google sign-in, invite-only |
-| Research page | **Chat assistant** (since Dec 2, serving generation 84, revision `ocean-v1-beta-serving-assistant-1610441`): answers from ANEMONE eDNA, MUR satellite SST and CTD through read-only tools, with sources and limits — [record](../../assistant/assistant-live-20261202.json) |
+| Home and landing | Public landing page at `/login` (EN/JA); signed-in users open on Home (generation 86, revision `ocean-v1-beta-serving-home-adc63f1`) — [record](../../assistant/assistant-followups-20261202.json) |
+| Ask OCEAN | **Chat assistant** (since Dec 2, serving generation 84; usage logged from generation 85): answers from ANEMONE eDNA, MUR satellite SST and CTD through read-only tools, with sources and limits — [record](../../assistant/assistant-live-20261202.json) |
 | Limits | 50 questions per person and 300 for the site per day; 6 per person per minute |
 | Context Catalog | Unchanged |
 | Research controller and queue | Unchanged (generation 13; queue paused); not used by the chat |

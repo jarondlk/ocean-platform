@@ -1,0 +1,38 @@
+{
+  "version": "ocean-beta-assistant-followups-v1",
+  "date": "2026-12-02",
+  "project": "ocean-v1-beta-20261101",
+  "rollouts": [
+    {
+      "generation": 85,
+      "previous_generation": 84,
+      "revision": "ocean-v1-beta-serving-cleanup-4e7049c",
+      "source": "overhaul 4e7049c6 (frontend), codex/assistant-runtime c61356bb (API)",
+      "change": "Old Research workspace removed from the frontend; assistant usage logged as structured stdout",
+      "images": {
+        "frontend": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:945c13d9ef65ded1f73ad5892904e8dcf0ea08a0cbaeae9b7d7229398d75e0b8",
+        "api": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
+      },
+      "configuration_sha256": "de76fd0e6ce8f7fded52a56675186605587e9be1f7de577e18f1b8ff9243ef4f",
+      "method": "Cloud Run v2 PATCH updateMask=template, validateOnly first; only image(s) and revision changed",
+      "rollback": "route traffic to ocean-v1-beta-serving-assistant-1610441",
+      "live_check": "Locations question answered in 4.9 s; usage line in Cloud Logging (tools, model calls, seconds, 3,248 input and 216 output tokens; no text)"
+    },
+    {
+      "generation": 86,
+      "previous_generation": 85,
+      "revision": "ocean-v1-beta-serving-home-adc63f1",
+      "source": "overhaul adc63f1e (frontend only)",
+      "change": "Public landing page at /login (English and Japanese) and a signed-in Home page at /",
+      "images": {
+        "frontend": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:74ac5c508e0024a8e16a7ca5c01b6e7d0c53cb2290412f3b1d9b9b87ea5bcde1",
+        "api": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
+      },
+      "configuration_sha256": "413932ab9f2160e3e19b03a89bddeb6684eff2f9f2cf63ecc848c9dc63adfa69",
+      "method": "Cloud Run v2 PATCH updateMask=template, validateOnly first; only image(s) and revision changed",
+      "rollback": "route traffic to ocean-v1-beta-serving-cleanup-4e7049c",
+      "live_check": "Home opens at /; an example question opened Ask OCEAN and was answered; landing page checked in English and Japanese, no sideways scroll on a phone"
+    }
+  ],
+  "ci": "Gen 85: CI run 46831041281 passed except the known legacy frontend audit. Gen 86: both v1 frontend jobs passed; the backend and PostgreSQL jobs were not awaited because only frontend-v1 changed (user's direction)."
+}
