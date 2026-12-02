@@ -40,7 +40,10 @@ from db.app_models import AppUser
 from orchestration.catalogue_browser import CatalogueBrowser
 from orchestration.catalogue_service import CatalogueService, FrozenCatalogueResolver
 
-MIGRATION_HEAD = '20261027_0021'
+MIGRATION_HEAD = '20261202_0022'
+# The previous head is still accepted so this API can roll out before the
+# saved-chats migration runs; saved chats then report unavailable.
+ACCEPTED_HEADS = frozenset({'20261027_0021', MIGRATION_HEAD})
 MAX_REQUEST_BYTES = 1024 * 1024
 READ_POST_PATHS = frozenset({
     '/catalogue/snapshots', '/catalogue/overview', '/catalogue/list', '/catalogue/open',
@@ -112,7 +115,8 @@ def _schema_ready(session_factory, settings, *, allow_test=False):
                     raise HostConfigurationError('Independent database identity mismatch')
             elif not (allow_test and bind.dialect.name == 'sqlite'):
                 raise HostConfigurationError('Production v1 host requires explicit PostgreSQL')
-            if session.execute(text('SELECT version_num FROM alembic_version')).scalars().all() != [MIGRATION_HEAD]:
+            heads = session.execute(text('SELECT version_num FROM alembic_version')).scalars().all()
+            if len(heads) != 1 or heads[0] not in ACCEPTED_HEADS:
                 raise HostConfigurationError('Explicit migration head is not ready')
             return bind
     except HostConfigurationError:
@@ -182,7 +186,9 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
     services.validate()
     limiter = InMemoryRateLimiter() if _allow_test_sqlite else PostgresRateLimiter(engine_factory=lambda: bind)
     from api import assistant_routes
-    assistant_paths = frozenset({assistant_routes.CHAT_PATH}) if assistant_routes.enabled() else frozenset()
+    from api import chat_store_routes
+    assistant_paths = (frozenset({assistant_routes.CHAT_PATH}) | chat_store_routes.PATHS
+        if assistant_routes.enabled() else frozenset())
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -206,6 +212,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
         site_id=settings.site_id, revision=settings.revision, capabilities=capabilities)
     app.state.v1_host_settings = settings
     app.state.assistant_limiter = limiter
+    app.state.chat_session_factory = session_factory
 
     @app.middleware('http')
     async def boundary(request, call_next):
@@ -267,6 +274,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
         app.include_router(router)
     if assistant_paths:
         app.include_router(assistant_routes.router)
+        app.include_router(chat_store_routes.router)
     return app
 
 

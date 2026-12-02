@@ -36,6 +36,19 @@ for (const path of ["/research/investigations/list", "/research/runs/submit", "/
     assert.equal(response.status, 404); assert.equal(called, false);
   });
 }
+test("the account's saved chats are forwarded; only a chat save may carry a large body", async () => {
+  for (const name of ["list", "get", "save", "delete"]) {
+    assert(proxyPath(`/research/assistant/chats/${name}`, "POST")); assert.equal(proxyPath(`/research/assistant/chats/${name}`, "GET"), false);
+  }
+  assert.equal(proxyPath("/research/assistant/chats/export", "POST"), false);
+  const seen: string[] = [];
+  const fetcher = (async (url: string) => { seen.push(url); return new Response('{"saved":true}', { headers: { "Content-Type": "application/json" } }); }) as typeof fetch;
+  const big = JSON.stringify({ text: "x".repeat(200_000) });
+  assert.equal((await proxyRequest(post("/research/assistant/chats/save", big), SETTINGS, session, fetcher)).status, 200);
+  assert.equal((await proxyRequest(post("/research/assistant/chats/list", big), SETTINGS, session, fetcher)).status, 413);
+  assert.equal((await proxyRequest(post("/research/assistant/chats/save", "x".repeat(900_001)), SETTINGS, session, fetcher)).status, 413);
+  assert.deepEqual(seen, ["http://127.0.0.1:8000/research/assistant/chats/save"]);
+});
 test("only runtime and catalogue reads are admitted", () => {
   for (const path of ["/catalogue/list", "/catalogue/open", "/catalogue/query"]) assert(proxyPath(path, "POST"));
   assert(proxyPath("/v1/runtime", "GET")); assert.equal(proxyPath("/v1/runtime", "POST"), false); assert.equal(proxyPath("/catalogue/list", "GET"), false);

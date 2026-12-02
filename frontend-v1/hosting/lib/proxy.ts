@@ -2,11 +2,15 @@ import { hostIdentity, mintInternalToken } from "./identity.ts";
 import { requestAllowed, type HostSettings } from "./settings.ts";
 
 const MAX_BODY = 65536, MAX_RESPONSE = 8 * 1024 * 1024;
-// Catalogue reads only. The data assistant streams through its own route
-// (research/assistant/chat); old research paths are no longer forwarded.
+// A saved chat carries its messages, so its save body may be larger.
+const MAX_CHAT_SAVE_BODY = 900_000, CHAT_SAVE_PATH = "/research/assistant/chats/save";
+// Catalogue reads and the account's saved chats. The data assistant streams
+// through its own route (research/assistant/chat); old research paths are no
+// longer forwarded.
 const ALLOWED_PATHS = new Set([
   "/v1/runtime", "/catalogue/snapshots", "/catalogue/overview", "/catalogue/list", "/catalogue/open",
   "/catalogue/coverage", "/catalogue/query", "/catalogue/relationships", "/catalogue/analysis/get-published",
+  "/research/assistant/chats/list", "/research/assistant/chats/get", CHAT_SAVE_PATH, "/research/assistant/chats/delete",
 ]);
 export function proxyPath(path: string, method: string): boolean {
   return ALLOWED_PATHS.has(path) && (path === "/v1/runtime" ? method === "GET" : method === "POST");
@@ -46,9 +50,9 @@ export async function proxyRequest(request: Request, settings: HostSettings,
   let body: Uint8Array | undefined;
   if (request.method === "POST") {
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return error(415, "invalid_media_type");
-    const length = request.headers.get("content-length");
-    if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_BODY)) return error(413, "request_too_large");
-    try { body = await boundedBytes(request.body, MAX_BODY); }
+    const length = request.headers.get("content-length"), limit = url.pathname === CHAT_SAVE_PATH ? MAX_CHAT_SAVE_BODY : MAX_BODY;
+    if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) return error(413, "request_too_large");
+    try { body = await boundedBytes(request.body, limit); }
     catch (failure) { return failure instanceof HostBodyTimeout ? error(408, "request_deadline") : error(413, "request_too_large"); }
   }
   try {

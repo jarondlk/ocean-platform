@@ -6,7 +6,8 @@
 Overlay on the live assistant API image. Every runtime file the image carries
 is compared with the commit: changed files are copied from Git objects (not the
 working tree), files the commit no longer has are removed from the image, and
-any module the API now imports that the image lacks is added. The result is an
+any module the API now imports, or migration it now has, that the image lacks
+is added. The result is an
 image whose runtime files equal the commit. The assistant data already in the
 base image is kept unchanged.
 
@@ -33,6 +34,12 @@ import prepare_context as assistant  # noqa: E402
 BASE_IMAGE = answers.REGISTRY + "@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
 BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"
 ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent")
+
+
+def migrations(revision: str) -> set[str]:
+    """Alembic loads every migration file by path, so new ones are never reached through imports."""
+    return {n for n in answers.git("ls-tree", "--name-only", revision, "migrations/versions/").decode().split()
+            if re.fullmatch(r"migrations/versions/\d{8}_\d{4}_[a-z0-9_]+\.py", n)}
 
 
 def exists(revision: str, name: str) -> bool:
@@ -100,10 +107,10 @@ def prepare(revision: str, output: Path) -> dict:
     base_pins = base_inventory()
     kept = [n for n in base_pins if exists(revision, n)]
     removed = sorted(n for n in base_pins if n not in kept and n not in answers.NOT_IN_IMAGE)
-    added = sorted(reachable(revision, ENTRY_MODULES) - set(base_pins))
+    added = sorted((reachable(revision, ENTRY_MODULES) | migrations(revision)) - set(base_pins))
     pins = {**answers.pins_at(revision, kept), **answers.pins_at(revision, added)}
     changed = sorted(n for n in kept if pins[n] != base_pins[n])
-    if any(n in answers.NOT_IN_IMAGE or n in answers.RENAMED for n in changed):
+    if any(n in answers.NOT_IN_IMAGE for n in changed):
         raise ValueError(f"Build inputs changed; this overlay cannot carry them: {changed}")
     copied = changed + added
     base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
@@ -123,7 +130,8 @@ def prepare(revision: str, output: Path) -> dict:
                      )
     if folders:
         lines.append("RUN mkdir -p " + " ".join(folders) + " && chmod 0555 " + " ".join(folders))
-    lines += [f"COPY --chown=0:0 --chmod=0444 application/{n} /opt/ocean/{n}" for n in copied]
+    # The serving entry point lives at its image name (beta_entry.py), not its source path.
+    lines += [f"COPY --chown=0:0 --chmod=0444 application/{n} /opt/ocean/{answers.RENAMED.get(n, n)}" for n in copied]
     lines += [f"COPY --chown=0:0 --chmod=0444 {n} /opt/ocean/{n}" for n in
               ("source-manifest.json", "beta-host-config.json", "slim-api-package.json")]
     lines += ["USER 10001:10001", ""]

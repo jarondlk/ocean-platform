@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, Square, Trash2 } from "lucide-react";
-import { archiveChat, createChat, deleteChat, emptyStore, loadStore, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
+import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
+import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
 import { Markdown } from "./markdown";
 import type { Locale } from "./model";
 import "./assistant-chat.css";
@@ -13,6 +14,9 @@ type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 const PATH = "/research/assistant/chat";
 const MAX_HISTORY = 20;
+const SYNC_DELAY = 1200, REFRESH_AFTER = 30_000;
+/** How this browser's chats stand with the account: "local" when there is no signed-in service. */
+type SyncState = "local" | "loading" | "saved" | "offline" | "full";
 
 const TOOL_LABELS: Record<string, readonly [string, string]> = {
   overview: ["Checked what data exists", "データの概要を確認"], find_places: ["Looked up the place", "場所を検索"],
@@ -87,10 +91,86 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
   const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
+  const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
+  const latest = useRef(store), uploading = useRef(false), refreshing = useRef(false), lastRefresh = useRef(0), fetching = useRef<string | null>(null);
+  latest.current = store;
   const storage = () => { try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; } };
   useEffect(() => { setStore(loadStore(storage(), userId)); setLoaded(true); }, [userId]);
   useEffect(() => { if (loaded) saveStore(storage(), userId, store); }, [store, loaded, userId]);
+
+  // Bring in chats saved by this account on other devices: on opening, and when the page is shown again.
+  const refresh = async () => {
+    // Never merge a list taken while an upload is under way: a chat just saved could look deleted elsewhere.
+    if (!fetcher || uploading.current || refreshing.current) return;
+    lastRefresh.current = Date.now(); refreshing.current = true;
+    const result = await listChats(fetcher).finally(() => { refreshing.current = false; });
+    if (result.ok) { setStore(current => mergeServer(current, result.chats)); setSync("saved"); }
+    else if (result.reason === "access") onAccessLost?.();
+    else setSync("offline");
+  };
+  useEffect(() => {
+    if (!loaded || !fetcher) return;
+    void refresh();
+    const again = () => { if (document.visibilityState === "visible" && Date.now() - lastRefresh.current > REFRESH_AFTER) void refresh(); };
+    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
+    return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
+  }, [loaded, fetcher, userId]);
+
+  // Send changes to the account shortly after they happen; one upload at a time.
+  useEffect(() => {
+    if (!loaded || !fetcher || sync === "loading" || sync === "offline" || uploading.current || refreshing.current) return;
+    if (!store.deleted?.length && !pendingUploads(store).some(c => c.id !== busy)) return;
+    const timer = window.setTimeout(async () => {
+      if (refreshing.current) return;
+      uploading.current = true;
+      try {
+        for (const id of latest.current.deleted ?? []) {
+          const result = await deleteSaved(fetcher, id);
+          if (!result.ok) { if (result.reason === "access") onAccessLost?.(); else setSync("offline"); return; }
+          setStore(current => confirmDeleted(current, [id]));
+        }
+        for (const chat of pendingUploads(latest.current)) {
+          if (chat.id === busy) continue;
+          const result = await saveChat(fetcher, chat);
+          if (!result.ok) {
+            if (result.reason === "access") { onAccessLost?.(); return; }
+            if (result.reason === "too_many") { setSync("full"); return; }
+            // Too long for the account: keep it in this browser only rather than retrying forever.
+            if (result.reason === "too_large") { setStore(current => markSynced(current, chat.id, chat.updated)); continue; }
+            setSync("offline"); return;
+          }
+          if (result.saved) setStore(current => markSynced(current, chat.id, chat.updated));
+          else {
+            const newer = await getChat(fetcher, chat.id);
+            if (!newer.ok) { setSync("offline"); return; }
+            setStore(current => fillChat(current, newer.chat));
+          }
+        }
+        setSync(state => state === "full" ? state : "saved");
+      } finally { uploading.current = false; setPass(value => value + 1); } // picks up changes made meanwhile
+    }, SYNC_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [store, loaded, fetcher, sync, busy, pass]);
+  // While offline or full, try again now and then.
+  useEffect(() => {
+    if (!fetcher || (sync !== "offline" && sync !== "full")) return;
+    const timer = window.setInterval(() => void refresh(), REFRESH_AFTER);
+    return () => window.clearInterval(timer);
+  }, [sync, fetcher]);
+
   const active = store.chats.find(c => c.id === store.activeId) ?? null;
+  // A chat saved on another device is fetched when opened.
+  useEffect(() => {
+    if (!fetcher || !active?.partial || fetching.current === active.id) return;
+    const id = active.id; fetching.current = id;
+    void getChat(fetcher, id).then(result => {
+      fetching.current = null;
+      if (result.ok) setStore(current => fillChat(current, result.chat));
+      else if (result.status === 404) setStore(current => ({ ...current, chats: current.chats.filter(c => c.id !== id), activeId: current.activeId === id ? null : current.activeId }));
+      else if (result.reason === "access") onAccessLost?.();
+      else setSync("offline");
+    });
+  }, [active?.id, active?.partial, fetcher]);
   const messages = active?.messages ?? [];
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, messages[messages.length - 1]?.text, store.activeId]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -103,7 +183,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
   });
   const send = async (text: string, fresh = false) => {
     const question = text.trim();
-    if (!question || busy || !fetcher) return;
+    if (!question || busy || !fetcher || (!fresh && active?.partial)) return;
     let id = fresh ? null : store.activeId, base = store;
     const prior = (fresh || !active ? [] : active.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
     if (!id) { const [next, chat] = createChat(store); base = next; id = chat.id; }
@@ -134,7 +214,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     } finally { setBusy(null); abort.current = null; }
   };
   const open = (id: string | null) => { setStore(current => ({ ...current, activeId: id })); setConfirming(null); setEditing(null); setListOpen(false); setNotice(""); };
-  const visible = sorted(store.chats.filter(c => !c.archived && c.messages.length)), archived = sorted(store.chats.filter(c => c.archived));
+  const visible = sorted(store.chats.filter(c => !c.archived && (c.messages.length || c.partial))), archived = sorted(store.chats.filter(c => c.archived));
   const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} active={chat.id === store.activeId} locale={locale} disabled={busy === chat.id}
     editing={editing === chat.id} confirming={confirming === chat.id} onOpen={() => open(chat.id)}
     onStartRename={() => { setEditing(chat.id); setConfirming(null); }} onCancelRename={() => setEditing(null)}
@@ -146,13 +226,21 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
   return <div className={`assistant-shell${listOpen ? " list-open" : ""}`}>
     <aside className="chat-list" aria-label={say(locale, "Your chats", "チャット一覧")}>
       <button type="button" className="button secondary chat-new" onClick={() => open(null)} disabled={!fetcher}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
-      {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{say(locale, "Your chats appear here. They are saved in this browser only.", "チャットはここに表示されます。このブラウザにのみ保存されます。")}</p>}
+      {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{sync === "local"
+        ? say(locale, "Your chats appear here. They are saved in this browser only.", "チャットはここに表示されます。このブラウザにのみ保存されます。")
+        : say(locale, "Your chats appear here and are saved to your account.", "チャットはここに表示され、アカウントに保存されます。")}</p>}
       {!!archived.length && <div className="chat-archived">
         <button type="button" className="chat-archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived(value => !value)}>
           {showArchived ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{say(locale, `Archived (${archived.length})`, `アーカイブ（${archived.length}）`)}</button>
         {showArchived && <ul>{archived.map(row)}</ul>}
       </div>}
-      <p className="chat-list-note">{say(locale, "Saved in this browser only.", "このブラウザにのみ保存されます。")}</p>
+      <p className={`chat-list-note sync-${sync}`} role="status">{{
+        local: say(locale, "Saved in this browser only.", "このブラウザにのみ保存されます。"),
+        loading: say(locale, "Loading your saved chats…", "保存したチャットを読み込み中…"),
+        saved: say(locale, "Saved to your account.", "アカウントに保存されています。"),
+        offline: say(locale, "Saved in this browser for now; your account will update when the connection returns.", "現在はこのブラウザに保存しています。接続が戻るとアカウントに保存されます。"),
+        full: say(locale, "Your account holds the most chats it can. Delete some to save new ones.", "アカウントに保存できるチャット数の上限です。新しいチャットを保存するには削除してください。"),
+      }[sync]}</p>
     </aside>
     {listOpen && <button type="button" className="chat-list-backdrop" aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
     <section className="assistant" aria-label={say(locale, "Ask OCEAN", "OCEANに質問")}>
@@ -161,7 +249,8 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
       {active?.archived && <span className="chat-archived-note">{say(locale, "Archived chat", "アーカイブ済みのチャット")}</span>}
     </div>
     <div className="assistant-log" aria-live="polite">
-      {!messages.length && <div className="assistant-empty">
+      {active?.partial && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
+      {!messages.length && !active?.partial && <div className="assistant-empty">
         <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
         <p>{say(locale, "Answers use ANEMONE eDNA samples (2017–2023), satellite sea-surface temperature and CTD profiles, with their sources and limits.", "ANEMONEの環境DNA試料（2017〜2023年）、衛星海面水温、CTD観測をもとに、出典と限界を示して回答します。")}</p>
         <div className="assistant-examples">{EXAMPLES.map(example => <button key={example[0]} type="button" disabled={!fetcher || !!busy} onClick={() => void send(example[locale === "en" ? 0 : 1])}>{example[locale === "en" ? 0 : 1]}</button>)}</div>
@@ -181,7 +270,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
       <div ref={end} />
     </div>
     <form className="assistant-composer" onSubmit={event => { event.preventDefault(); void send(draft); }}>
-      <textarea aria-label={say(locale, "Your question", "質問")} value={draft} maxLength={8000} rows={2} disabled={!fetcher}
+      <textarea aria-label={say(locale, "Your question", "質問")} value={draft} maxLength={8000} rows={2} disabled={!fetcher || !!active?.partial}
         placeholder={fetcher ? say(locale, "Ask a question about the data…", "データについて質問…") : say(locale, "The assistant is available on the signed-in beta.", "アシスタントはサインインしたベータ版で利用できます。")}
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }} />

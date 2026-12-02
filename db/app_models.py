@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     JSON,
     CheckConstraint,
@@ -1557,3 +1558,30 @@ for _experiment_model in _EXPERIMENT_MUTABLE:
 for _experiment_model in (ResearchExperimentRevision, ResearchExperimentInputBlob, ResearchExperimentRevisionFile, ResearchExperimentApproval, ResearchExperimentEvent, ResearchExperimentCapacity):
     event.listen(_experiment_model, "before_update", _research_record_is_immutable)
     event.listen(_experiment_model, "before_delete", _research_record_is_immutable)
+
+
+class AssistantChat(AppBase):
+    """A saved data-assistant conversation, private to one account.
+
+    The browser chooses ``chat_id``; ``(user_id, chat_id)`` is the key, so one
+    account can never read or overwrite another's chat. Times are the browser's
+    own millisecond clocks so every device sorts the list the same way.
+    """
+
+    __tablename__ = "assistant_chat"
+
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True)
+    chat_id = Column(String(48), primary_key=True)
+    title = Column(String(80), nullable=False, default="")
+    archived = Column(Boolean, nullable=False, default=False)
+    messages_json = Column(Text, nullable=False, default="[]")
+    created_ms = Column(BigInteger, nullable=False)
+    updated_ms = Column(BigInteger, nullable=False)
+    saved_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("length(chat_id) BETWEEN 2 AND 48", name="ck_assistant_chat_id"),
+        CheckConstraint("length(messages_json) BETWEEN 2 AND 600000", name="ck_assistant_chat_size"),
+        CheckConstraint("created_ms >= 0 AND updated_ms >= 0", name="ck_assistant_chat_times"),
+        Index("ix_assistant_chat_user_updated", "user_id", "updated_ms"),
+    )

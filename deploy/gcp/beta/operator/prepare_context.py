@@ -11,7 +11,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[4]
 HERE = Path(__file__).resolve().parent
-IMAGE_PATTERN = r"asia-northeast1-docker\.pkg\.dev/ocean-v1-beta-20261101/ocean-v1-beta/api@sha256:[a-f0-9]{64}"
+# The serving API is now the slim overlay in snapshot-api; the original full image was in api.
+IMAGE_PATTERN = r"asia-northeast1-docker\.pkg\.dev/ocean-v1-beta-20261101/ocean-v1-beta/(?:snapshot-)?api@sha256:[a-f0-9]{64}"
 
 
 def prepare(*, output, revision, api_image, api_revision):

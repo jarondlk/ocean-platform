@@ -1,4 +1,9 @@
-/** Saved chats for the data assistant, kept in this browser per signed-in user.
+/** Saved chats for the data assistant, per signed-in user.
+ *
+ * The account keeps every chat on the server; this browser keeps a copy so the
+ * list opens instantly and survives a lost connection. `synced` is the
+ * `updated` time the server last confirmed; a chat with `partial` has only its
+ * name in this browser and its messages are fetched when opened.
  *
  * Pure functions over a plain store so they can be tested without a browser.
  * Earlier builds saved one chat under `ocean.assistant.v1.<user>:<permission
@@ -8,11 +13,13 @@
 export type StoredTool = { name: string; args?: Record<string, unknown> };
 export type StoredSource = { name: string; url: string | null };
 export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; status?: "streaming" | "done" | "error" };
-export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[] };
-export type ChatStore = { version: 2; activeId: string | null; chats: Chat[] };
+export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[]; synced?: number; partial?: boolean };
+/** `deleted` holds chats deleted here that the server has not yet confirmed. */
+export type ChatStore = { version: 2; activeId: string | null; chats: Chat[]; deleted?: string[] };
+export type ChatSummary = { id: string; title: string; created: number; updated: number; archived: boolean };
 export type KeyValueStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void; readonly length: number; key(index: number): string | null };
 
-export const MAX_CHATS = 100, MAX_MESSAGES = 60, MAX_TITLE = 80;
+export const MAX_CHATS = 200, MAX_MESSAGES = 60, MAX_TITLE = 80;
 const PREFIX = "ocean.assistant.v2.", LEGACY = "ocean.assistant.v1.";
 export const storeKey = (userId: string) => PREFIX + userId;
 export const emptyStore = (): ChatStore => ({ version: 2, activeId: null, chats: [] });
@@ -41,8 +48,10 @@ function chatFrom(value: unknown): Chat | null {
   const c = value as Record<string, unknown>;
   if (typeof c.id !== "string" || !c.id) return null;
   const messages = messagesFrom(c.messages), created = Number(c.created) || 0;
+  const synced = Number(c.synced), partial = c.partial === true && !messages.length;
   return { id: c.id, title: typeof c.title === "string" ? c.title.slice(0, MAX_TITLE) : titleFrom(messages), created,
-    updated: Number(c.updated) || created, archived: c.archived === true, messages };
+    updated: Number(c.updated) || created, archived: c.archived === true, messages,
+    ...(Number.isFinite(synced) && synced > 0 ? { synced } : {}), ...(partial ? { partial } : {}) };
 }
 
 /** Chats for the list: newest activity first. */
@@ -56,7 +65,8 @@ export function loadStore(storage: KeyValueStorage | undefined, userId: string, 
     if (raw) {
       const value = JSON.parse(raw);
       const chats = Array.isArray(value?.chats) ? value.chats.map(chatFrom).filter(Boolean) as Chat[] : [];
-      store = { version: 2, chats, activeId: chats.some(c => c.id === value.activeId) ? value.activeId : null };
+      const deleted = Array.isArray(value?.deleted) ? value.deleted.filter((id: unknown) => typeof id === "string").slice(-MAX_CHATS) : [];
+      store = { version: 2, chats, activeId: chats.some(c => c.id === value.activeId) ? value.activeId : null, ...(deleted.length ? { deleted } : {}) };
     }
   } catch { store = emptyStore(); }
   // Import chats saved by earlier builds, once.
@@ -78,7 +88,9 @@ export function loadStore(storage: KeyValueStorage | undefined, userId: string, 
   return store;
 }
 
-/** Saves the store; on a full browser store, drops the oldest archived then oldest chats. Returns false if nothing could be saved. */
+/** Saves the store. On a full browser store it first forgets this browser's copy of
+ * messages the account already holds (oldest first; they are fetched again when
+ * opened), then drops the oldest archived and then oldest chats. Returns false if nothing could be saved. */
 export function saveStore(storage: KeyValueStorage | undefined, userId: string, store: ChatStore): boolean {
   if (!storage) return false;
   let chats = sorted(store.chats).slice(0, MAX_CHATS).map(c => ({ ...c, messages: c.messages.filter(m => m.status !== "streaming").slice(-MAX_MESSAGES) }));
@@ -86,6 +98,8 @@ export function saveStore(storage: KeyValueStorage | undefined, userId: string, 
     try { storage.setItem(storeKey(userId), JSON.stringify({ ...store, chats })); return true; }
     catch {
       if (!chats.length) return false;
+      const held = chats.map((c, i) => [c, i] as const).filter(([c]) => isSynced(c) && c.messages.length && c.id !== store.activeId).pop();
+      if (held) { chats = chats.map((c, i) => i === held[1] ? { ...c, messages: [], partial: true } : c); continue; }
       const archived = chats.map((c, i) => [c, i] as const).filter(([c]) => c.archived).pop();
       chats = chats.filter((_, i) => i !== (archived ? archived[1] : chats.length - 1));
     }
@@ -106,21 +120,77 @@ export function setMessages(store: ChatStore, id: string, messages: StoredMessag
   return updateChat(store, id, c => ({ ...c, messages, updated: now, title: c.title || titleFrom(messages) }));
 }
 
-export function renameChat(store: ChatStore, id: string, title: string): ChatStore {
+/** A change the account should keep: later than both the last change and the last sync, so it wins over older copies. */
+const touch = (c: Chat, now: number) => Math.max(now, c.updated + 1, (c.synced ?? 0) + 1);
+
+export function renameChat(store: ChatStore, id: string, title: string, now = Date.now()): ChatStore {
   const clean = title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
-  return updateChat(store, id, c => ({ ...c, title: clean || titleFrom(c.messages) }));
+  return updateChat(store, id, c => {
+    const next = clean || titleFrom(c.messages);
+    return next === c.title ? c : { ...c, title: next, updated: touch(c, now) };
+  });
 }
 
-export function archiveChat(store: ChatStore, id: string, archived: boolean): ChatStore {
-  const next = updateChat(store, id, c => ({ ...c, archived }));
+export function archiveChat(store: ChatStore, id: string, archived: boolean, now = Date.now()): ChatStore {
+  const next = updateChat(store, id, c => c.archived === archived ? c : { ...c, archived, updated: touch(c, now) });
   return archived && store.activeId === id ? { ...next, activeId: null } : next;
 }
 
 export function deleteChat(store: ChatStore, id: string): ChatStore {
-  return { ...store, chats: store.chats.filter(c => c.id !== id), activeId: store.activeId === id ? null : store.activeId };
+  return { ...store, chats: store.chats.filter(c => c.id !== id), activeId: store.activeId === id ? null : store.activeId,
+    deleted: [...(store.deleted ?? []).filter(d => d !== id), id] };
 }
 
 /** Empty chats are not worth keeping in the list once the user moves away. */
 export function pruneEmpty(store: ChatStore): ChatStore {
-  return { ...store, chats: store.chats.filter(c => c.messages.length || c.id === store.activeId) };
+  return { ...store, chats: store.chats.filter(c => c.messages.length || c.partial || c.id === store.activeId) };
 }
+
+// ---- Keeping the account's copy in step ----
+
+export const isSynced = (c: Chat) => c.synced !== undefined && c.synced >= c.updated;
+
+/** Chats changed here that the account does not have yet (never an empty or half-loaded chat). */
+export const pendingUploads = (store: ChatStore) =>
+  store.chats.filter(c => !c.partial && c.messages.length && !isSynced(c) && !c.messages.some(m => m.status === "streaming"));
+
+/** Merge the account's chat list into this browser's copy.
+ *
+ * - A chat only the account has, or changed later elsewhere, is listed here and
+ *   its messages are fetched when opened.
+ * - A chat changed later here keeps this browser's copy, to be uploaded.
+ * - A chat the account had but no longer lists was deleted on another device and
+ *   is removed here, unless it was changed here since.
+ * - A chat deleted here and not yet confirmed is not brought back.
+ */
+export function mergeServer(store: ChatStore, server: ChatSummary[]): ChatStore {
+  const deleted = new Set(store.deleted ?? []), listed = new Map(server.map(s => [s.id, s]));
+  const chats: Chat[] = [];
+  for (const local of store.chats) {
+    const remote = listed.get(local.id);
+    if (!remote) { if (local.synced === undefined || local.updated > local.synced) chats.push(local); continue; }
+    listed.delete(local.id);
+    if (remote.updated > local.updated) chats.push({ ...local, ...remote, messages: [], partial: true, synced: remote.updated });
+    else if (remote.updated === local.updated) chats.push({ ...local, synced: remote.updated });
+    else chats.push(local);
+  }
+  for (const remote of listed.values()) if (!deleted.has(remote.id)) chats.push({ ...remote, messages: [], partial: true, synced: remote.updated });
+  return { ...store, chats, activeId: chats.some(c => c.id === store.activeId) ? store.activeId : null };
+}
+
+/** The account confirmed a save: remember it unless the chat changed again meanwhile. */
+export const markSynced = (store: ChatStore, id: string, updated: number): ChatStore =>
+  updateChat(store, id, c => ({ ...c, synced: Math.max(c.synced ?? 0, updated) }));
+
+/** Messages fetched from the account for a chat listed here; ignored if this browser changed it since. */
+export function fillChat(store: ChatStore, chat: ChatSummary & { messages: StoredMessage[] }): ChatStore {
+  return updateChat(store, chat.id, c => c.updated > chat.updated && !c.partial ? c
+    : { ...c, ...chat, messages: messagesFrom(chat.messages), partial: false, synced: chat.updated });
+}
+
+/** The account confirmed these deletions. */
+export const confirmDeleted = (store: ChatStore, ids: string[]): ChatStore => {
+  const left = (store.deleted ?? []).filter(id => !ids.includes(id));
+  const { deleted: _, ...rest } = store;
+  return left.length ? { ...rest, deleted: left } : rest;
+};
