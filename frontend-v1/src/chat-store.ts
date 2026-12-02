@@ -11,7 +11,7 @@
  * imported once as separate saved chats.
  */
 export type StoredTool = { name: string; args?: Record<string, unknown> };
-export type StoredSource = { name: string; url: string | null };
+export type StoredSource = { name: string; url: string | null; id?: string };
 export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; status?: "streaming" | "done" | "error" };
 export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[]; synced?: number; partial?: boolean };
 /** `deleted` holds chats deleted here that the server has not yet confirmed. */

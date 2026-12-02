@@ -4,84 +4,322 @@
   "entries": [
     {
       "id": "anemone",
-      "match": {"source_family": "edna_metabarcoding"},
-      "title": {"en": "ANEMONE MiFish eDNA data", "ja": "ANEMONE MiFish 環境DNAデータ"},
-      "made_by": {"en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder", "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"},
-      "original_source": {"name": {"en": "ANEMONE database file server, MiFish folder", "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"}, "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/"},
-      "how_obtained": {"en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.", "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"},
+      "match": {
+        "source_family": "edna_metabarcoding"
+      },
+      "title": {
+        "en": "ANEMONE MiFish eDNA data",
+        "ja": "ANEMONE MiFish 環境DNAデータ"
+      },
+      "made_by": {
+        "en": "ANEMONE (All Nippon eDNA Monitoring Network) and the project teams named in each project folder",
+        "ja": "ANEMONE（All Nippon eDNA Monitoring Network）と各プロジェクトの実施チーム"
+      },
+      "original_source": {
+        "name": {
+          "en": "ANEMONE database file server, MiFish folder",
+          "ja": "ANEMONE データベースのファイルサーバー（MiFish フォルダ）"
+        },
+        "url": "https://db.anemone.bio/dist/MiFish/ANEMONE/"
+      },
+      "how_obtained": {
+        "en": "Copied from the ANEMONE file server. The saved folder listing shows the MiFish folder last changed on 1 Sep 2025. The download date was not recorded.",
+        "ja": "ANEMONE のファイルサーバーから複製しました。保存されたフォルダ一覧では MiFish フォルダの最終更新は 2025年9月1日です。ダウンロード日は記録されていません。"
+      },
       "licence": null,
       "citation": null,
       "processing": [
-        {"en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.", "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"},
-        {"en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.", "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"},
-        {"en": "Target and non-target assignment methods are kept apart and not added together.", "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"}
+        {
+          "en": "Each sample's metadata, assays and detections were converted into catalogue tables without changing values.",
+          "ja": "各サンプルのメタデータ・アッセイ・検出結果を、値を変えずにカタログのテーブルへ変換しました。"
+        },
+        {
+          "en": "Negative controls stay marked as controls; samples of unknown type are not relabelled.",
+          "ja": "ネガティブコントロールはコントロールのまま残し、種類が不明なサンプルは分類し直していません。"
+        },
+        {
+          "en": "Target and non-target assignment methods are kept apart and not added together.",
+          "ja": "ターゲット／非ターゲットの割り当て手法は分けたままで、合算していません。"
+        }
       ],
       "limits": [
-        {"en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.", "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"},
-        {"en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.", "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"},
-        {"en": "These records have not been scientifically reviewed by OCEAN.", "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"}
-      ]
+        {
+          "en": "A detection shows DNA of a taxon was found in the water; it is not a count of fish. No detection does not prove absence.",
+          "ja": "検出は水中にその分類群のDNAがあったことを示すもので、魚の数ではありません。検出されないことは不在の証明になりません。"
+        },
+        {
+          "en": "Read counts depend on sampling, filtering and PCR, so they do not measure abundance or biomass.",
+          "ja": "リード数は採水・ろ過・PCR に左右されるため、個体数や生物量の指標にはなりません。"
+        },
+        {
+          "en": "These records have not been scientifically reviewed by OCEAN.",
+          "ja": "これらの記録は OCEAN による科学的なレビューを受けていません。"
+        }
+      ],
+      "assistant_source": "edna",
+      "same_origin": []
     },
     {
       "id": "ctd-onagawa",
-      "match": {"source_family": "ctd"},
-      "title": {"en": "CTD profiles, Onagawa Bay", "ja": "女川湾の CTD 観測プロファイル"},
+      "match": {
+        "source_family": "ctd"
+      },
+      "title": {
+        "en": "CTD profiles, Onagawa Bay",
+        "ja": "女川湾の CTD 観測プロファイル"
+      },
       "made_by": null,
-      "original_source": {"name": {"en": "Project file CTD_Onagawa.tsv supplied to OCEAN", "ja": "OCEAN に提供されたプロジェクトファイル CTD_Onagawa.tsv"}, "url": null},
-      "how_obtained": {"en": "Supplied to the project as a file. First recorded in OCEAN on 27 Apr 2026.", "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"},
+      "original_source": {
+        "name": {
+          "en": "Project file CTD_Onagawa.tsv supplied to OCEAN",
+          "ja": "OCEAN に提供されたプロジェクトファイル CTD_Onagawa.tsv"
+        },
+        "url": null
+      },
+      "how_obtained": {
+        "en": "Supplied to the project as a file. First recorded in OCEAN on 27 Apr 2026.",
+        "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"
+      },
       "licence": null,
       "citation": null,
       "processing": [
-        {"en": "Every depth row was kept for depth, temperature and salinity; other columns stay in the original file.", "ja": "深度・水温・塩分について全ての深度行を保持しました。その他の列は元ファイルに残しています。"},
-        {"en": "Units follow OCEAN's CTD format (m, °C, PSU). Depth signs were not changed.", "ja": "単位は OCEAN の CTD 形式（m・°C・PSU）に従います。深度の符号は変えていません。"}
+        {
+          "en": "Every depth row was kept for depth, temperature and salinity; other columns stay in the original file.",
+          "ja": "深度・水温・塩分について全ての深度行を保持しました。その他の列は元ファイルに残しています。"
+        },
+        {
+          "en": "Units follow OCEAN's CTD format (m, °C, PSU). Depth signs were not changed.",
+          "ja": "単位は OCEAN の CTD 形式（m・°C・PSU）に従います。深度の符号は変えていません。"
+        }
       ],
       "limits": [
-        {"en": "Sensor calibration and units were not independently checked.", "ja": "センサーの校正と単位は独自に確認していません。"},
-        {"en": "Bay and station come from the sample labels, not from checked coordinates.", "ja": "湾と測点はサンプルラベルから取ったもので、確認済みの座標ではありません。"},
-        {"en": "These casts are not matched to eDNA or SST samples.", "ja": "これらの観測は eDNA や海面水温のサンプルと対応付けていません。"}
-      ]
+        {
+          "en": "Sensor calibration and units were not independently checked.",
+          "ja": "センサーの校正と単位は独自に確認していません。"
+        },
+        {
+          "en": "Bay and station come from the sample labels, not from checked coordinates.",
+          "ja": "湾と測点はサンプルラベルから取ったもので、確認済みの座標ではありません。"
+        },
+        {
+          "en": "These casts are not matched to eDNA or SST samples.",
+          "ja": "これらの観測は eDNA や海面水温のサンプルと対応付けていません。"
+        }
+      ],
+      "same_origin": []
     },
     {
       "id": "metagenome",
-      "match": {"source_family": "metagenome"},
-      "title": {"en": "Metagenome genus tables (Kraken and MetaEuk)", "ja": "メタゲノム属テーブル（Kraken・MetaEuk）"},
+      "match": {
+        "source_family": "metagenome"
+      },
+      "title": {
+        "en": "Metagenome genus tables (Kraken and MetaEuk)",
+        "ja": "メタゲノム属テーブル（Kraken・MetaEuk）"
+      },
       "made_by": null,
-      "original_source": {"name": {"en": "Project files supplied to OCEAN: Kraken and MetaEuk genus-by-sample tables, run list and read summary", "ja": "OCEAN に提供されたプロジェクトファイル：Kraken・MetaEuk の属×サンプル表、ラン一覧、リード集計"}, "url": null},
-      "how_obtained": {"en": "Supplied to the project as files. First recorded in OCEAN on 27 Apr 2026.", "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"},
+      "original_source": {
+        "name": {
+          "en": "Project files supplied to OCEAN: Kraken and MetaEuk genus-by-sample tables, run list and read summary",
+          "ja": "OCEAN に提供されたプロジェクトファイル：Kraken・MetaEuk の属×サンプル表、ラン一覧、リード集計"
+        },
+        "url": null
+      },
+      "how_obtained": {
+        "en": "Supplied to the project as files. First recorded in OCEAN on 27 Apr 2026.",
+        "ja": "ファイルとしてプロジェクトに提供されました。OCEAN への最初の記録は 2026年4月27日です。"
+      },
       "licence": null,
       "citation": null,
       "processing": [
-        {"en": "Every genus-by-sample cell was kept, including zeros, separately for Kraken and MetaEuk.", "ja": "ゼロを含む全ての属×サンプルのセルを、Kraken と MetaEuk で別々に保持しました。"},
-        {"en": "No renormalisation, percentages or method pooling were applied. Original number text is kept.", "ja": "再正規化・百分率化・手法の統合は行っていません。元の数値表記を保持しています。"}
+        {
+          "en": "Every genus-by-sample cell was kept, including zeros, separately for Kraken and MetaEuk.",
+          "ja": "ゼロを含む全ての属×サンプルのセルを、Kraken と MetaEuk で別々に保持しました。"
+        },
+        {
+          "en": "No renormalisation, percentages or method pooling were applied. Original number text is kept.",
+          "ja": "再正規化・百分率化・手法の統合は行っていません。元の数値表記を保持しています。"
+        }
       ],
       "limits": [
-        {"en": "The unit and denominator of the abundance values are unknown.", "ja": "存在量の値の単位と分母は不明です。"},
-        {"en": "Collection day and exact location are unknown; month, bay and station come from the sample labels.", "ja": "採取日と正確な場所は不明です。月・湾・測点はサンプルラベルによるものです。"},
-        {"en": "Genus names are the tools' output and were not reviewed by a taxonomist.", "ja": "属名はツールの出力で、分類学者によるレビューは受けていません。"}
-      ]
+        {
+          "en": "The unit and denominator of the abundance values are unknown.",
+          "ja": "存在量の値の単位と分母は不明です。"
+        },
+        {
+          "en": "Collection day and exact location are unknown; month, bay and station come from the sample labels.",
+          "ja": "採取日と正確な場所は不明です。月・湾・測点はサンプルラベルによるものです。"
+        },
+        {
+          "en": "Genus names are the tools' output and were not reviewed by a taxonomist.",
+          "ja": "属名はツールの出力で、分類学者によるレビューは受けていません。"
+        }
+      ],
+      "same_origin": []
     },
     {
       "id": "mur-sst-miyagi",
-      "match": {"source_family": "remote_sensing"},
-      "title": {"en": "MUR sea surface temperature, Miyagi preview 2020–2023", "ja": "MUR 海面水温・宮城プレビュー 2020–2023"},
-      "made_by": {"en": "NASA JPL MUR MEaSUREs Project (the MUR v4.1 product)", "ja": "NASA JPL MUR MEaSUREs プロジェクト（MUR v4.1 プロダクト）"},
-      "original_source": {"name": {"en": "GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis, version 4.1 (final)", "ja": "GHRSST Level 4 MUR 全球ファンデーション海面水温解析 v4.1（確定版）"}, "url": "https://doi.org/10.5067/GHGMR-4FJ04"},
-      "how_obtained": {"en": "Taken from an earlier OCEAN regional summary of the MUR product. How and when that summary downloaded the MUR files was not recorded.", "ja": "MUR プロダクトの以前の OCEAN 地域集計から取得しました。その集計が MUR ファイルをいつ・どのように取得したかは記録されていません。"},
+      "match": {
+        "source_family": "remote_sensing"
+      },
+      "title": {
+        "en": "MUR sea surface temperature, Miyagi preview 2020–2023",
+        "ja": "MUR 海面水温・宮城プレビュー 2020–2023"
+      },
+      "made_by": {
+        "en": "NASA JPL MUR MEaSUREs Project (the MUR v4.1 product)",
+        "ja": "NASA JPL MUR MEaSUREs プロジェクト（MUR v4.1 プロダクト）"
+      },
+      "original_source": {
+        "name": {
+          "en": "GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis, version 4.1 (final)",
+          "ja": "GHRSST Level 4 MUR 全球ファンデーション海面水温解析 v4.1（確定版）"
+        },
+        "url": "https://doi.org/10.5067/GHGMR-4FJ04"
+      },
+      "how_obtained": {
+        "en": "Taken from an earlier OCEAN regional summary of the MUR product. How and when that summary downloaded the MUR files was not recorded.",
+        "ja": "MUR プロダクトの以前の OCEAN 地域集計から取得しました。その集計が MUR ファイルをいつ・どのように取得したかは記録されていません。"
+      },
       "licence": null,
-      "citation": {"en": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04", "ja": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04"},
+      "citation": {
+        "en": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04",
+        "ja": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04"
+      },
       "processing": [
-        {"en": "Daily values were averaged over a provisional Miyagi rectangle using grid points every 0.05°.", "ja": "暫定的な宮城の矩形範囲で、0.05°ごとの格子点を使って日別の値を平均しました。"},
-        {"en": "Six missing days were left as gaps; nothing was filled in.", "ja": "欠測の6日間は欠測のまま残し、補完していません。"}
+        {
+          "en": "Daily values were averaged over a provisional Miyagi rectangle using grid points every 0.05°.",
+          "ja": "暫定的な宮城の矩形範囲で、0.05°ごとの格子点を使って日別の値を平均しました。"
+        },
+        {
+          "en": "Six missing days were left as gaps; nothing was filled in.",
+          "ja": "欠測の6日間は欠測のまま残し、補完していません。"
+        }
       ],
       "limits": [
-        {"en": "This is satellite foundation temperature for the whole area, not the water at a sampling spot.", "ja": "これは範囲全体の衛星によるファンデーション水温で、採水地点の水温ではありません。"},
-        {"en": "The Miyagi rectangle and the quality rules have not been reviewed.", "ja": "宮城の矩形範囲と品質基準はレビューされていません。"},
-        {"en": "The original satellite files were not re-checked when this entry was built.", "ja": "このエントリ作成時に元の衛星ファイルは再確認していません。"}
+        {
+          "en": "This is satellite foundation temperature for the whole area, not the water at a sampling spot.",
+          "ja": "これは範囲全体の衛星によるファンデーション水温で、採水地点の水温ではありません。"
+        },
+        {
+          "en": "The Miyagi rectangle and the quality rules have not been reviewed.",
+          "ja": "宮城の矩形範囲と品質基準はレビューされていません。"
+        },
+        {
+          "en": "The original satellite files were not re-checked when this entry was built.",
+          "ja": "このエントリ作成時に元の衛星ファイルは再確認していません。"
+        }
+      ],
+      "same_origin": []
+    },
+    {
+      "id": "ctd-stations",
+      "match": null,
+      "assistant_source": "ctd",
+      "same_origin": [
+        "ctd-onagawa"
+      ],
+      "title": {
+        "en": "CTD profiles, Ishinomaki, Mutsu and Onagawa",
+        "ja": "石巻・むつ・女川の CTD 観測プロファイル"
+      },
+      "made_by": null,
+      "original_source": {
+        "name": {
+          "en": "Project files S_Ishinomaki.tsv, S_Mutsu.tsv and S_Onagawa.tsv supplied to OCEAN",
+          "ja": "OCEAN に提供されたプロジェクトファイル S_Ishinomaki.tsv・S_Mutsu.tsv・S_Onagawa.tsv"
+        },
+        "url": null
+      },
+      "how_obtained": {
+        "en": "Supplied to the project as files. When they were received was not recorded.",
+        "ja": "ファイルとしてプロジェクトに提供されました。受け取った日は記録されていません。"
+      },
+      "licence": null,
+      "citation": null,
+      "processing": [
+        {
+          "en": "The three files were joined into one table of casts and depth rows; values were not changed.",
+          "ja": "3つのファイルを観測（キャスト）と深度行の表にまとめました。値は変えていません。"
+        },
+        {
+          "en": "The station is taken from the last part of each cast label.",
+          "ja": "測点は各キャストのラベルの末尾から取っています。"
+        }
+      ],
+      "limits": [
+        {
+          "en": "Sensor calibration and units were not independently checked.",
+          "ja": "センサーの校正と単位は独自に確認していません。"
+        },
+        {
+          "en": "The casts (2024-01 to 2026-11) do not overlap the eDNA samples (2017-12 to 2023-12).",
+          "ja": "観測期間（2024年1月〜2026年11月）は eDNA サンプル（2017年12月〜2023年12月）と重なりません。"
+        },
+        {
+          "en": "The Onagawa file differs from the one in the Context Catalog; they have not been compared.",
+          "ja": "女川のファイルはコンテキストカタログのものとは異なり、比較は行っていません。"
+        }
+      ]
+    },
+    {
+      "id": "mur-sst-erddap",
+      "match": null,
+      "assistant_source": "sst",
+      "same_origin": [
+        "mur-sst-miyagi"
+      ],
+      "title": {
+        "en": "MUR sea surface temperature at each eDNA sample",
+        "ja": "各 eDNA サンプル地点の MUR 海面水温"
+      },
+      "made_by": {
+        "en": "NASA JPL MUR MEaSUREs Project (the MUR v4.1 product)",
+        "ja": "NASA JPL MUR MEaSUREs プロジェクト（MUR v4.1 プロダクト）"
+      },
+      "original_source": {
+        "name": {
+          "en": "MUR SST v4.1 (jplMURSST41) on NOAA CoastWatch ERDDAP",
+          "ja": "NOAA CoastWatch ERDDAP の MUR SST v4.1（jplMURSST41）"
+        },
+        "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.html"
+      },
+      "how_obtained": {
+        "en": "Fetched from ERDDAP for each eDNA sample with coordinates. The fetch dates were not recorded.",
+        "ja": "座標のある各 eDNA サンプルについて ERDDAP から取得しました。取得日は記録されていません。"
+      },
+      "licence": null,
+      "citation": {
+        "en": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04",
+        "ja": "JPL MUR MEaSUREs Project. 2015. GHRSST Level 4 MUR Global Foundation Sea Surface Temperature Analysis (v4.1). PO.DAAC, CA, USA. https://doi.org/10.5067/GHGMR-4FJ04"
+      },
+      "processing": [
+        {
+          "en": "For each sample, the ±0.05° box around it was read for its UTC day and the nearest ocean cell kept, so coastal sites still get a value; the distance to that cell is recorded.",
+          "ja": "各サンプルについて、その UTC 日の周囲 ±0.05° を読み、最寄りの海洋格子点の値を使います。沿岸の地点でも値が得られ、その格子点までの距離を記録しています。"
+        },
+        {
+          "en": "Daily series for named search areas use one ocean cell near the average position of the area's sample sites. Days the server did not return stay missing.",
+          "ja": "名前付きの検索範囲の日別値は、範囲内のサンプル地点の平均位置に近い1つの海洋格子点を使います。サーバーが返さなかった日は欠測のままです。"
+        }
+      ],
+      "limits": [
+        {
+          "en": "Satellite foundation temperature can differ from the water at the sampling spot, especially in bays and rivers.",
+          "ja": "衛星のファンデーション水温は、特に湾や河川で採水地点の水温と異なることがあります。"
+        },
+        {
+          "en": "A warm/cool difference is an association, not proof that temperature causes it.",
+          "ja": "水温の高低による違いは関連であり、水温が原因である証明ではありません。"
+        }
       ]
     }
   ],
   "anemone_project_template": {
-    "title": {"en": "ANEMONE project {project}", "ja": "ANEMONE プロジェクト {project}"},
+    "title": {
+      "en": "ANEMONE project {project}",
+      "ja": "ANEMONE プロジェクト {project}"
+    },
     "original_source_url": "https://db.anemone.bio/dist/MiFish/ANEMONE/{project}/"
   }
 }

@@ -48,6 +48,7 @@ class StoredTool(_Strict):
 class StoredSource(_Strict):
     name: str = Field(max_length=500)
     url: Optional[str] = Field(default=None, max_length=2000)
+    id: Optional[str] = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,63}$")  # source register entry
 
 
 class StoredMessage(_Strict):

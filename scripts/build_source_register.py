@@ -10,7 +10,8 @@ The "set checksum" of an entry is the SHA-256 of its uncompressed file list, so
 anyone can download the list and check it. Facts that were never recorded stay
 null; this script never fills them in.
 
-    python scripts/build_source_register.py --anemone ~/Research/data/anemone/raw/db.anemone.bio/dist/MiFish/ANEMONE
+    python scripts/build_source_register.py --ctd ~/Research/data \
+        --anemone ~/Research/data/anemone/raw/db.anemone.bio/dist/MiFish/ANEMONE
 """
 from __future__ import annotations
 
@@ -90,6 +91,7 @@ def pinned(entry_id: str, pins: dict[str, tuple[int, str]], local: Path | None, 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--anemone", type=Path, required=True, help="local copy of db.anemone.bio/dist/MiFish/ANEMONE")
+    parser.add_argument("--ctd", type=Path, required=True, help="folder with the data assistant's S_*.tsv CTD files")
     args = parser.parse_args()
     facts = json.loads((OUT / "entries.json").read_text())
     entries = {entry["id"]: entry for entry in facts["entries"]}
@@ -105,6 +107,14 @@ def main() -> None:
         {"en": "The OCEAN regional summary files the catalogue entry was built from (not the original satellite files)",
          "ja": "カタログのエントリ作成に使った OCEAN 地域集計ファイル（元の衛星ファイルではありません）"})
 
+    stations = sorted(args.ctd.expanduser().glob("S_*.tsv"))
+    if len(stations) != 3:
+        sys.exit("expected the three S_*.tsv CTD files")
+    entries["ctd-stations"]["files"] = inventory("ctd-stations", hashed(stations[0].parent, stations),
+        {"en": "The files the data assistant's CTD tables were built from", "ja": "データアシスタントの CTD 表の作成に使ったファイル"}, hashed_on(today))
+    # Values are fetched per sample; no source files are kept.
+    entries["mur-sst-erddap"]["files"] = None
+
     # ANEMONE: one entry per project folder, plus the whole copy.
     root = args.anemone.expanduser().resolve()
     projects = sorted(p.name for p in root.iterdir() if p.is_dir())
@@ -116,9 +126,9 @@ def main() -> None:
     parent, template = entries["anemone"], facts["anemone_project_template"]
     ordered = [entries.pop("anemone")]
     for project in projects:
-        entry = copy.deepcopy({k: v for k, v in parent.items() if k != "files"})
+        entry = copy.deepcopy({k: v for k, v in parent.items() if k not in {"files", "assistant_source"}})
         entry.update(id=f"anemone-{project.lower()}", parent="anemone",
-                     match={"source_family": "edna_metabarcoding", "provider_project_id": project},
+                     match={"source_family": "edna_metabarcoding", "provider_project_id": project}, same_origin=[],
                      title={k: v.format(project=project) for k, v in template["title"].items()})
         entry["original_source"]["url"] = template["original_source_url"].format(project=project)
         entry["files"] = inventory(entry["id"], [r for r in rows if r[2].startswith(project + "/")], mirror, hashed_on(today))
@@ -128,7 +138,7 @@ def main() -> None:
         entry.setdefault("reviewed", None)
     register = {"schema_version": SCHEMA, "built": today, "entries": ordered}
     (OUT / "register.json").write_text(json.dumps(register, indent=1, ensure_ascii=False) + "\n")
-    print(json.dumps({e["id"]: [e["files"]["count"], e["files"]["bytes"]] for e in ordered}, indent=1))
+    print(json.dumps({e["id"]: e["files"] and [e["files"]["count"], e["files"]["bytes"]] for e in ordered}, indent=1))
 
 
 if __name__ == "__main__":

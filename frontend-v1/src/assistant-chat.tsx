@@ -1,4 +1,5 @@
 "use client";
+import { sourceRecordUrl } from "./source-register";
 import { useEffect, useRef, useState } from "react";
 import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, Square, Trash2 } from "lucide-react";
 import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
@@ -8,7 +9,7 @@ import type { Locale } from "./model";
 import "./assistant-chat.css";
 
 type Tool = { name: string; args?: Record<string, unknown> };
-type Source = { name: string; url: string | null };
+type Source = { name: string; url: string | null; id?: string };
 export type ChatMessage = { role: "user" | "assistant"; text: string; tools?: Tool[]; sources?: Source[]; status?: "streaming" | "done" | "error" };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
@@ -265,7 +266,8 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
           {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <p className="assistant-thinking">{say(locale, "Looking at the data…", "データを確認しています…")}</p>}
           {message.status === "error" && <p className="assistant-error" role="alert">{message.text}</p>}
           {!!message.sources?.length && <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
-            {message.sources.map(source => source.url ? <a key={source.name} href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span key={source.name}>{source.name}</span>)}</footer>}
+            {message.sources.map(source => <span key={source.name} className="assistant-source">{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}
+              {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>)}</footer>}
         </article>)}
       <div ref={end} />
     </div>
