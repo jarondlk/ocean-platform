@@ -24,7 +24,7 @@ DATABASE = "ocean_v1_beta"
 CONNECTION = PROJECT + ":asia-northeast1:ocean-v1-beta-sql"
 MIGRATOR = "ocean_v1_migrator"
 SERVING = "ocean_v1_serving"
-HEAD = "20261202_0022"
+HEAD = "20261203_0023"
 ROLES = (MIGRATOR, SERVING)
 PROBE_ROLE = "ocean_v1_beta_setup_probe"
 FLAGS = (
@@ -931,7 +931,9 @@ def finalize(connection):
     ).scalars().all() != [HEAD]:
         raise OperatorError("Exact reviewed migration head required before grants")
     allowed = {
-        "app_user": {"SELECT"},
+        "app_user": {"SELECT", "INSERT", "UPDATE"},
+        "user_invitation": {"SELECT", "INSERT", "UPDATE"},
+        "audit_event": {"SELECT", "INSERT"},
         "alembic_version": {"SELECT"},
         "rate_limit_bucket": {"SELECT", "INSERT", "UPDATE"},
         "assistant_chat": {"SELECT", "INSERT", "UPDATE", "DELETE"},

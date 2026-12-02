@@ -154,7 +154,7 @@ def test_unknown_runtime_paths_or_methods_remain_denied(application, method, pat
         assert client.request(method, path).status_code == 403
 
 
-@pytest.mark.parametrize("capability", [name for name in DEFERRED_REASONS if name not in {"catalogue", "research"}])
+@pytest.mark.parametrize("capability", [name for name in DEFERRED_REASONS if name not in {"catalogue", "research", "administration"}])
 def test_configuration_cannot_enable_unintegrated_domain_workflows(capability):
     configuration = V1RuntimeConfiguration(site_id="v1:synthetic", revision="one")
     states = {**configuration.capabilities, capability: "ready"}

@@ -1,0 +1,60 @@
+/* People & access (administration). */
+.people-admin { display: flex; flex-direction: column; gap: 16px; max-width: 920px; width: 100%; margin: 0 auto; padding: 24px var(--page-gutter) 48px; color: var(--text); min-width: 0; }
+.pa-heading h1 { font-size: 29px; font-weight: 550; margin: 0; line-height: 1.3; }
+.pa-heading p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.pa-muted { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0; }
+.pa-panel { padding: 18px; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.pa-panel h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; font-weight: 550; }
+.pa-failed { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.pa-failed p { margin: 0; }
+
+.pa-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; font-size: 13px; border: 1px solid var(--line); background: var(--blue-wash); }
+.pa-notice.is-error { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+
+.pa-invite .pa-muted { margin: -4px 0 14px; max-width: 640px; }
+.pa-invite-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 10px; align-items: end; }
+.pa-invite-fields label, .pa-role { display: grid; gap: 5px; font-size: 11px; color: var(--muted); min-width: 0; }
+.pa-invite-fields input, .pa-invite-fields select, .pa-role select { min-height: 40px; font-size: 13px; color: var(--text); background: var(--canvas); border: 1px solid var(--control-line); border-radius: var(--box-radius); padding: 8px 10px; min-width: 0; }
+.pa-invite-fields input[aria-invalid="true"] { border-color: var(--danger); }
+.pa-field-error { margin: 8px 0 0; font-size: 12px; color: var(--danger); }
+.pa-field-note { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+
+.pa-sent { border-color: var(--accent); }
+.pa-sent textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; line-height: 1.55; color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--box-radius); padding: 10px 12px; resize: vertical; margin-top: 10px; }
+.pa-actions { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+
+.pa-people, .pa-invites, .pa-activity { list-style: none; margin: 0; padding: 0; }
+.pa-person { display: grid; grid-template-columns: 32px minmax(0, 1fr) 150px 150px; gap: 12px; align-items: center; padding: 11px 0; border-top: 1px solid var(--soft-line, var(--line)); }
+.pa-person:first-child { border-top: 0; padding-top: 0; }
+.pa-person.is-suspended .pa-who { opacity: .6; }
+.pa-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
+.pa-who { min-width: 0; }
+.pa-who strong { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.pa-who small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.pa-badge-off { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 4px; color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.pa-role select { min-height: 34px; font-size: 12px; padding: 6px 8px; }
+.pa-person-actions { display: flex; justify-content: flex-end; text-align: right; }
+.pa-confirm { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; }
+.text-button.pa-danger { color: var(--danger); }
+.text-button:disabled, .button:disabled { opacity: .5; cursor: not-allowed; }
+.pa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.pa-invites li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--soft-line, var(--line)); }
+.pa-invites li:first-child { border-top: 0; padding-top: 0; }
+.pa-invites strong { display: block; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.pa-invites small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); }
+.pa-invites li.is-expired small, .pa-invites li.is-revoked small { color: var(--warning); }
+
+.pa-activity li { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--soft-line, var(--line)); font-size: 12px; }
+.pa-activity li:first-child { border-top: 0; padding-top: 0; }
+.pa-activity span { overflow-wrap: anywhere; min-width: 0; }
+.pa-activity small { color: var(--muted); font-size: 11px; }
+
+@media (max-width: 720px) {
+  .pa-invite-fields { grid-template-columns: 1fr 1fr; }
+  .pa-invite-fields .pa-email { grid-column: 1 / -1; }
+  .pa-invite-fields .button { grid-column: 1 / -1; }
+  .pa-person { grid-template-columns: 32px minmax(0, 1fr); }
+  .pa-role, .pa-person-actions { grid-column: 2; justify-content: flex-start; text-align: left; }
+  .pa-heading h1 { font-size: 24px; }
+}

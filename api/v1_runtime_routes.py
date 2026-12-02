@@ -36,7 +36,7 @@ DEFERRED_REASONS = MappingProxyType({
     "research": "The data assistant is unavailable.",
     "catalogue": "The configured catalogue browser services are unavailable.",
     "tools": "Specialist tools are not integrated in this shell stage.",
-    "administration": "V1 administration workflows are not integrated in this shell stage.",
+    "administration": "Administration is unavailable.",
     "feedback": "V1 feedback persistence is not integrated in this shell stage.",
 })
 
@@ -62,7 +62,7 @@ class V1RuntimeConfiguration:
             for value in values.values()
         ):
             raise ValueError("Explicit known capability states required")
-        if any(values[name] == "ready" for name in DEFERRED_REASONS if name not in {"catalogue", "research"}):
+        if any(values[name] == "ready" for name in DEFERRED_REASONS if name not in {"catalogue", "research", "administration"}):
             raise ValueError("Unintegrated workflows cannot be enabled by configuration")
         object.__setattr__(self, "capabilities", MappingProxyType(values))
 
