@@ -80,3 +80,45 @@ export async function proxyRequest(request: Request, settings: HostSettings,
     return new Response(responseBody as BodyInit, { status: upstream.status, headers });
   } catch { return error(503, "backend_unavailable"); }
 }
+
+/** The chat assistant streams newline-delimited JSON for up to two minutes; everything else stays buffered. */
+export const ASSISTANT_PATH = "/research/assistant/chat";
+const MAX_ASSISTANT_BODY = 400_000, MAX_ASSISTANT_RESPONSE = 2 * 1024 * 1024;
+export async function proxyAssistant(request: Request, settings: HostSettings,
+    session: () => Promise<unknown>, fetcher: typeof fetch = fetch): Promise<Response> {
+  if (!requestAllowed(request, settings)) return error(403, "origin_denied");
+  const url = new URL(request.url);
+  if (url.search || url.pathname !== ASSISTANT_PATH || request.method !== "POST") return error(404, "route_unavailable");
+  let identity;
+  try { const value = await session(); identity = hostIdentity((value as { v1Identity?: unknown } | null)?.v1Identity); }
+  catch { return error(401, "authentication_required"); }
+  if (!identity) return error(401, "authentication_required");
+  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return error(415, "invalid_media_type");
+  let body: Uint8Array;
+  try { body = await boundedBytes(request.body, MAX_ASSISTANT_BODY); }
+  catch (failure) { return failure instanceof HostBodyTimeout ? error(408, "request_deadline") : error(413, "request_too_large"); }
+  let upstream: Response;
+  try {
+    upstream = await fetcher(settings.apiOrigin + ASSISTANT_PATH, {
+      method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(150_000),
+      headers: { Accept: "application/x-ndjson, application/json", "Content-Type": "application/json",
+        Authorization: "Bearer " + await mintInternalToken(identity, settings) },
+      body: body as BodyInit,
+    });
+  } catch { return error(503, "backend_unavailable"); }
+  if (upstream.status >= 300 && upstream.status < 400) { await upstream.body?.cancel(); return error(502, "upstream_redirect_denied"); }
+  const type = upstream.headers.get("content-type") ?? "application/json";
+  if (!upstream.ok || !type.startsWith("application/x-ndjson")) {
+    let small; try { small = await boundedBytes(upstream.body, 65536); } catch { return error(502, "upstream_body_unavailable"); }
+    return new Response(small as BodyInit, { status: upstream.status, headers: {
+      "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+      ...(upstream.headers.get("retry-after") ? { "Retry-After": upstream.headers.get("retry-after")! } : {}) } });
+  }
+  let total = 0;
+  const limit = new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) {
+    total += chunk.byteLength;
+    if (total > MAX_ASSISTANT_RESPONSE) controller.error(new RangeError("Response limit")); else controller.enqueue(chunk);
+  } });
+  return new Response(upstream.body!.pipeThrough(limit), { status: 200, headers: {
+    "Content-Type": "application/x-ndjson", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" } });
+}

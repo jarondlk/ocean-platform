@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+
+const require = createRequire(import.meta.url);
+function load(file: string, deps: Record<string, unknown> = {}) {
+  const module = { exports: {} as Record<string, any> };
+  const code = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  new Function("require", "module", "exports", code)((name: string) => name.endsWith(".css") ? {} : deps[name] ?? require(name), module, module.exports);
+  return module.exports;
+}
+const markdown = load("markdown.tsx");
+const chat = load("assistant-chat.tsx", { "./markdown": markdown });
+const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
+
+test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
+  const out = html("**216** sites <img src=x onerror=alert(1)>\n\n| Taxon | Samples |\n| --- | --- |\n| *Sebastes* | 106 of 120 |\n\n- one\n- two\n\n1. first");
+  assert.match(out, /<strong>216<\/strong>/); assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.doesNotMatch(out, /<img/);
+  assert.match(out, /<table>.*<th scope="col">Taxon<\/th>.*<em>Sebastes<\/em>.*106 of 120/s);
+  assert.match(out, /<ul><li>one<\/li><li>two<\/li><\/ul>/); assert.match(out, /<ol><li>first<\/li><\/ol>/);
+});
+test("links open only http(s) addresses", () => {
+  assert.match(html("[ANEMONE](https://db.anemone.bio/)"), /<a href="https:\/\/db.anemone.bio\/" target="_blank" rel="noreferrer noopener">ANEMONE<\/a>/);
+  assert.doesNotMatch(html("[x](javascript:alert(1))"), /<a /);
+});
+test("stream reader splits events across chunk boundaries", async () => {
+  const parts = ['{"type":"tool","name":"overview"}\n{"type":"te', 'xt","delta":"日本"}\n', '{"type":"done"}'];
+  const body = new ReadableStream<Uint8Array>({ start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); c.close(); } });
+  const events = []; for await (const event of chat.readEvents(body)) events.push(event);
+  assert.deepEqual(events.map((e: any) => e.type), ["tool", "text", "done"]); assert.equal(events[1].delta, "日本");
+});
+test("every assistant tool has a plain label in both languages", () => {
+  const tools = /TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/tools.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
+  for (const name of tools) for (const locale of ["en", "ja"]) assert.notEqual(chat.toolLabel(name, locale), name, `${name} ${locale}`);
+});
+test("empty chat shows examples and the review note; without a session the box is disabled", () => {
+  const out = renderToStaticMarkup(React.createElement(chat.AssistantChat, { locale: "en", accessKey: "a" }));
+  assert.match(out, /How many sampling locations are recorded in ANEMONE\?/); assert.match(out, /not scientifically reviewed/);
+  assert.match(out, /<textarea[^>]*disabled=""/);
+});

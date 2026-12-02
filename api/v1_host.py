@@ -338,6 +338,8 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             raise HostConfigurationError('Question mode requires durable context mutations')
         mutation_paths = mutation_paths | QUESTION_MUTATION_PATHS
     limiter = InMemoryRateLimiter() if _allow_test_sqlite else PostgresRateLimiter(engine_factory=lambda: bind)
+    from api import assistant_routes
+    assistant_paths = frozenset({assistant_routes.CHAT_PATH}) if assistant_routes.enabled() else frozenset()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -361,6 +363,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
     app.state.v1_runtime_configuration = V1RuntimeConfiguration(
         site_id=settings.site_id, revision=settings.revision, capabilities=capabilities)
     app.state.v1_host_settings = settings
+    app.state.assistant_limiter = limiter
 
     @app.middleware('http')
     async def boundary(request, call_next):
@@ -376,7 +379,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
                 internal_secret.get_secret_value())
             await checkpoint()
             if not ((request.method == 'GET' and request.url.path in {'/me', '/v1/runtime'})
-                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | mutation_paths):
+                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | mutation_paths | assistant_paths):
                 return _failure(403, 'readonly_stage', 'This action is unavailable in the read-only v1 stage')
             permission = route_permission(request.method, request.url.path)
             if permission is None or permission not in user.permissions:
@@ -422,6 +425,8 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
     for router in (runtime_router, catalogue_router, browser_router, investigation_router,
             run_router, evidence_router, experiment_router, workspace_router):
         app.include_router(router)
+    if assistant_paths:
+        app.include_router(assistant_routes.router)
     return app
 
 
