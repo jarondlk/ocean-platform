@@ -1,0 +1,165 @@
+"""Package the slim API (catalogue, sign-in and the data assistant) from one commit.
+
+    python deploy/gcp/beta/assistant/prepare_slim_context.py --revision <commit> \
+        --output <new dir outside the checkout>
+
+Overlay on the live assistant API image. Every runtime file the image carries
+is compared with the commit: changed files are copied from Git objects (not the
+working tree), files the commit no longer has are removed from the image, and
+any module the API now imports that the image lacks is added. The result is an
+image whose runtime files equal the commit. The assistant data already in the
+base image is kept unchanged.
+
+The Cloud Build config checks the base image first, then every packaged file
+against the new manifest, that removed files are gone, and that the API and the
+assistant import and load offline.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "deploy/gcp/beta/answers"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import prepare_api_context as answers  # noqa: E402
+import prepare_context as assistant  # noqa: E402
+
+BASE_IMAGE = answers.REGISTRY + "@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
+BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"
+ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent")
+REMOVED_MODULES = ("api.v1_beta_question_entry", "api.v1_research_controller_host", "orchestration.research_runs",
+                   "orchestration.investigations", "orchestration.experiment_sandbox")
+
+
+def exists(revision: str, name: str) -> bool:
+    entry = answers.git("ls-tree", revision, "--", name).split()
+    return len(entry) == 4 and entry[:2] == [b"100644", b"blob"]
+
+
+def module_file(revision: str, module: str) -> str | None:
+    base = module.replace(".", "/")
+    for name in (base + ".py", base + "/__init__.py"):
+        if exists(revision, name):
+            return name
+    return None
+
+
+def reachable(revision: str, entries) -> set[str]:
+    """Repository Python files the entry modules import at this commit."""
+    seen, stack = set(), list(entries)
+    while stack:
+        name = module_file(revision, stack.pop())
+        if name is None or name in seen:
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse(answers.blob(revision, name))):
+            found = []
+            if isinstance(node, ast.Import):
+                found = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                found = [node.module] + [node.module + "." + alias.name for alias in node.names]
+            for module in found:
+                parts = module.split(".")
+                stack.extend(".".join(parts[:i]) for i in range(1, len(parts) + 1))
+    return seen
+
+
+def base_inventory() -> dict[str, str]:
+    paths = answers.runtime_paths() + list(assistant.ADDED)
+    return answers.pins_at(BASE_RUNTIME, paths)
+
+
+def proof(manifest_sha: str, revision: str, removed: list[str]) -> str:
+    return ("import hashlib, json, os, sys\n"
+            "sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else None\n"
+            f"assert sha('/opt/ocean/source-manifest.json') == {manifest_sha!r}\n"
+            f"skip, renamed = {answers.NOT_IN_IMAGE!r}, {answers.RENAMED!r}\n"
+            "manifest = json.load(open('/opt/ocean/source-manifest.json'))\n"
+            "bad = [n for n, p in manifest['sources'].items() if n not in skip and sha('/opt/ocean/' + renamed.get(n, n)) != p]\n"
+            f"assert not bad and manifest['revision'] == json.load(open('/opt/ocean/beta-host-config.json'))['revision'] == {revision!r}, bad\n"
+            f"left = [n for n in {removed!r} if os.path.exists('/opt/ocean/' + n)]\n"
+            "assert not left, left\n"
+            "assert os.getuid() == 10001\n"
+            "sys.path.insert(0, '/opt/ocean')\n"
+            f"import importlib.util\nassert not any(importlib.util.find_spec(m) for m in {REMOVED_MODULES!r})\n"
+            "from pathlib import Path\n"
+            "from assistant.tools import OceanData, Tools\n"
+            f"overview = Tools(OceanData(Path('{assistant.DATA_DIR}'))).overview()\n"
+            "assert overview['edna']['distinct_coordinates'] == 216\n"
+            f"from api import assistant_routes; assert assistant_routes.enabled({{'OCEAN_ASSISTANT_DATA': '{assistant.DATA_DIR}'}})\n"
+            "import api.v1_host, assistant.agent\n"
+            "print('Image files equal the slim runtime manifest; removed files are gone; the API and assistant load offline')\n")
+
+
+def prepare(revision: str, output: Path) -> dict:
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Use an explicit full commit")
+    base_pins = base_inventory()
+    kept = [n for n in base_pins if exists(revision, n)]
+    removed = sorted(n for n in base_pins if n not in kept and n not in answers.NOT_IN_IMAGE)
+    added = sorted(reachable(revision, ENTRY_MODULES) - set(base_pins))
+    pins = {**answers.pins_at(revision, kept), **answers.pins_at(revision, added)}
+    changed = sorted(n for n in kept if pins[n] != base_pins[n])
+    if any(n in answers.NOT_IN_IMAGE or n in answers.RENAMED for n in changed):
+        raise ValueError(f"Build inputs changed; this overlay cannot carry them: {changed}")
+    copied = changed + added
+    base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
+    base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME))
+    manifest = answers.canonical(answers.source_manifest(revision, pins))
+    host = answers.canonical(answers.host_configuration(revision))
+    image = answers.REGISTRY + ":slim-" + revision[:12]
+    package = {"version": "ocean-beta-slim-api-package-v1", "runtime_revision": revision,
+               "base_runtime_revision": BASE_RUNTIME, "base_image": BASE_IMAGE, "changed": changed,
+               "added": added, "removed": removed, "source_manifest_file_sha256": answers.digest(manifest),
+               "host_configuration_sha256": answers.digest(host),
+               "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image}
+    folders = sorted({str(Path("/opt/ocean", n).parent) for n in added} - {"/opt/ocean"})
+    lines = ["FROM " + BASE_IMAGE, "USER 0:0"]
+    if removed:
+        lines.append("RUN rm -f " + " ".join("/opt/ocean/" + n for n in removed)
+                     )
+    if folders:
+        lines.append("RUN mkdir -p " + " ".join(folders) + " && chmod 0555 " + " ".join(folders))
+    lines += [f"COPY --chown=0:0 --chmod=0444 application/{n} /opt/ocean/{n}" for n in copied]
+    lines += [f"COPY --chown=0:0 --chmod=0444 {n} /opt/ocean/{n}" for n in
+              ("source-manifest.json", "beta-host-config.json", "slim-api-package.json")]
+    lines += ["USER 10001:10001", ""]
+    run = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=python"]
+    build = {"serviceAccount": answers.BUILD_ACCOUNT, "timeout": "900s",
+             "options": {"logging": "CLOUD_LOGGING_ONLY", "diskSizeGb": 100, "machineType": "E2_STANDARD_2"},
+             "steps": [
+                 {"name": answers.BUILDER, "id": "verify-live-base-image", "args": [*run, BASE_IMAGE, "-c",
+                  answers.base_check(answers.digest(base_manifest), answers.digest(base_host))
+                  .replace("reconstructed B2", "live assistant").replace("178 image files", "all image files")]},
+                 {"name": answers.BUILDER, "id": "build-slim-api", "env": ["DOCKER_BUILDKIT=1"],
+                  "args": ["build", "--platform=linux/amd64", "--tag=" + image, "--label=org.opencontainers.image.revision=" + revision, "."]},
+                 {"name": answers.BUILDER, "id": "verify-slim-api-offline",
+                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed)]}],
+             "images": [image]}
+    files = {"Dockerfile": "\n".join(lines).encode(), "source-manifest.json": manifest, "beta-host-config.json": host,
+             "slim-api-package.json": answers.canonical(package), "cloudbuild.json": answers.canonical(build),
+             **{"application/" + n: answers.blob(revision, n) for n in copied}}
+    output = output.absolute()
+    if output.exists() or output.is_relative_to(ROOT) or not output.parent.is_dir():
+        raise ValueError("Choose a new directory outside the checkout")
+    output.mkdir(mode=0o700)
+    for name, raw in files.items():
+        target = output / name
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+            stream.write(raw)
+    return {"image": image, "changed": len(changed), "added": added, "removed": len(removed), "files": len(files)}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.revision, args.output), indent=2))
