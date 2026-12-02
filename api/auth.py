@@ -442,6 +442,8 @@ def route_permission(method: str, path: str) -> Optional[str]:
     method = method.upper()
     if path == "/v1/runtime":
         return "profile:read" if method == "GET" else None
+    if path == "/research/assistant/chat":
+        return "chat:use" if method == "POST" else None
     if path.startswith('/research/experiment-executions'):
         if method == 'POST' and path in {'/research/experiment-executions/cancel', '/research/experiment-executions/artifact'}:
             return 'data:export'
