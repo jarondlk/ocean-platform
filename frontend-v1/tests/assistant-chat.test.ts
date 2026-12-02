@@ -14,7 +14,7 @@ function load(file: string, deps: Record<string, unknown> = {}) {
   return module.exports;
 }
 const markdown = load("markdown.tsx");
-const chat = load("assistant-chat.tsx", { "./markdown": markdown });
+const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts") });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
@@ -38,9 +38,10 @@ test("every assistant tool has a plain label in both languages", () => {
   for (const name of tools) for (const locale of ["en", "ja"]) assert.notEqual(chat.toolLabel(name, locale), name, `${name} ${locale}`);
 });
 test("empty chat shows examples and the review note; without a session the box is disabled", () => {
-  const out = renderToStaticMarkup(React.createElement(chat.AssistantChat, { locale: "en", accessKey: "a" }));
+  const out = renderToStaticMarkup(React.createElement(chat.AssistantChat, { locale: "en", userId: "a" }));
   assert.match(out, /How many sampling locations are recorded in ANEMONE\?/); assert.match(out, /not scientifically reviewed/);
   assert.match(out, /<textarea[^>]*disabled=""/);
+  assert.match(out, /aria-label="Your chats"/); assert.match(out, /New chat/); assert.match(out, /saved in this browser only/);
 });
 
 const home = load("home-view.tsx", { "./assistant-chat": chat });

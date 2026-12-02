@@ -9,6 +9,6 @@ export default function AssistantDevelopmentPage() {
   return <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "var(--canvas)" }}>
     <aside style={{ padding: 8, fontSize: 12, borderBottom: "1px solid var(--line)" }}>Local assistant check · test user ·{" "}
       <button onClick={() => setLocale(locale === "en" ? "ja" : "en")}>{locale === "en" ? "日本語" : "English"}</button></aside>
-    <AssistantChat locale={locale} accessKey="local" fetcher={(path, init) => fetch(path, init)} />
+    <AssistantChat locale={locale} userId="local" fetcher={(path, init) => fetch(path, init)} />
   </div>;
 }
