@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import hmac
 import json
 import math
@@ -167,11 +168,36 @@ def _authenticate(request, session_factory, settings, secret):
                 raise AuthenticationFailure(403, 'This identity has no active v1 account')
             if user.role not in {'viewer', 'researcher', 'admin'} or user.account_type not in {'research', 'commercial', 'internal'}:
                 raise AuthenticationFailure(403, 'This identity has no valid v1 role')
+            _note_sign_in(session, user, claims)
             return current_user_from_model(user)
     except AuthenticationFailure:
         raise
     except Exception:
         raise AuthenticationFailure(503, 'Independent authentication store is unavailable') from None
+
+
+SIGN_IN_INTERVAL = timedelta(minutes=15)
+
+
+def _note_sign_in(session, user, claims):
+    """Keep "last sign-in" (and a missing display name) current, at most one write per 15 minutes.
+
+    Best effort: a failed write never blocks the request.
+    """
+    now = datetime.now(timezone.utc)
+    last = user.last_login_at
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    name = claims.get('name') if isinstance(claims.get('name'), str) else None
+    if last is not None and now - last < SIGN_IN_INTERVAL and (user.display_name or not name):
+        return
+    try:
+        user.last_login_at = now
+        if not user.display_name and name:
+            user.display_name = name.strip()[:255] or None
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()
 
 
 def _invited(session, claims, email):
