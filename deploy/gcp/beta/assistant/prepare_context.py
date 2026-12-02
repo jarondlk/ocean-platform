@@ -12,7 +12,6 @@ assistant on the packaged data offline.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -76,7 +75,8 @@ def prepare(revision: str, data: Path, output: Path) -> dict:
                "added": list(ADDED), "data": data_pins, "source_manifest_file_sha256": answers.digest(manifest),
                "host_configuration_sha256": answers.digest(host),
                "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image}
-    copy = lambda name, target: f"COPY --chown=0:0 --chmod=0444 {name} {target}"
+    def copy(name, target):
+        return f"COPY --chown=0:0 --chmod=0444 {name} {target}"
     dockerfile = "\n".join([
         "FROM " + BASE_IMAGE, "USER 0:0", f"RUN mkdir -p /opt/ocean/assistant {DATA_DIR} && chmod 0555 /opt/ocean/assistant {DATA_DIR}",
         *(copy("application/" + n, "/opt/ocean/" + n) for n in (*CHANGED, *ADDED)),
