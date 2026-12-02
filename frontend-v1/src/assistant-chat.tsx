@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Plus, Square } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, Square, Trash2 } from "lucide-react";
+import { archiveChat, createChat, deleteChat, emptyStore, loadStore, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { Markdown } from "./markdown";
 import type { Locale } from "./model";
 import "./assistant-chat.css";
@@ -44,67 +45,126 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
-function storageKey(accessKey: string) { return `ocean.assistant.v1.${accessKey}`; }
-function load(accessKey: string): ChatMessage[] {
-  try {
-    const raw = localStorage.getItem(storageKey(accessKey)); if (!raw) return [];
-    const value = JSON.parse(raw);
-    return Array.isArray(value) ? value.filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-60) : [];
-  } catch { return []; }
+/** Short date for the chat list. */
+function when(time: number, locale: Locale, now = Date.now()) {
+  if (!time) return "";
+  const date = new Date(time), today = new Date(now);
+  const sameDay = date.toDateString() === today.toDateString();
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ja-JP", sameDay ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" }).format(date);
 }
 
-export function AssistantChat({ locale, accessKey, fetcher, onAccessLost, starter, onStarterUsed }: { locale: Locale; accessKey: string; fetcher?: Fetcher; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
-  const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), loaded = useRef(false);
-  useEffect(() => { setMessages(load(accessKey)); loaded.current = true; }, [accessKey]);
-  useEffect(() => {
-    if (!loaded.current) return;
-    try { localStorage.setItem(storageKey(accessKey), JSON.stringify(messages.filter(m => m.status !== "streaming").slice(-60))); } catch { /* storage is optional */ }
-    end.current?.scrollIntoView({ block: "end" });
-  }, [messages, accessKey]);
-  useEffect(() => () => abort.current?.abort(), []);
-  // A question chosen on the home page is asked once the saved chat has loaded.
-  useEffect(() => { if (starter && loaded.current && fetcher) { onStarterUsed?.(); void send(starter); } }, [starter, messages.length === 0 && loaded.current]);
+function ChatRow({ chat, active, locale, editing, confirming, disabled, onOpen, onRename, onStartRename, onCancelRename, onArchive, onAskDelete, onDelete, onCancelDelete }: {
+  chat: Chat; active: boolean; locale: Locale; editing: boolean; confirming: boolean; disabled: boolean;
+  onOpen(): void; onRename(title: string): void; onStartRename(): void; onCancelRename(): void; onArchive(): void; onAskDelete(): void; onDelete(): void; onCancelDelete(): void;
+}) {
+  const title = chat.title || say(locale, "New chat", "新しいチャット");
+  if (confirming) return <li className="chat-row confirming">
+    <span>{say(locale, "Delete this chat? This cannot be undone.", "このチャットを削除しますか？元に戻せません。")}</span>
+    <div><button type="button" className="button chat-delete" onClick={onDelete}>{say(locale, "Delete", "削除")}</button>
+      <button type="button" className="button subtle" onClick={onCancelDelete}>{say(locale, "Cancel", "キャンセル")}</button></div>
+  </li>;
+  if (editing) return <li className="chat-row editing">
+    <input aria-label={say(locale, "Chat name", "チャット名")} defaultValue={chat.title} maxLength={80} autoFocus onFocus={event => event.currentTarget.select()}
+      onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) onRename(event.currentTarget.value); else if (event.key === "Escape") onCancelRename(); }}
+      onBlur={event => onRename(event.currentTarget.value)} />
+  </li>;
+  return <li className={`chat-row${active ? " active" : ""}`}>
+    <button type="button" className="chat-open" aria-current={active ? "true" : undefined} onClick={onOpen} title={title}>
+      <span className="chat-title">{title}</span><span className="chat-when">{when(chat.updated, locale)}</span>
+    </button>
+    <div className="chat-tools">
+      <button type="button" aria-label={say(locale, `Rename “${title}”`, `「${title}」の名前を変更`)} title={say(locale, "Rename", "名前を変更")} onClick={onStartRename}><Pencil size={14} /></button>
+      <button type="button" disabled={disabled} aria-label={chat.archived ? say(locale, `Restore “${title}”`, `「${title}」を戻す`) : say(locale, `Archive “${title}”`, `「${title}」をアーカイブ`)}
+        title={chat.archived ? say(locale, "Restore", "戻す") : say(locale, "Archive", "アーカイブ")} onClick={onArchive}>{chat.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
+      <button type="button" disabled={disabled} aria-label={say(locale, `Delete “${title}”`, `「${title}」を削除`)} title={say(locale, "Delete", "削除")} onClick={onAskDelete}><Trash2 size={14} /></button>
+    </div>
+  </li>;
+}
 
-  const update = (change: (last: ChatMessage) => ChatMessage) => setMessages(current => [...current.slice(0, -1), change(current[current.length - 1])]);
-  const send = async (text: string) => {
+export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, onStarterUsed }: { locale: Locale; userId: string; fetcher?: Fetcher; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
+  const [store, setStore] = useState<ChatStore>(emptyStore);
+  const [draft, setDraft] = useState(""), [busy, setBusy] = useState<string | null>(null), [notice, setNotice] = useState("");
+  const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
+  const storage = () => { try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; } };
+  useEffect(() => { setStore(loadStore(storage(), userId)); setLoaded(true); }, [userId]);
+  useEffect(() => { if (loaded) saveStore(storage(), userId, store); }, [store, loaded, userId]);
+  const active = store.chats.find(c => c.id === store.activeId) ?? null;
+  const messages = active?.messages ?? [];
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, messages[messages.length - 1]?.text, store.activeId]);
+  useEffect(() => () => abort.current?.abort(), []);
+  // A question chosen on the home page starts a new chat once saved chats have loaded.
+  useEffect(() => { if (starter && loaded && fetcher && !busy) { onStarterUsed?.(); void send(starter, true); } }, [starter, loaded]);
+
+  const update = (id: string, change: (last: ChatMessage) => ChatMessage) => setStore(current => {
+    const chat = current.chats.find(c => c.id === id); if (!chat || !chat.messages.length) return current;
+    return setChatMessages(current, id, [...chat.messages.slice(0, -1), change(chat.messages[chat.messages.length - 1])]);
+  });
+  const send = async (text: string, fresh = false) => {
     const question = text.trim();
     if (!question || busy || !fetcher) return;
-    const prior = messages.filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
-    setDraft(""); setNotice(""); setBusy(true);
-    setMessages(current => [...current, { role: "user", text: question }, { role: "assistant", text: "", tools: [], status: "streaming" }]);
+    let id = fresh ? null : store.activeId, base = store;
+    const prior = (fresh || !active ? [] : active.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
+    if (!id) { const [next, chat] = createChat(store); base = next; id = chat.id; }
+    const chatId = id, existing = base.chats.find(c => c.id === chatId)!.messages;
+    setDraft(""); setNotice(""); setBusy(chatId); setListOpen(false);
+    setStore(setChatMessages({ ...base, activeId: chatId }, chatId, [...existing, { role: "user", text: question }, { role: "assistant", text: "", tools: [], status: "streaming" }]));
     const controller = new AbortController(); abort.current = controller;
     try {
       const response = await fetcher(PATH, { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: [...prior, { role: "user", text: question.slice(0, 8000) }], locale }) });
       if (response.status === 401 || response.status === 403) { onAccessLost?.(); throw new Error("access"); }
       if (response.status === 429) {
-        update(last => ({ ...last, status: "error", text: say(locale, "The daily question limit has been reached. Please try again tomorrow.", "本日の質問数の上限に達しました。明日もう一度お試しください。") }));
+        update(chatId, last => ({ ...last, status: "error", text: say(locale, "The daily question limit has been reached. Please try again tomorrow.", "本日の質問数の上限に達しました。明日もう一度お試しください。") }));
         return;
       }
       if (!response.ok || !response.body) throw new Error("unavailable");
       for await (const event of readEvents(response.body)) {
-        if (event.type === "tool") update(last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
-        else if (event.type === "text") update(last => ({ ...last, text: last.text + String(event.delta) }));
-        else if (event.type === "done") update(last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], status: "done" }));
+        if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
+        else if (event.type === "text") update(chatId, last => ({ ...last, text: last.text + String(event.delta) }));
+        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], status: "done" }));
         else if (event.type === "error") throw new Error("stream");
       }
-      update(last => last.status === "streaming" ? { ...last, status: last.text ? "done" : "error" } : last);
+      update(chatId, last => last.status === "streaming" ? { ...last, status: last.text ? "done" : "error" } : last);
     } catch (error) {
       const stopped = (error as Error)?.name === "AbortError";
-      update(last => ({ ...last, status: stopped && last.text ? "done" : "error",
+      update(chatId, last => ({ ...last, status: stopped && last.text ? "done" : "error",
         text: stopped ? last.text || say(locale, "Stopped.", "停止しました。") : say(locale, "The assistant could not answer just now. Please try again.", "現在回答できませんでした。もう一度お試しください。") }));
-    } finally { setBusy(false); abort.current = null; }
+    } finally { setBusy(null); abort.current = null; }
   };
-  const reset = () => { if (busy) return; setMessages([]); setNotice(say(locale, "Started a new chat.", "新しいチャットを開始しました。")); };
+  const open = (id: string | null) => { setStore(current => ({ ...current, activeId: id })); setConfirming(null); setEditing(null); setListOpen(false); setNotice(""); };
+  const visible = sorted(store.chats.filter(c => !c.archived && c.messages.length)), archived = sorted(store.chats.filter(c => c.archived));
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} active={chat.id === store.activeId} locale={locale} disabled={busy === chat.id}
+    editing={editing === chat.id} confirming={confirming === chat.id} onOpen={() => open(chat.id)}
+    onStartRename={() => { setEditing(chat.id); setConfirming(null); }} onCancelRename={() => setEditing(null)}
+    onRename={title => { if (editing !== chat.id) return; setStore(current => renameChat(current, chat.id, title)); setEditing(null); }}
+    onArchive={() => { setStore(current => archiveChat(current, chat.id, !chat.archived)); setNotice(chat.archived ? say(locale, "Chat restored.", "チャットを戻しました。") : say(locale, "Chat archived.", "チャットをアーカイブしました。")); }}
+    onAskDelete={() => { setConfirming(chat.id); setEditing(null); }} onCancelDelete={() => setConfirming(null)}
+    onDelete={() => { setStore(current => deleteChat(current, chat.id)); setConfirming(null); setNotice(say(locale, "Chat deleted.", "チャットを削除しました。")); }} />;
 
-  return <section className="assistant" aria-label={say(locale, "Ask OCEAN", "OCEANに質問")}>
+  return <div className={`assistant-shell${listOpen ? " list-open" : ""}`}>
+    <aside className="chat-list" aria-label={say(locale, "Your chats", "チャット一覧")}>
+      <button type="button" className="button secondary chat-new" onClick={() => open(null)} disabled={!fetcher}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
+      {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{say(locale, "Your chats appear here. They are saved in this browser only.", "チャットはここに表示されます。このブラウザにのみ保存されます。")}</p>}
+      {!!archived.length && <div className="chat-archived">
+        <button type="button" className="chat-archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived(value => !value)}>
+          {showArchived ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{say(locale, `Archived (${archived.length})`, `アーカイブ（${archived.length}）`)}</button>
+        {showArchived && <ul>{archived.map(row)}</ul>}
+      </div>}
+      <p className="chat-list-note">{say(locale, "Saved in this browser only.", "このブラウザにのみ保存されます。")}</p>
+    </aside>
+    {listOpen && <button type="button" className="chat-list-backdrop" aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
+    <section className="assistant" aria-label={say(locale, "Ask OCEAN", "OCEANに質問")}>
+    <div className="assistant-bar">
+      <button type="button" className="button subtle chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(value => !value)}><PanelLeft size={15} />{say(locale, "Chats", "チャット")}</button>
+      {active?.archived && <span className="chat-archived-note">{say(locale, "Archived chat", "アーカイブ済みのチャット")}</span>}
+    </div>
     <div className="assistant-log" aria-live="polite">
       {!messages.length && <div className="assistant-empty">
         <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
         <p>{say(locale, "Answers use ANEMONE eDNA samples (2017–2023), satellite sea-surface temperature and CTD profiles, with their sources and limits.", "ANEMONEの環境DNA試料（2017〜2023年）、衛星海面水温、CTD観測をもとに、出典と限界を示して回答します。")}</p>
-        <div className="assistant-examples">{EXAMPLES.map(example => <button key={example[0]} type="button" disabled={!fetcher} onClick={() => void send(example[locale === "en" ? 0 : 1])}>{example[locale === "en" ? 0 : 1]}</button>)}</div>
+        <div className="assistant-examples">{EXAMPLES.map(example => <button key={example[0]} type="button" disabled={!fetcher || !!busy} onClick={() => void send(example[locale === "en" ? 0 : 1])}>{example[locale === "en" ? 0 : 1]}</button>)}</div>
       </div>}
       {messages.map((message, index) => message.role === "user"
         ? <div key={index} className="assistant-user"><p>{message.text}</p></div>
@@ -126,11 +186,12 @@ export function AssistantChat({ locale, accessKey, fetcher, onAccessLost, starte
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }} />
       <div className="assistant-actions">
-        <button type="button" className="button subtle" onClick={reset} disabled={busy || !messages.length}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
+        <button type="button" className="button subtle" onClick={() => open(null)} disabled={!messages.length}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
         {busy ? <button type="button" className="button secondary" onClick={() => abort.current?.abort()}><Square size={14} />{say(locale, "Stop", "停止")}</button>
           : <button type="submit" className="button primary" disabled={!draft.trim() || !fetcher}><ArrowUp size={15} />{say(locale, "Ask", "質問する")}</button>}
       </div>
       <p className="assistant-note">{notice || say(locale, "Answers are drawn from the data by an AI model and are not scientifically reviewed. Check the sources.", "回答はAIモデルがデータから作成したもので、科学的なレビューは受けていません。出典を確認してください。")}</p>
     </form>
-  </section>;
+    </section>
+  </div>;
 }
