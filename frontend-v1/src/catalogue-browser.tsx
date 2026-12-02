@@ -46,6 +46,8 @@ export type CatalogueBrowserProps = {
   pinnedSnapshotId?: string;
   onSelect?: (selection: Selection) => void;
   onAccessLost?: () => void;
+  /** Return to the plain catalogue overview, when this browser sits under it. */
+  onOverview?: () => void;
 };
 
 function useLoad<T>(key: string | null, run: (signal: AbortSignal) => Promise<T>): Load<T> | null {
@@ -72,7 +74,7 @@ function errorCode(error: unknown): string {
   return error !== null && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "catalogue_unavailable";
 }
 
-export function CatalogueBrowser({ locale, accessKey, client: providedClient, scope: providedScope, pinnedSnapshotId, onSelect, onAccessLost }: CatalogueBrowserProps) {
+export function CatalogueBrowser({ locale, accessKey, client: providedClient, scope: providedScope, pinnedSnapshotId, onSelect, onAccessLost, onOverview }: CatalogueBrowserProps) {
   const client = useMemo(() => providedClient ?? createCatalogueClient(), [providedClient]);
   const scope = useMemo(() => providedScope ?? defaultCatalogueScope(), [providedScope]);
   const [location, setLocation] = useState<CatalogueLocation>(() => parseCatalogueLocation(""));
@@ -256,7 +258,7 @@ export function CatalogueBrowser({ locale, accessKey, client: providedClient, sc
   }, [treeOpen]);
 
   return <section className="catalogue-browser" aria-label={say(locale, "Context Catalog", "コンテキストカタログ")}>
-    <header className="cb-heading"><div><h1>{say(locale, "Context Catalog", "コンテキストカタログ")}</h1></div>
+    <header className="cb-heading"><div>{onOverview && <a className="text-button cb-back" href="/?view=catalogue" onClick={(event) => { event.preventDefault(); onOverview(); }}><ArrowLeft size={15} />{say(locale, "Catalog overview", "カタログの概要")}</a>}<h1>{say(locale, onOverview ? "Catalogue tree" : "Context Catalog", onOverview ? "カタログのツリー" : "コンテキストカタログ")}</h1></div>
       {(pinnedSnapshotId || requestedOptionMissing || !visibleSnapshotOptions.length) && <div className="cb-snapshot"><label><span>{say(locale, pinnedSnapshotId ? "Data version used by this investigation" : "Data version", pinnedSnapshotId ? "この調査で使うデータの版" : "データの版")}</span><select aria-label={say(locale, "Catalogue snapshot", "カタログのスナップショット")} value={snapshotId ?? ""} disabled={!!pinnedSnapshotId || !visibleSnapshotOptions.length} onChange={(event) => chooseSnapshot(event.target.value)}><option value="" disabled>{say(locale, "Select snapshot", "スナップショットを選択")}</option>{requestedOptionMissing && <option value={snapshotId}>{say(locale, "Requested snapshot", "指定のスナップショット")} · {snapshotId.slice(0, 12)}</option>}{visibleSnapshotOptions.map((item) => <option key={item.snapshot_id} value={item.snapshot_id}>{item.label[locale]}</option>)}</select></label>
         {discovery?.status === "ready" && discovery.data.next_cursor && <button className="text-button" onClick={() => setSnapshotCursor(discovery.data.next_cursor)}>{say(locale, "More snapshots", "ほかのスナップショット")}</button>}</div>}
     </header>

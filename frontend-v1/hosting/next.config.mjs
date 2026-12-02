@@ -13,7 +13,7 @@ export default {
       { key: "Referrer-Policy", value: "same-origin" },
       { key: "X-Frame-Options", value: "DENY" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-      { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; frame-src 'none'; form-action 'self' https://accounts.google.com; base-uri 'self'; frame-ancestors 'none'" },
+      { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https://cyberjapandata.gsi.go.jp; font-src 'self'; object-src 'none'; frame-src 'none'; form-action 'self' https://accounts.google.com; base-uri 'self'; frame-ancestors 'none'" },
     ] }];
   },
 };
