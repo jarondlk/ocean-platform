@@ -10,7 +10,9 @@ from assistant.tools import TOOL_NAMES, OceanData, Tools
 
 @pytest.fixture
 def tools(tmp_path: Path) -> Tools:
-    t = lambda s: pd.Timestamp(s, tz="UTC")
+    def t(s):
+        return pd.Timestamp(s, tz="UTC")
+
     pd.DataFrame([
         {"sample_id": "s1", "project": "P", "run": "R", "site_code": "AMS", "site": "Asamushi", "collected_utc": t("2021-06-03"),
          "collected_local": "", "lat": 40.9, "lon": 140.86, "water_temp_c": 18.0, "salinity": 33.0, "device": "bucket",
@@ -25,9 +27,10 @@ def tools(tmp_path: Path) -> Tools:
          "collected_local": "", "lat": None, "lon": None, "water_temp_c": None, "salinity": None, "device": "",
          "volume_ml": None, "is_control": True, "source_url": "u4"},
     ]).to_parquet(tmp_path / "edna_samples.parquet")
-    row = lambda sid, taxon, rank, genus, reads: {"sample_id": sid, "taxon": taxon, "rank": rank, "class": "Actinopteri",
-        "order": "O", "family": "F", "genus": genus, "species": taxon if rank == "species" else f"unidentified {genus}",
-        "reads": reads, "copies_per_ml": 1.0}
+    def row(sid, taxon, rank, genus, reads):
+        return {"sample_id": sid, "taxon": taxon, "rank": rank, "class": "Actinopteri", "order": "O", "family": "F",
+                "genus": genus, "species": taxon if rank == "species" else f"unidentified {genus}",
+                "reads": reads, "copies_per_ml": 1.0}
     pd.DataFrame([row("s1", "Engraulis japonicus", "species", "Engraulis", 500), row("s2", "Sebastes", "genus", "Sebastes", 90),
                   row("s3", "Engraulis japonicus", "species", "Engraulis", 40), row("nc", "Engraulis japonicus", "species", "Engraulis", 3)]
                  ).to_parquet(tmp_path / "edna_detections.parquet")
