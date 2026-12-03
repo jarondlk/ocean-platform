@@ -47,7 +47,7 @@ Owner decision (Dec 3): who reviews, and when, is decided later, once the review
 | Step | Owner | Done when |
 |---|---|---|
 | Point the evaluation job at each new API image as part of every API release | CLI | Job image matches the serving API after each release |
-| Count a decline when the phrase list or the AI judge says the answer declined, and show both | CLI | No correct refusal scored as a miss in the next run |
+| Count a decline when the phrase list or the AI judge says the answer declined, and show both | CLI | **On hold** (owner, Dec 3). When resumed: no correct refusal scored as a miss in the next run |
 | Decide whether to schedule the job (each run is billable) | You | **Decided Dec 3:** unscheduled for now; runs stay on request |
 
 ### 3. Users can get in — important
@@ -56,7 +56,7 @@ Owner decision (Dec 3): who reviews, and when, is decided later, once the review
 |---|---|---|
 | Decide the first group of beta users and their roles | You | **Done:** first group decided |
 | Invite them from `/admin` | Admin | **Done:** first group invited |
-| Short help text: what the data is and what "not reviewed" means | CLI, reviewed by you | Shown in EN/JA |
+| Short help text: what the data is and what "not reviewed" means | CLI, reviewed by you | **Dropped** (owner, Dec 3): not needed |
 
 ### 4. Keep the repository and project healthy — in parallel
 
@@ -68,7 +68,7 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 | Prune Artifact Registry by hand (pruned Dec 3 to 17 images: in use, rollback, pinned build bases); an age-based policy would delete pinned bases | CLI | Repository holds only images in use, named for rollback or pinned |
 | Decide whether deployment receipts restart, or STATUS.md plus `docs/assistant/` records are the practice | You | START_HERE.md states one rule |
 | Remove legacy-only modules once the legacy site is retired | CLI | **Done Dec 3** ([PR #155](https://github.com/jarondlk/ocean-platform/pull/155)): the legacy frontend, `api/main.py` and every Python module that nothing in v1 imports (found by an import graph from the v1 entry points), their tests and the legacy deploy templates are gone; the legacy site builds from tag `v0.7.8-legacy`. Tests green |
-| Upgrade `google-genai` and `pandas` major versions on their own branch | CLI | Evaluation run shows no regression |
+| Upgrade `google-genai` and `pandas` major versions on their own branch | CLI | **On hold** (owner, Dec 3). When resumed: evaluation run shows no regression |
 
 ## Decisions needed from you
 

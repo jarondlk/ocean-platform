@@ -46,7 +46,7 @@ Owners and order are in [USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 - **Source facts:** licences, the ANEMONE citation and the CTD and metagenome creators are not recorded.
 - **CodeQL:** 0 open alerts. On Dec 3, 37 clear-text-password alerts in archived `docs/plans` evidence were dismissed as won't-fix and the one in `deploy/gcp/beta/operator/operator.py` as a false positive (all error messages are literals; results are metadata). Default setup cannot exclude paths, so new evidence copies under `docs/` may raise alerts again.
 - **Domain move follow-ups:** none left. Signed-in check passed, HTTP→HTTPS redirect and the `:443` in redirects fixed, and the unused `beta.` redirect URI removed from the sign-in client, all Dec 3 ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).
-- **Evaluation:** the job must follow each API release; the refusal check relies on a phrase list and should also count the AI judge's verdict. Unscheduled by owner decision (Dec 3).
+- **Evaluation:** the job must follow each API release; the refusal check relies on a phrase list and should also count the AI judge's verdict (that fix is on hold, owner decision Dec 3). Unscheduled by owner decision (Dec 3).
 - **Deployment records:** receipts stopped on Nov 30; decide whether to restart them or keep STATUS.md plus `docs/assistant/` records.
 
 The B0–B5 milestones and the research-path known issues were retired on Dec 3; see [STATUS_HISTORY.md](STATUS_HISTORY.md).
