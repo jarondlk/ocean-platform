@@ -63,7 +63,7 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 | Step | Owner | Done when |
 |---|---|---|
 | Decide the branch of record: make `overhaul` the default branch, or merge it into `main` | You | Dependabot scans the beta's dependencies; PRs #141–#144 merged or closed |
-| Add an Artifact Registry cleanup policy that keeps every image in use or named for rollback | Operator | Policy set; old images age out |
+| Prune Artifact Registry by hand (pruned Dec 3 to 17 images: in use, rollback, pinned build bases); an age-based policy would delete pinned bases | CLI | Repository holds only images in use, named for rollback or pinned |
 | Decide whether deployment receipts restart, or STATUS.md plus `docs/assistant/` records are the practice | You | START_HERE.md states one rule |
 | Remove legacy-only modules once the legacy site is retired | CLI, after the branch decision | Legacy code gone, tests green |
 | Upgrade `google-genai` and `pandas` major versions on their own branch | CLI | Evaluation run shows no regression |
