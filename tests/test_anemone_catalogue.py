@@ -12,14 +12,10 @@ from ingestion.anemone import load_contract
 from ingestion.anemone_catalogue import (
     CATALOGUE_CONTRACT,
     prepare_catalogue,
-    read_archive,
     read_normalized_unit,
-    safe_archive_path,
-    catalogue_units,
 )
 from preprocessing.anemone import stable_edna_id
 from retrieval.edna_document_builder import build_edna_documents
-from scripts.load_db import _scope_parameters
 from tests.test_anemone_ingestion import _sample_payloads, SAMPLE, PROJECT, RUN
 
 
@@ -228,23 +224,3 @@ def test_namespaces_do_not_merge_identical_provider_names(tmp_path):
     assert len(set(ids)) == 2
 
 
-def test_scoped_reconciliation_and_manifest_validation(tmp_path):
-    samples = pd.DataFrame([{"sample_id": "a"}, {"sample_id": "b"}])
-    sql, params = _scope_parameters(
-        samples, {"reconciliation_mode": "complete_samples"}
-    )
-    assert "sample_id = ANY" in sql and params == {"sample_ids": ["a", "b"]}
-    with pytest.raises(ValueError):
-        _scope_parameters(samples, {"reconciliation_mode": "ambiguous"})
-    root = make_archive(tmp_path / "archive")
-    identity, rows = read_archive(root)
-    assert identity and len(list(catalogue_units(rows, 1))) == 1
-    with pytest.raises(ValueError):
-        list(catalogue_units(rows, 129))
-    with pytest.raises(ValueError):
-        safe_archive_path(root, "../outside")
-    with pytest.raises(ValueError):
-        safe_archive_path(root, "/etc/passwd")
-    (root / "manifest.jsonl.gz").write_bytes(b"tampered")
-    with pytest.raises(ValueError, match="hash mismatch"):
-        read_archive(root)

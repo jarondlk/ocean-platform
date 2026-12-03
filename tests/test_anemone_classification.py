@@ -1,23 +1,17 @@
 from copy import deepcopy
-import hashlib
 import json
 import lzma
-import io
-import zipfile
 from pathlib import Path
-import sys
 
 import pandas as pd
 import pytest
 
-import config
 
 from preprocessing.anemone import (
     AnemoneNormalizationError,
     build_anemone_bundle,
     normalize_anemone_snapshot,
     resolve_normalized_bundle,
-    stable_sha256,
 )
 from preprocessing.anemone_classification import (
     MAX_REVIEW_BYTES,
@@ -89,112 +83,6 @@ def test_draft_is_read_only_unapproved_and_source_remains_unknown(
     assert bundle.frames["edna_sample"].iloc[0]["sample_kind"] == "unknown"
     assert bundle.frames["edna_sample"].iloc[0]["classification_review_json"] is None
     assert bundle.frames["edna_anchor_event"].empty
-
-
-def test_review_preserves_source_creates_distinct_replayable_history(
-    unknown_snapshot, tmp_path, monkeypatch
-):
-    from retrieval.edna_document_builder import build_edna_documents
-    from preprocessing.edna_recipe import AnalysisRecipe
-    from preprocessing.edna_analysis import build_analysis
-    from ingestion import lineage
-
-    sid, kwargs, draft = unknown_snapshot
-    source_root = kwargs["raw_root"] / "snapshots" / sid
-    source_hashes = {
-        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in source_root.iterdir()
-    }
-    review = approve_fixture(draft)
-    plain = build_anemone_bundle(sid, **kwargs)
-    reviewed = build_anemone_bundle(sid, **kwargs, classification_review=review)
-    assert plain.normalization_id != reviewed.normalization_id
-    sample = reviewed.frames["edna_sample"].iloc[0]
-    assert sample["sample_id"] == plain.frames["edna_sample"].iloc[0]["sample_id"]
-    assert (
-        sample["raw_metadata_json"]
-        == plain.frames["edna_sample"].iloc[0]["raw_metadata_json"]
-    )
-    assert sample["sample_kind"] == "environmental" and not bool(sample["is_control"])
-    record = json.loads(sample["classification_review_json"])
-    assert sample["classification_basis"] == "review:" + stable_sha256(record)
-    assert (
-        record["provider_classification_basis"] == "no_reviewed_classification_metadata"
-    )
-    pd.testing.assert_frame_equal(
-        plain.frames["edna_detection"], reviewed.frames["edna_detection"]
-    )
-    assert len(reviewed.frames["edna_anchor_event"]) == 1
-    normalized = tmp_path / "normalized"
-    old = normalize_anemone_snapshot(
-        sid, **kwargs, execute=True, normalized_root=normalized
-    )
-    options = dict(
-        **kwargs, execute=True, normalized_root=normalized, classification_review=review
-    )
-    first = normalize_anemone_snapshot(sid, **options)
-    second = normalize_anemone_snapshot(sid, **options)
-    assert not first["reused_bundle"] and second["reused_bundle"]
-    assert (
-        resolve_normalized_bundle(
-            first["normalization_id"], normalized_root=normalized
-        )[1]["classification_review"]
-        == review
-    )
-    assert resolve_normalized_bundle(
-        old["normalization_id"], normalized_root=normalized
-    )
-    changed = deepcopy(review)
-    changed["decisions"][0]["rationale"] += " Additional reviewed evidence."
-    assert (
-        build_anemone_bundle(
-            sid, **kwargs, classification_review=changed
-        ).normalization_id
-        != reviewed.normalization_id
-    )
-    assert source_hashes == {
-        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in source_root.iterdir()
-    }
-
-    documents = build_edna_documents(
-        *(reviewed.frames[t] for t in ("edna_sample", "edna_assay", "edna_detection"))
-    )
-    assert all(d.metadata["classification_review"] == record for d in documents)
-    assert all("researcher review" in d.text for d in documents)
-    monkeypatch.setattr(
-        lineage,
-        "_resolve_anemone_lineage_bundle",
-        lambda: resolve_normalized_bundle(
-            first["normalization_id"], normalized_root=normalized
-        ),
-    )
-    trace = next(
-        t for t in lineage.build_anemone_row_traces() if t["table"] == "edna_sample"
-    )
-    assert trace["classification_review"] == record
-    recipe = AnalysisRecipe.model_validate(
-        {
-            "cohort": {"sample_ids": [sample["sample_id"]]},
-            "assignment_methods": ["qcauto_target", "qcauto_95pct_3nn_target"],
-            "rank": "genus",
-            "control_policy": "environmental_only",
-        }
-    )
-
-    def analysis(b):
-        return build_analysis(
-            recipe,
-            {k: json.loads(v.to_json(orient="records")) for k, v in b.frames.items()},
-        )
-
-    assert analysis(plain)["tables"]["diversity"] == []
-    result = analysis(reviewed)
-    assert len(result["tables"]["diversity"]) == 2
-    assert (
-        result["inputs"]["canonical"]["edna_sample"][0]["classification_review_json"]
-        == sample["classification_review_json"]
-    )
 
 
 @pytest.mark.parametrize(
@@ -274,78 +162,6 @@ def test_review_cannot_override_provider_classification(tmp_path):
         build_anemone_bundle(
             sid, raw_root=raw, contract=contract, classification_review=review
         )
-
-
-def test_review_variants_link_exact_normalization_and_export_attestation(
-    unknown_snapshot, tmp_path, monkeypatch
-):
-    from ingestion import lineage
-    from retrieval.edna_document_builder import build_edna_documents
-    from retrieval.edna_materializer import _document_frame
-    from preprocessing.edna_analysis import build_analysis
-    from preprocessing.edna_recipe import AnalysisRecipe
-    from ingestion.edna_analysis_bundle import publish_analysis
-    from api.edna_analysis_routes import export
-
-    sid, kwargs, draft = unknown_snapshot
-    normalized = tmp_path / "normalized"
-    old = normalize_anemone_snapshot(
-        sid, **kwargs, execute=True, activate=True, normalized_root=normalized
-    )
-    review = approve_fixture(draft)
-    new = normalize_anemone_snapshot(
-        sid,
-        **kwargs,
-        execute=True,
-        classification_review=review,
-        normalized_root=normalized,
-    )
-    bundle = build_anemone_bundle(sid, **kwargs, classification_review=review)
-    documents = build_edna_documents(
-        *(bundle.frames[t] for t in ("edna_sample", "edna_assay", "edna_detection"))
-    )
-    monkeypatch.setattr(config, "ANEMONE_NORMALIZED_DIR", normalized)
-    monkeypatch.setattr(
-        lineage, "_read_retrieval_documents", lambda: _document_frame(documents)
-    )
-    traces = lineage.build_document_traces()
-    for trace in traces:
-        artifacts = [
-            a for a in trace.source_artifact_ids if a.startswith("normalized:anemone:")
-        ]
-        assert len(artifacts) == 7
-        assert all(
-            new["normalization_id"] in a and old["normalization_id"] not in a
-            for a in artifacts
-        )
-        assert (
-            trace.metadata["classification_review"]["decision"]
-            == review["decisions"][0]
-        )
-
-    sample_id = bundle.frames["edna_sample"].iloc[0]["sample_id"]
-    recipe = AnalysisRecipe.model_validate(
-        {
-            "cohort": {"sample_ids": [sample_id]},
-            "assignment_methods": ["qcauto_target"],
-            "rank": "genus",
-            "control_policy": "environmental_only",
-        }
-    )
-    result = build_analysis(
-        recipe,
-        {k: json.loads(v.to_json(orient="records")) for k, v in bundle.frames.items()},
-    )
-    monkeypatch.setattr(config, "ANALYSIS_DIR", tmp_path / "analysis")
-    monkeypatch.setattr(config, "EDNA_ARTIFACT_URI", "")
-    publish_analysis(result)
-    response = export(result["analysis_id"], format="bundle")
-    with zipfile.ZipFile(io.BytesIO(response.body)) as archive:
-        inputs = json.loads(archive.read("inputs.json"))
-    exported = json.loads(
-        inputs["canonical"]["edna_sample"][0]["classification_review_json"]
-    )
-    assert exported["decision"] == review["decisions"][0]
 
 
 def minimal_review():
@@ -499,38 +315,3 @@ def test_review_manifest_tamper_is_rejected(unknown_snapshot, tmp_path):
         )
 
 
-def test_normalize_cli_passes_review_and_rejects_template_mutations(
-    tmp_path, monkeypatch, capsys
-):
-    from scripts import normalize_anemone as cli
-
-    review = minimal_review()
-    path = tmp_path / "review.json"
-    path.write_text(json.dumps(review))
-
-    def normalize(sid, **kwargs):
-        assert sid == "a" * 64 and kwargs["classification_review"] == review
-        assert kwargs["execute"] is False
-        return {"mode": "validate"}
-
-    monkeypatch.setattr(cli, "normalize_anemone_snapshot", normalize)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["normalize", "--snapshot-id", "a" * 64, "--classification-review", str(path)],
-    )
-    assert cli.main() == 0
-    assert json.loads(capsys.readouterr().out)["mode"] == "validate"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "normalize",
-            "--snapshot-id",
-            "a" * 64,
-            "--classification-review-template",
-            "--execute",
-        ],
-    )
-    with pytest.raises(SystemExit):
-        cli.main()

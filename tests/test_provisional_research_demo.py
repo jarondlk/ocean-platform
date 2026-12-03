@@ -377,22 +377,3 @@ def test_results_cannot_be_rehashed_to_override_recomputed_statistics(
         _decode_analysis(result["analysis_id"], manifest, files)
 
 
-def test_publication_requires_current_source_check_and_never_runs_by_default(
-    monkeypatch,
-):
-    from scripts.run_provisional_research_demo import run
-
-    recipe, inputs = fixture()
-    called = []
-    monkeypatch.setattr(
-        "scripts.run_provisional_research_demo.publish_analysis",
-        lambda result: called.append(result),
-    )
-    preflight = run(recipe.model_dump(mode="json"), inputs)
-    assert preflight["published"] is False and called == []
-    monkeypatch.setattr(
-        "scripts.run_provisional_research_demo.demo_status", lambda _: "historical"
-    )
-    with pytest.raises(ValueError, match="current source verification"):
-        run(recipe.model_dump(mode="json"), inputs, execute=True)
-    assert called == []

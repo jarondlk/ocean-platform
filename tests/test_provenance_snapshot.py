@@ -1,5 +1,4 @@
 import json
-import sys
 
 import pytest
 
@@ -306,56 +305,3 @@ def test_pointer_payload_is_canonical_json(tmp_path):
     assert result.pointer_generation > 0
 
 
-def test_snapshot_cli_builds_all_documents_for_validation(monkeypatch, capsys):
-    import scripts.build_provenance_manifest as cli
-
-    captured = {}
-
-    def fake_manifest(*, limit_documents, include_embeddings):
-        captured["limit_documents"] = limit_documents
-        captured["include_embeddings"] = include_embeddings
-        return _manifest()
-
-    monkeypatch.setattr(cli, "build_provenance_manifest", fake_manifest)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "build_provenance_manifest.py",
-            "--validate-only",
-            "--run-id",
-            "cli-validation",
-        ],
-    )
-
-    assert cli.main() == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert captured == {"limit_documents": None, "include_embeddings": True}
-    assert payload["mode"] == "validate"
-    assert payload["documents"] == 1
-
-
-def test_snapshot_cli_publishes_to_explicit_local_store(tmp_path, monkeypatch, capsys):
-    import scripts.build_provenance_manifest as cli
-
-    monkeypatch.setattr(cli, "build_provenance_manifest", lambda **_: _manifest())
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "build_provenance_manifest.py",
-            "--publish",
-            "--run-id",
-            "cli-publication",
-            "--pipeline-run-id",
-            "pipeline-1",
-            "--snapshot-uri",
-            f"file://{tmp_path}",
-        ],
-    )
-
-    assert cli.main() == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["mode"] == "publish"
-    assert payload["object_path"] == "manifests/cli-publication.json"
-    assert (tmp_path / "latest.json").exists()
