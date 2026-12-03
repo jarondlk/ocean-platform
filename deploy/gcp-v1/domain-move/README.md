@@ -13,6 +13,29 @@ and the beta runs that code with `beta.` still selected. Switching is a settings
 Google sign-in clients). Steps marked **CLI** the beta CLI identity can do. Read each resource
 before changing it, and stop if anything differs from what is described here.
 
+## Cutover record (2026-12-03)
+
+Phases 0 and 1 are done. What changed, so it can be undone:
+
+| Where | Change | Undo |
+|---|---|---|
+| Legacy, `data-infra-infobio` | Revision `ocean-platform-legacy078` (tag `v0.7.8-legacy`, `LEGACY_LLM_FEATURES=off`, `AUTH_URL`/CORS `https://legacy.oceaninfobio.com`) at 100%; domain mapping `legacy.oceaninfobio.com`; apex domain mapping deleted | `gcloud run services update-traffic ocean-platform --to-revisions=ocean-platform-conference1012=100` (tag `conference-production`) and recreate the apex mapping |
+| DNS zone `oceaninfobio-com` | Apex A `136.81.62.56` (was 216.239.32.21, .34.21, .36.21, .38.21); apex AAAA removed (was 2001:4860:4802:32/34/36/38::15); `www` A `136.81.62.56`; `legacy` CNAME `ghs.googlehosted.com.`; certificate DNS-authorization CNAMEs | Restore the old A and AAAA records |
+| Beta load balancer | Certificate `ocean-v1-apex-cert` (apex and www) in map entries `ocean-v1-apex-entry`, `ocean-v1-www-entry`; URL map at step 4 | Import `url-map.step1-both-hosts.json` |
+| `ocean-v1-beta-serving` | Generation 111, revision `ocean-v1-beta-serving-apex2-d13e5b0`: `V1_PUBLIC_ORIGIN`, `AUTH_URL` and the frontend startup probe headers set to `oceaninfobio.com` | Update back to generation 109's settings (all three) |
+| Sign-in clients | Beta: redirect URI on the apex. Legacy: origin and redirect URI on `legacy.` | Old entries were kept |
+
+**Lesson:** the frontend container's startup probe sends `Host` and `X-Forwarded-Host`
+headers. They must match `V1_PUBLIC_ORIGIN`, or the new revision fails with "Invalid v1
+origin" (generation 110). Change all three together.
+
+Checked without signing in: `oceaninfobio.com/login` 200, `/v1/runtime` 401, `www.` and
+`beta.` 301 to the apex (path and query kept; the `Location` carries an explicit `:443`),
+`legacy.oceaninfobio.com/login` 200, public DNS resolves the apex to `136.81.62.56`, and
+Google sign-in starts with the beta client and the apex callback. Still to check signed in:
+chat, saved chats, the catalogue and `/admin` on the apex, and that chat, evaluation runs and
+pipeline runs are gone on `legacy.`.
+
 ## Phase 0 — preparation (no user impact)
 
 **0.1 Operator — lower DNS TTLs.** At least a day ahead, set the TTL of the apex
@@ -105,7 +128,8 @@ accounts are kept.
 
 2. **CLI — switch the site's address.** Update `ocean-v1-beta-serving` with only
    `V1_PUBLIC_ORIGIN` and `AUTH_URL` changed to `https://oceaninfobio.com` on the frontend
-   container (validate first, then apply, then compare the template). From here,
+   container, and the frontend startup probe's `Host` and `X-Forwarded-Host` headers to
+   `oceaninfobio.com` (validate first, then apply, then compare the template). From here,
    `oceaninfobio.com` works and `beta.` is refused until step 3.
 3. **Operator — redirect beta.**
 
@@ -135,5 +159,6 @@ settings back to `https://beta.oceaninfobio.com`.
 
 - **Operator:** after a few weeks, remove the `beta.` origin and redirect URI from the OAuth
   client. Keep the `beta.` DNS zone and certificate as long as the redirect should work.
-- **CLI:** make `https://oceaninfobio.com` the packaged API host config value and the
-  test/smoke default. Update START_HERE.md, STATUS.md and the invitation wording ("OCEAN beta").
+- **CLI (done Dec 3):** `https://oceaninfobio.com` is the packaged API host config value and
+  the smoke default; START_HERE.md and STATUS.md updated. The invitation wording ("OCEAN
+  beta") is unchanged while the site stays invite-only.

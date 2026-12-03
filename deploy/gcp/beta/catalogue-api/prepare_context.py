@@ -29,7 +29,7 @@ EMPTY_CONFIG = {
 }
 HOST_CONFIG = {
     'version': 'ocean-v1-api-host-v1', 'project_id': PROJECT,
-    'site_id': 'v1:' + PROJECT, 'public_origin': 'https://beta.oceaninfobio.com',
+    'site_id': 'v1:' + PROJECT, 'public_origin': 'https://oceaninfobio.com',
     'database_name': 'ocean_v1_beta', 'backend_hosts': ['127.0.0.1:8000'],
     'allowed_providers': ['google'], 'internal_issuer': 'ocean-v1-frontend',
     'internal_audience': 'ocean-v1-api',

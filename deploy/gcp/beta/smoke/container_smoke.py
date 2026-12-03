@@ -44,7 +44,7 @@ assert(process.getuid()>0);
 assert.equal(process.platform,'linux');
 const raw=fs.readFileSync('/opt/ocean/source-manifest.json');
 console.log(JSON.stringify({uid:process.getuid(),manifest_sha256:crypto.createHash('sha256').update(raw).digest('hex'),manifest:JSON.parse(raw)}));
-const call=(path,host='beta.oceaninfobio.com')=>new Promise((resolve,reject)=>{
+const call=(path,host='oceaninfobio.com')=>new Promise((resolve,reject)=>{
  const req=http.get({hostname:'127.0.0.1',port:8080,path,headers:{host,'x-forwarded-proto':'https','x-forwarded-port':'443'}},res=>{
   const chunks=[];let size=0;
   res.on('data',chunk=>{size+=chunk.length;if(size>2*1024*1024){req.destroy(new Error('Response exceeds smoke bound'));}else chunks.push(chunk);});
@@ -211,8 +211,8 @@ def main(argv: list[str] | None = None) -> int:
             raise SmokeFailure('Unconfigured API must refuse startup before database configuration')
         receipt['checks']['api_default_refuses_unconfigured_startup'] = True
         env = {'DEPLOYMENT_ENV': 'production', 'AUTH_MODE': 'required', 'ENABLE_MOCK_LOGIN': 'false',
-            'PERSIST_LOCAL_CHAT': 'false', 'V1_PUBLIC_ORIGIN': 'https://beta.oceaninfobio.com',
-            'AUTH_URL': 'https://beta.oceaninfobio.com', 'V1_API_ORIGIN': 'http://127.0.0.1:8000',
+            'PERSIST_LOCAL_CHAT': 'false', 'V1_PUBLIC_ORIGIN': 'https://oceaninfobio.com',
+            'AUTH_URL': 'https://oceaninfobio.com', 'V1_API_ORIGIN': 'http://127.0.0.1:8000',
             'V1_AUTH_SECRET': 'a' * 64, 'V1_INTERNAL_AUTH_SECRET': 'b' * 64,
             'V1_INTERNAL_AUTH_ISSUER': 'ocean-v1-frontend', 'V1_INTERNAL_AUTH_AUDIENCE': 'ocean-v1-api',
             'V1_GOOGLE_CLIENT_ID': 'fixture-client.apps.googleusercontent.com',
