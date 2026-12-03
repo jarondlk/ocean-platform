@@ -1,0 +1,75 @@
+{
+  "version": "ocean-beta-guided-question-live-v1",
+  "checked": "2026-11-30",
+  "project": "ocean-v1-beta-20261101",
+  "plan_sha256": "6758246d1a13d231c86983f0bfdb3848284dcf23ca1127a5f645d0c9b6bc917d",
+  "api_receipt_sha256": "d960d97a29187657ab8b9b0b19cf50144cf0d9df57c87605a2bf35630b86731d",
+  "frontend_receipt_sha256": "0302a60a3966aa4a57fb3e7379feea70d417813ce5555247189f1d6a54d19901",
+  "serving_generation": 83,
+  "controller_generation": 13,
+  "investigation_id": "1139cbdb-e2c5-4448-87ee-04cf87fcb4b5",
+  "conversation_id": "8f119259-8ed0-43e0-97ea-281f0dfb061c",
+  "exploration_id": "88628a3b-cf20-4dd2-84c6-c866ad89fcee",
+  "answer_job_id": "7af56053-1c73-4bf0-8e1f-174b0c7b75b8",
+  "submissions": {
+    "questions": 1,
+    "answers": 1,
+    "retries": 0
+  },
+  "manual_dispatches": [
+    {
+      "kind": "run",
+      "controller_status": 200,
+      "controller_latency_seconds": 34.05
+    },
+    {
+      "kind": "answer",
+      "controller_status": 200,
+      "controller_latency_seconds": 33.07
+    }
+  ],
+  "exploration_model_calls": 1,
+  "answer_model_calls": "not read back",
+  "result": {
+    "expected_count": 1455,
+    "answer_count": 1455,
+    "matches": true,
+    "entity": "regional_daily_summary",
+    "invalid": 0,
+    "excluded": 0,
+    "missing": 0
+  },
+  "after_full_reload": {
+    "answer_shown": true,
+    "newest_question_selected": true,
+    "cited_evidence_opened_and_contains_count": true,
+    "wrong_edna_label": false
+  },
+  "queue_after": {
+    "state": "PAUSED",
+    "tasks": 0
+  },
+  "scientific_approval": false,
+  "problems_found": [
+    {
+      "id": "stuck-answer-view",
+      "severity": "blocking",
+      "detail": "The answer view opens a new question at once and asks for its evidence before it finishes. evidence/list returns 409 (evidence_ineligible); the page shows an access-changed warning, stops checking and leaves Prepare answer disabled until the user selects Reload. Seen once; one 409 in the serving log."
+    },
+    {
+      "id": "unreadable-count-answer",
+      "severity": "blocking",
+      "detail": "No sentence states the count. The text says 'Requested fact supported by the retained operation receipts.'; 1455 appears only in a table with raw names (regional_daily_summary, invalid_count), and that table is shown twice."
+    },
+    {
+      "id": "wrong-partial-result-caption",
+      "severity": "important",
+      "detail": "The complete one-row count table is captioned 'not the full result'."
+    },
+    {
+      "id": "builder-wording",
+      "severity": "minor",
+      "detail": "'Temperature values' means daily regional summaries; say so in the question."
+    }
+  ]
+}

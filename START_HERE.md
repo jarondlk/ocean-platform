@@ -1,0 +1,99 @@
+# Start here — `overhaul` branch
+
+This branch holds two related applications. Read this page first; the long
+`README.md` describes the legacy site and is intentionally left unchanged.
+
+| | Legacy site (v0.7.x) | OCEAN v1 beta |
+|---|---|---|
+| URL | oceaninfobio.com | beta.oceaninfobio.com |
+| Branch of record | `main` | `overhaul` (default-branch decision open) |
+| Frontend | `frontend/` (Next.js) | `frontend-v1/` (Next.js, EN/JA) |
+| API entry | `api/main.py` | `api/v1_host.py` |
+| Cloud project | legacy project | `ocean-v1-beta-20261101` (Tokyo) |
+| Status | live, maintenance only | invite-only beta |
+
+Both apps share `db/`, `schema/`, `ingestion/` and `config.py`. The beta runs
+`api/v1_host.py` as the `api` container of the Cloud Run service
+`ocean-v1-beta-serving`.
+
+## What the OCEAN v1 beta is
+
+An invite-only site for Miyagi coastal monitoring data, signed in with Google:
+
+- **Ask OCEAN** — a chat assistant (`assistant/`) that answers in English or
+  Japanese from ANEMONE eDNA, MUR satellite sea-surface temperature and CTD
+  profiles through read-only tools, and shows its sources and limits. Chats
+  are saved per account. While an answer is prepared it shows a live time
+  estimate.
+- **Context Catalog** — every sealed collection, with an overview, a map,
+  dataset pages and plain-language source records (`catalogue_sources/`).
+- **Admin** — People & access (invitations, roles, suspension) and System
+  evaluation (the latest run of the evaluation set, `evaluation/system/`).
+
+The old research path (controller, queue, workspace, experiments) was removed
+on Dec 2. The model never writes values from memory: tools read the data and
+answers cite them.
+
+## Where things are
+
+- **Current beta state:** [docs/plans/ocean-v1/STATUS.md](docs/plans/ocean-v1/STATUS.md)
+- **Open work and owners:** [USABLE_BETA_PLAN.md](docs/plans/ocean-v1/beta/USABLE_BETA_PLAN.md)
+- **Latest repository audit:** [REPOSITORY_AUDIT_2026-12-03.md](docs/REPOSITORY_AUDIT_2026-12-03.md)
+- **Assistant deployment records:** [docs/assistant/](docs/assistant/)
+- **Evaluation job:** [EVALUATION_JOB_PLAN.md](deploy/gcp-v1/EVALUATION_JOB_PLAN.md)
+- **Cloud access from this Mac:** [AGENTS.md](AGENTS.md) and [deploy/gcp-v1/CLI_AUTOMATION.md](deploy/gcp-v1/CLI_AUTOMATION.md)
+- **History:** [STATUS_HISTORY.md](docs/plans/ocean-v1/STATUS_HISTORY.md), the
+  [planning hub](docs/plans/ocean-v1/README.md) and the
+  [archived component evidence (C01–C27)](docs/plans/ocean-v1/EVIDENCE_ARCHIVE.md)
+- **Legacy docs and release notes:** [docs/README.md](docs/README.md)
+
+## Run and test locally
+
+```bash
+.venv/bin/python -m pytest   # full suite, about 3 minutes; PostgreSQL tests skip without a database
+```
+
+```bash
+npm --prefix frontend-v1 test
+```
+
+```bash
+npm --prefix frontend-v1 run typecheck
+```
+
+To try the chat with the real assistant and data and a fixed test user, start
+the `assistant-api` and `assistant-ui` entries in `.claude/launch.json`, or by
+hand:
+
+```bash
+OCEAN_ASSISTANT_DATA=data/assistant .venv/bin/python -m assistant.dev_server
+```
+
+```bash
+npx --prefix frontend-v1 next dev frontend-v1/development/assistant --port 3112
+```
+
+The API listens on 127.0.0.1:3111 and keeps saved chats in a throwaway SQLite
+file. The assistant needs Vertex AI credentials.
+
+To run the evaluation set locally (billable model calls):
+
+```bash
+.venv/bin/python -m evaluation.system.run --help
+```
+
+## Rules worth knowing
+
+- Do not rewrite history: receipts and records cite commit IDs.
+- Do not edit files pinned by receipts (for example the root `README.md`,
+  `handoff.md` and the October audit files); check
+  [EVIDENCE_ARCHIVE.md](docs/plans/ocean-v1/EVIDENCE_ARCHIVE.md) first.
+- The beta CLI identity may read resources and logs, build images, update
+  `ocean-v1-beta-serving`, and update and run the `ocean-v1-beta-evaluation`
+  job. SQL, secrets, IAM, new services, other jobs and cleanup policies need
+  the operator's own access.
+- After an API release, point the evaluation job at the new API image.
+- Each serving deployment is recorded in [STATUS.md](docs/plans/ocean-v1/STATUS.md)
+  (generation, revision, images, rollback) and, for larger changes, a record
+  under `docs/assistant/`. Receipts under `docs/plans/ocean-v1/beta/` stopped
+  on Nov 30; whether to restart them is an open owner decision.

@@ -1,0 +1,60 @@
+"use client";
+/** A real map (GSI pale tiles via Leaflet) of where catalogue data was collected. */
+import { useEffect, useRef } from "react";
+import type { Family } from "./catalogue-summary";
+import type { Locale } from "./model";
+import "leaflet/dist/leaflet.css";
+
+export type MapSite = { lat: number; lon: number; count: number; label: string; key?: string };
+export type MapArea = { south: number; north: number; west: number; east: number; label: string; family: Family };
+export type MapPlace = { lat: number; lon: number; label: string; family: Family };
+export type MapLayers = { sites: MapSite[]; areas: MapArea[]; places: MapPlace[] };
+
+const TILES = "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png";
+const ATTRIBUTION = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>';
+const FAMILY_CLASS: Record<Family, string> = { edna_metabarcoding: "edna", remote_sensing: "sst", ctd: "ctd", metagenome: "metagenome" };
+// Japan, for the moment before data bounds are known.
+const JAPAN: [[number, number], [number, number]] = [[30, 128], [45.5, 146]];
+
+function escape(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
+export function CatalogueMap({ layers, locale, label, onPick, height = 360 }: { layers: MapLayers; locale: Locale; label: string; onPick?: (key: string) => void; height?: number }) {
+  const host = useRef<HTMLDivElement>(null);
+  const pick = useRef(onPick); pick.current = onPick;
+  const signature = JSON.stringify(layers);
+  useEffect(() => {
+    let disposed = false;
+    let map: import("leaflet").Map | null = null;
+    void import("leaflet").then((module) => {
+      const L = (module as any).default ?? module;
+      if (disposed || !host.current) return;
+      map = L.map(host.current, { scrollWheelZoom: false, minZoom: 5, maxZoom: 15, attributionControl: true });
+      map!.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener noreferrer">Leaflet</a>');
+      L.tileLayer(TILES, { attribution: ATTRIBUTION, minZoom: 5, maxNativeZoom: 18, maxZoom: 18, crossOrigin: false, referrerPolicy: "no-referrer" }).addTo(map);
+      const bounds = L.latLngBounds([]);
+      for (const area of layers.areas) {
+        const box = L.rectangle([[area.south, area.west], [area.north, area.east]], { className: `cmap-area cmap-${FAMILY_CLASS[area.family]}`, weight: 1.5 });
+        box.bindTooltip(escape(area.label), { sticky: true }).addTo(map); bounds.extend(box.getBounds());
+      }
+      const largest = Math.max(1, ...layers.sites.map((s) => s.count));
+      for (const site of layers.sites) {
+        const dot = L.circleMarker([site.lat, site.lon], { className: "cmap-site cmap-edna", radius: 3 + 7 * Math.sqrt(site.count / largest), weight: 1 });
+        dot.bindTooltip(escape(site.label));
+        if (site.key) dot.on("click", () => pick.current?.(site.key!));
+        dot.addTo(map); bounds.extend(dot.getLatLng());
+      }
+      for (const place of layers.places) {
+        const ring = L.circleMarker([place.lat, place.lon], { className: `cmap-place cmap-${FAMILY_CLASS[place.family]}`, radius: 9, weight: 2, dashArray: "3 3" });
+        ring.bindTooltip(escape(place.label)).addTo(map); bounds.extend(ring.getLatLng());
+      }
+      if (bounds.isValid()) map!.fitBounds(bounds, { padding: [24, 24], maxZoom: 11 });
+      else map!.fitBounds(JAPAN);
+    });
+    return () => { disposed = true; map?.remove(); };
+    // Layers are compared by value so a re-render with equal data keeps the map as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, locale]);
+  return <div className="cmap" style={{ height }}><div ref={host} className="cmap-canvas" role="region" aria-label={label} /></div>;
+}

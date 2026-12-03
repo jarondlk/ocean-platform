@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master, gcp]
+    branches: [main, master, gcp, overhaul, 'codex/**']
   pull_request:
-    branches: [main, master]
+    branches: [main, master, overhaul]
 
 permissions:
   contents: read
@@ -14,10 +14,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Decide which jobs this change needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.decide.outputs.backend }}
+      frontend_v1: ${{ steps.decide.outputs.frontend_v1 }}
+      legacy_frontend: ${{ steps.decide.outputs.legacy_frontend }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: List changed files
+        id: decide
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          # Run everything when the comparison point is unknown (new branch, force push).
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No usable base; running every job"
+            printf 'backend=true\nfrontend_v1=true\nlegacy_frontend=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$BASE" "$HEAD" > changed.txt
+          echo "Changed files:"; cat changed.txt
+          all=false
+          grep -q '^\.github/workflows/' changed.txt && all=true
+          # Backend: anything outside the two frontends, docs and Markdown.
+          backend=$all
+          grep -qvE '^(frontend-v1/|frontend/|docs/)|\.md$' changed.txt && backend=true
+          frontend_v1=$all
+          grep -q '^frontend-v1/' changed.txt && frontend_v1=true
+          legacy_frontend=$all
+          grep -q '^frontend/' changed.txt && legacy_frontend=true
+          printf 'backend=%s\nfrontend_v1=%s\nlegacy_frontend=%s\n' "$backend" "$frontend_v1" "$legacy_frontend" | tee -a "$GITHUB_OUTPUT"
+
   backend:
     name: Backend tests and security boundary
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -59,14 +101,22 @@ jobs:
       - name: Check generated chat scope contract
         run: python scripts/export_chat_scope.py --check
 
-      - name: Run tests with coverage
+      - name: Check frozen catalogue contracts and examples
+        run: |
+          python scripts/export_context_catalogue.py --check
+          python scripts/export_catalogue_examples.py --check
+          python scripts/export_catalogue_types.py --check
+          python scripts/export_catalogue_snapshot.py --check
+
+      - name: Run tests and enforce coverage
         env:
           AUTH_MODE: disabled
           DEPLOYMENT_ENV: test
           ENABLE_MOCK_LOGIN: "false"
           PERSIST_LOCAL_CHAT: "false"
+          COVERAGE_CORE: sysmon
         run: |
-          python -m pytest tests/ -q --tb=short \
+          python -m pytest tests/ -x -vv --tb=short -o faulthandler_timeout=120 \
             --cov=api \
             --cov=config \
             --cov=db \
@@ -80,6 +130,8 @@ jobs:
 
   frontend:
     name: Frontend typecheck and build
+    needs: changes
+    if: needs.changes.outputs.legacy_frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -122,10 +174,102 @@ jobs:
           INTERNAL_AUTH_SECRET: ci-only-internal-secret-that-is-long-enough
         run: npm run build
 
+  frontend-v1:
+    name: OCEAN v1 prototype tests and build
+    needs: changes
+    if: needs.changes.outputs.frontend_v1 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend-v1/package-lock.json
+
+      - name: Install prototype dependencies
+        working-directory: frontend-v1
+        run: npm ci
+
+      - name: Audit production prototype dependencies
+        working-directory: frontend-v1
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Test prototype
+        working-directory: frontend-v1
+        run: npm test
+
+      - name: Typecheck prototype
+        working-directory: frontend-v1
+        run: npm run typecheck
+
+      - name: Build prototype
+        working-directory: frontend-v1
+        run: npm run build
+
+  frontend-v1-host:
+    name: OCEAN v1 authenticated host tests and build
+    needs: changes
+    if: needs.changes.outputs.frontend_v1 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            frontend-v1/package-lock.json
+            frontend-v1/hosting/package-lock.json
+
+      - name: Install shared v1 UI dependencies
+        working-directory: frontend-v1
+        run: npm ci --ignore-scripts
+
+      - name: Install independent host dependencies
+        working-directory: frontend-v1/hosting
+        run: npm ci --ignore-scripts
+
+      - name: Audit production host dependencies
+        working-directory: frontend-v1/hosting
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Test authenticated host security and UI transport
+        working-directory: frontend-v1/hosting
+        run: npm test
+
+      - name: Typecheck authenticated host
+        working-directory: frontend-v1/hosting
+        run: npm run typecheck
+
+      - name: Build and package standalone host
+        working-directory: frontend-v1/hosting
+        run: npm run build
+
+      - name: Verify actual standalone authentication and proxy routes
+        working-directory: frontend-v1/hosting
+        run: npm run test:server
+
   postgres-integration:
     name: PostgreSQL migration and metadata integration
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -147,6 +291,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -183,11 +328,13 @@ jobs:
           tests/integration/test_operational_postgres.py
           tests/integration/test_anemone_postgres.py
           tests/integration/test_anemone_catalogue_postgres.py
+          tests/integration/test_edna_catalogue_postgres.py
           tests/integration/test_edna_aggregate_postgres.py
           tests/integration/test_edna_analysis_postgres.py
           tests/integration/test_chat_source_scope_postgres.py
           tests/integration/test_chat_filter_options_postgres.py
           tests/integration/test_research_registry_postgres.py
+          tests/integration/test_saved_chats_postgres.py
           -q
 
       - name: Verify transactional corpus upsert is idempotent
@@ -196,6 +343,121 @@ jobs:
         run: |
           python scripts/load_db.py --upsert --json
           python scripts/load_db.py --upsert --json
+
+      - name: Create isolated C03 retention test database
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, text
+          # This job owns the ephemeral service above; never inherit DATABASE_URL.
+          engine = create_engine(
+              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
+              isolation_level="AUTOCOMMIT",
+          )
+          with engine.connect() as connection:
+              connection.execute(text("CREATE DATABASE ocean_c03_retention_test"))
+          engine.dispose()
+          PY
+
+      - name: Identify the job-owned PostgreSQL container address
+        id: c03-postgres-identity
+        env:
+          POSTGRES_TEST_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          container_address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$POSTGRES_TEST_CONTAINER_ID")"
+          python -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$container_address"
+          printf 'address=%s\n' "$container_address" >> "$GITHUB_OUTPUT"
+
+      - name: Verify C03 retention transaction ordering in isolated schemas
+        env:
+          AUTH_MODE: disabled
+          DEPLOYMENT_ENV: test
+          RUN_POSTGRES_INTEGRATION: "1"
+          C03_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c03_retention_test
+          C03_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
+        run: >-
+          python -m pytest tests/integration/test_retention_concurrency_postgres.py
+          -q -s --tb=short
+
+      - name: Create isolated C05 retrieval test database
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, text
+          # The URL and database are owned by this job, never inherited from the app.
+          engine = create_engine(
+              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
+              isolation_level="AUTOCOMMIT",
+          )
+          with engine.connect() as connection:
+              connection.execute(text("CREATE DATABASE ocean_c05_retrieval_test"))
+          engine.dispose()
+          engine = create_engine(
+              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c05_retrieval_test"
+          )
+          with engine.begin() as connection:
+              connection.execute(text("CREATE EXTENSION vector"))
+          engine.dispose()
+          PY
+
+      - name: Verify C05 vector identity and metagenome replacement history
+        env:
+          AUTH_MODE: disabled
+          DEPLOYMENT_ENV: test
+          RUN_POSTGRES_INTEGRATION: "1"
+          C05_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c05_retrieval_test
+          C05_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
+        run: >-
+          python -m pytest tests/integration/test_retrieval_identity_postgres.py
+          -q -s --tb=short
+
+      - name: Create isolated C09 snapshot test database
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, text
+          # This job owns the service and test database; never inherit app config.
+          engine = create_engine(
+              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
+              isolation_level="AUTOCOMMIT",
+          )
+          with engine.connect() as connection:
+              connection.execute(text("CREATE DATABASE ocean_c09_snapshot_test"))
+          engine.dispose()
+          PY
+
+      - name: Verify C09 snapshot capture and publication boundaries
+        env:
+          AUTH_MODE: disabled
+          DEPLOYMENT_ENV: test
+          RUN_POSTGRES_INTEGRATION: "1"
+          C09_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c09_snapshot_test
+          C09_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
+        run: >-
+          python -m pytest tests/integration/test_catalogue_snapshot_capture_postgres.py
+          -q -s --tb=short
+
+      - name: Create isolated C17 investigation test database
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, text
+          # Dedicated database in this job's ephemeral service; no ambient URL.
+          engine = create_engine(
+              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
+              isolation_level="AUTOCOMMIT",
+          )
+          with engine.connect() as connection:
+              connection.execute(text("CREATE DATABASE ocean_c17_investigation_test"))
+          engine.dispose()
+          PY
+
+      - name: Verify C17 investigation migrations and retained context history
+        env:
+          AUTH_MODE: disabled
+          DEPLOYMENT_ENV: test
+          RUN_POSTGRES_INTEGRATION: "1"
+          C17_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c17_investigation_test
+          C17_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
+        run: >-
+          python -m pytest tests/integration/test_investigation_postgres.py
+          -q -s --tb=short
 
       - name: Verify database backup and isolated restore
         env:

@@ -1,0 +1,55 @@
+{
+  "version": "ocean-beta-answers-frontend-live-v1",
+  "project": "ocean-v1-beta-20261101",
+  "region": "asia-northeast1",
+  "source_revision": "9057116b014fbe9b4598cc6d85b2ef692f824b82",
+  "answers_receipt_sha256": "e14e795fa62143114d77bfa71874e9d6c7740cdbfa7e4171eac016e77b0f25c5",
+  "change_summary": [
+    "Answers view follows a newly asked question; exploration options numbered with status and repeats marked (asked again); plain row-preview wording and 'Showing N of M rows' captions"
+  ],
+  "build": {
+    "id": "3b2b3630-3953-4ab4-84d8-d9abf54406a8",
+    "status": "SUCCESS",
+    "source_manifest_sha256": "33094529424ca535c66caf4714da43c2e9b7ffb0d0533ef323935ef3a4b25d02",
+    "source_files": 71,
+    "image_sha256": "ed4467cd96a3f8232c9ceea8166269f07715cc863c60cdd528f8aed1b9480132",
+    "serving_adapter_sha256": "a5e46f2cecd3502721e2c62c4ac19df29c15e42596cacd40255a61d788bcd53e",
+    "startup_gate_sha256": "bb0ffc222990abd1e6774fe18408841a056bc0601ce4f338c529e61e697148b2",
+    "offline_source_transport_startup_fonts_and_ui_strings_passed": true
+  },
+  "verification": {
+    "clean_typecheck_passed": true,
+    "local_frontend_tests_passed": 1105,
+    "local_c26_browser": {
+      "newest_question_selected": true,
+      "manual_choice_kept": true,
+      "repeat_marked": true
+    },
+    "hosted_run_id": 46236666983,
+    "hosted_v1_frontend_job_conclusion": "success",
+    "hosted_v1_auth_host_job_conclusion": "success",
+    "legacy_frontend_audit_job": "failure (known; Next.js bump pending PR #141)",
+    "signed_in_live_browser": {
+      "checked": "2026-11-29, MUR product lookup conversation",
+      "row_preview_wording_plain": true,
+      "preview_caption_plain": true,
+      "options_numbered_with_status_and_repeat_marked": true,
+      "finding": "The run list API orders runs by random UUID, not by time, so after a reload the option numbering and the default (last) selection are arbitrary; here the default showed the older pre-Nov-27 answer. Following a newly asked question works within a session only. Needs a server-side order (created_at)."
+    }
+  },
+  "deployment": {
+    "method": "Cloud Run v2 PATCH updateMask=template, validateOnly first",
+    "previous_generation": 79,
+    "generation": 80,
+    "revision": "ocean-v1-beta-serving-answers-ui-9057116",
+    "frontend_before": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:6f7054780bd9f1c38d1b1200459ca308195b8c515a1cd789358f865cd75d9a94",
+    "frontend_after": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:ed4467cd96a3f8232c9ceea8166269f07715cc863c60cdd528f8aed1b9480132",
+    "configuration_sha256": "ff76925526b05e3da3af31d1d3b116a228ca912fd49c419d43b9b0345dfd4ec0",
+    "baseline_configuration_sha256": "d4f07e82d26f406a15c9a810e9d78a170ac3d31109c14c4b08c6b5a764119264",
+    "only_frontend_image_and_revision_changed": true,
+    "validation_only_passed": true,
+    "traffic_percent": 100,
+    "controller_modified": false,
+    "queue_or_scheduler_modified": false
+  }
+}

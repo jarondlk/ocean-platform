@@ -16,11 +16,13 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, FrozenSet, Mapping, Optional
 
 import jwt
+from anyio.lowlevel import checkpoint
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 import config
 from api.rate_limit import policy_for_request, rate_limiter
@@ -458,6 +460,67 @@ def route_permission(method: str, path: str) -> Optional[str]:
     ``None`` means no authorization policy matched and is denied by default.
     """
     method = method.upper()
+    if path == "/v1/runtime":
+        return "profile:read" if method == "GET" else None
+    if path == "/research/assistant/chat":
+        return "chat:use" if method == "POST" else None
+    if path in {"/research/assistant/chats/list", "/research/assistant/chats/get",
+                "/research/assistant/chats/save", "/research/assistant/chats/delete"}:
+        return "chat:use" if method == "POST" else None
+    if path.startswith('/research/experiment-executions'):
+        if method == 'POST' and path in {'/research/experiment-executions/cancel', '/research/experiment-executions/artifact'}:
+            return 'data:export'
+        if method == 'POST' and path in {'/research/experiment-executions/capability', '/research/experiment-executions/status', '/research/experiment-executions/events'}:
+            return 'chat:use'
+        return None
+    if path.startswith("/research/experiments"):
+        if method == "POST" and path in {
+            "/research/experiments/create", "/research/experiments/revise", "/research/experiments/approve",
+            "/research/experiments/dispatch", "/research/experiments/retry",
+        }:
+            return "data:export"
+        if method == "POST" and path in {
+            "/research/experiments/get", "/research/experiments/status", "/research/experiments/list", "/research/experiments/events",
+        }:
+            return "chat:use"
+        return None
+    if path.startswith(("/research/answers", "/research/evidence")):
+        if method == "POST" and path in {
+            "/research/answers/submit", "/research/answers/status", "/research/answers/events",
+            "/research/answers/cancel", "/research/answers/list", "/research/evidence/list",
+            "/research/evidence/open", "/research/evidence/page", "/research/evidence/export",
+        }:
+            return "data:export" if path == "/research/evidence/export" else "chat:use"
+        return None
+    if path.startswith("/research/runs"):
+        if method == "POST" and path in {
+            "/research/runs/submit", "/research/runs/status", "/research/runs/events",
+            "/research/runs/cancel", "/research/runs/clarify", "/research/runs/continue",
+            "/research/runs/list",
+        }:
+            return "chat:use"
+        return None
+    if path.startswith("/research/investigations"):
+        if method == "POST" and path in {
+            "/research/investigations/create", "/research/investigations/list",
+            "/research/investigations/get", "/research/investigations/rename",
+            "/research/investigations/archive", "/research/investigations/conversations/create",
+            "/research/investigations/conversations/list", "/research/investigations/conversations/get",
+            "/research/investigations/conversations/rename", "/research/investigations/context/get",
+            "/research/investigations/context/change", "/research/investigations/refresh",
+            "/research/investigations/operations/get", "/research/investigations/operations/retry",
+        }:
+            return "data:read"
+        return None
+    if path.startswith("/catalogue"):
+        if method == "POST" and path in {
+            "/catalogue/overview", "/catalogue/list", "/catalogue/open",
+            "/catalogue/coverage", "/catalogue/query", "/catalogue/relationships",
+            "/catalogue/analysis/get-published",
+            "/catalogue/snapshots", "/catalogue/sources", "/catalogue/sources/files", "/catalogue/summary",
+        }:
+            return "data:read"
+        return None
     if path == "/me":
         return "profile:read"
     if path == "/overview/coverage" and method == "GET":
@@ -510,6 +573,8 @@ def route_permission(method: str, path: str) -> Optional[str]:
         return "database:read"
     if path == "/debug":
         return "system:read"
+    if path.startswith("/admin/evaluation"):
+        return "system:read"
     if path.startswith("/admin/users") or path.startswith("/admin/invitations"):
         return "users:manage"
     if path == "/admin/feedback/export":
@@ -536,7 +601,12 @@ async def authorization_middleware(
         return response
 
     try:
-        user = authenticate_request(request)
+        # Keep token resolution and the complete session lifetime in one worker.
+        # Only the frozen identity crosses back to the event loop.
+        user = await run_in_threadpool(authenticate_request, request)
+        # AnyIO shields a running worker; honor pending cancellation once its
+        # session closes, before continuing authorization or handler dispatch.
+        await checkpoint()
         if not config.LEGACY_LLM_FEATURES and llm_route(request.method, request.url.path):
             raise AuthenticationFailure(404, "Not available on the legacy site")
         permission = route_permission(request.method, request.url.path)
@@ -547,13 +617,18 @@ async def authorization_middleware(
                 403,
                 f"Permission required: {permission}",
             )
+        if request.url.path.startswith(("/research/runs", "/research/answers", "/research/evidence", "/research/experiments", "/research/experiment-executions")) and not {"chat:use", "data:read"} <= user.permissions:
+            raise AuthenticationFailure(403, "Research access is denied")
         if config.production_like_environment():
             policy = policy_for_request(request.method, request.url.path)
             if policy is not None:
-                retry_after = rate_limiter.retry_after(
+                # The limiter opens, consumes and closes its own connection.
+                retry_after = await run_in_threadpool(
+                    rate_limiter.retry_after,
                     subject=str(user.id),
                     policy=policy,
                 )
+                await checkpoint()
                 if retry_after is not None:
                     return JSONResponse(
                         status_code=429,
@@ -571,9 +646,28 @@ async def authorization_middleware(
         return response
     except AuthenticationFailure as exc:
         headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else {}
+        content = {"detail": exc.detail}
+        if request.url.path.startswith("/catalogue"):
+            code, message = {
+                401: ("authentication_required", "Authentication is required"),
+                403: ("access_denied", "Catalogue access is denied"),
+            }.get(exc.status_code, ("catalogue_unavailable", "Catalogue is unavailable"))
+            content = {"error": {"code": code, "message": message}}
+        if request.url.path.startswith("/research/investigations"):
+            code, message = {
+                401: ("authentication_required", "Authentication is required"),
+                403: ("access_denied", "Investigation access is denied"),
+            }.get(exc.status_code, ("investigations_unavailable", "Investigations are unavailable"))
+            content = {"error": {"code": code, "message": message}}
+        if request.url.path.startswith(("/research/runs", "/research/answers", "/research/evidence", "/research/experiments", "/research/experiment-executions")):
+            code, message = {
+                401: ("authentication_required", "Authentication is required"),
+                403: ("access_denied", "Research access is denied"),
+            }.get(exc.status_code, ("research_runs_unavailable", "Research history is unavailable"))
+            content = {"error": {"code": code, "message": message}}
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.detail},
+            content=content,
             headers={
                 **headers,
                 "Cache-Control": "no-store",

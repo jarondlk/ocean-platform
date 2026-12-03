@@ -1,0 +1,27 @@
+.landing { min-height: 100vh; background: var(--canvas); color: var(--text); max-width: 1040px; margin: 0 auto; padding: 0 24px 40px; display: grid; gap: 48px; align-content: start; }
+.landing-top { display: flex; justify-content: space-between; align-items: center; padding: 22px 0 0; }
+.landing-mark { font-weight: 700; letter-spacing: 0.08em; color: var(--blue-ink); }
+.landing-lang { font-size: 13px; color: var(--blue-ink); }
+.landing-hero { display: grid; gap: 16px; max-width: 720px; padding-top: 4vh; }
+.landing-kicker { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue-ink); }
+.landing-hero h1 { margin: 0; font-size: clamp(32px, 5vw, 52px); line-height: 1.08; font-weight: 650; letter-spacing: -0.02em; }
+.landing-hero h1 span { color: var(--blue-ink); }
+.landing-lead { margin: 0; font-size: 17px; line-height: 1.65; color: var(--muted); }
+.landing-signin { margin-top: 8px; min-height: 46px; padding-inline: 22px; font-size: 14px; }
+.landing-invite { margin: 0; font-size: 13px; color: var(--muted); }
+.landing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.landing-grid article { border-top: 2px solid var(--blue-ink); padding-top: 14px; }
+.landing h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.landing-grid p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.landing-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.landing-examples, .landing-how { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.landing-examples li { padding: 11px 14px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--box-radius); font-size: 14px; line-height: 1.5; }
+.landing-how li { position: relative; padding-left: 18px; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.landing-how li::before { content: ""; position: absolute; left: 0; top: 0.65em; width: 7px; height: 7px; background: var(--blue-ink); }
+.landing-footer { border-top: 1px solid var(--line); padding-top: 16px; font-size: 13px; color: var(--muted); }
+.landing-footer a { color: var(--blue-ink); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .landing { padding: 0 16px 32px; gap: 36px; }
+  .landing-grid, .landing-columns { grid-template-columns: 1fr; }
+  .landing-lead { font-size: 16px; }
+}

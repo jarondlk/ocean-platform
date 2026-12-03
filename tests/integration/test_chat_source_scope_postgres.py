@@ -9,8 +9,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 import config
+from tests.runtime_fixtures import CompletedGenerationRuntime
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from db.embedding_identity import EmbeddingIdentity, IdentifiedEmbedding
 from db.models import CorpusBase
 from db.app_models import AppUser, ChatInteraction
 from retrieval import hybrid_retriever
@@ -40,7 +42,7 @@ def test_sixteen_subsets_and_independent_filters_match_both_rankers(monkeypatch)
     local.bm25.fit([d['text'] for d in docs])
     monkeypatch.setattr(config, 'EDNA_ARTIFACT_URI', '')
     embedding = [1.0] * config.EMBEDDING_DIM
-    monkeypatch.setattr(hybrid_retriever, 'embed_text', lambda q: embedding)
+    monkeypatch.setattr(hybrid_retriever, 'embed_query', lambda q: IdentifiedEmbedding(embedding, EmbeddingIdentity(config.MODEL_PROVIDER, config.EMBEDDING_MODEL, len(embedding))))
     with engine.connect() as connection:
         transaction = connection.begin()
         try:
@@ -138,7 +140,7 @@ def test_chat_lifecycle_independent_readback_retains_scope_effective_settings_an
             monkeypatch.setattr(config, 'MODEL_PROVIDER', 'vertex')
             document = {'doc_id': 'ctd-history-qa', 'source_type': 'ctd', 'title': 'CTD fixture', 'text': 'Surface temperature is 12 C.'}
             monkeypatch.setattr(api, 'retrieve_with_expansion', lambda *a, **k: {'primary': [document], 'linked': [], 'diagnostics': {}})
-            class Runtime:
+            class Runtime(CompletedGenerationRuntime):
                 def chat(self, **kwargs):
                     return 'Surface temperature is 12 C [ctd-history-qa].'
             monkeypatch.setattr(api, 'get_model_runtime', lambda: Runtime())

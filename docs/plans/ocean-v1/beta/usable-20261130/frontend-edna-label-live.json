@@ -1,0 +1,66 @@
+{
+  "version": "ocean-beta-answers-frontend-live-v1",
+  "project": "ocean-v1-beta-20261101",
+  "region": "asia-northeast1",
+  "source_revision": "c3650fadebaff19e39e9f4ccf2ba32087852c6c0",
+  "answers_receipt_sha256": "d960d97a29187657ab8b9b0b19cf50144cf0d9df57c87605a2bf35630b86731d",
+  "change_summary": [
+    "Mark answers as eDNA only for eDNA records or cited eDNA queries. Generation 82 wrongly marked an SST answer because its data named eDNA in the scope"
+  ],
+  "build": {
+    "id": "bcba3072-a2ac-45fd-8464-faa30b6ff414",
+    "status": "SUCCESS",
+    "source_manifest_sha256": "ddf5f0c37dafa38c9618889e57a1f9fac690dc218dca4517ec8c7855d6f1fd0b",
+    "source_files": 73,
+    "image_sha256": "911984e2822eb351742eaf654ec069a8d13db6030e2c08c9600f2e6c14723e1a",
+    "offline_source_transport_startup_fonts_and_ui_strings_passed": true
+  },
+  "verification": {
+    "local_frontend_tests_passed": 1112,
+    "hosted_run_id": 46419513284,
+    "hosted_v1_frontend_job_conclusion": "success",
+    "hosted_v1_auth_host_job_conclusion": "success",
+    "backend_and_postgresql_jobs": "still running at deployment; no backend code changed since the version those jobs passed on (b825065)",
+    "signed_in_live_browser": {
+      "checked": "2026-11-30, generation 83 unless noted",
+      "sst_answer_wrongly_marked_edna_on_generation_82": true,
+      "sst_answer_marked_edna": false,
+      "readable_sst_answer_shown": true,
+      "guided_builder_shown": true,
+      "guided_topics_for_sst_dataset_generation_82": [
+        "What is this dataset?",
+        "What does it cover?",
+        "How many temperature values?",
+        "Lowest, highest and average of the stored values"
+      ],
+      "edna_dataset_marked_in_catalogue_list_and_detail": true,
+      "sst_dataset_not_marked_in_catalogue": true,
+      "questions_submitted": 0,
+      "not_exercised_live": [
+        "guided question submission",
+        "live model answers to guided questions",
+        "reaching either limit",
+        "an answer that uses eDNA"
+      ]
+    }
+  },
+  "deployment": {
+    "method": "Cloud Run v2 PATCH updateMask=template, validateOnly first",
+    "previous_generation": 82,
+    "generation": 83,
+    "revision": "ocean-v1-beta-serving-label-c3650fa",
+    "frontend_before": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:bde61f66cf1e81b145b69f04b514270ebbfc85c199b558de95742081b445f9bf",
+    "frontend_after": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:911984e2822eb351742eaf654ec069a8d13db6030e2c08c9600f2e6c14723e1a",
+    "configuration_sha256": "941dd5ca3b20aa83e4c67cd6efd13bc35f73ce0c001a12db04371d897b3a049d",
+    "baseline_configuration_sha256": "edd29e115c0f1f3547fb3f28b55f5cb58a746673d6389c815e10f323f5cc0517",
+    "only_frontend_image_and_revision_changed": true,
+    "validation_only_passed": true,
+    "traffic_percent": 100,
+    "daily_limit_unchanged": {
+      "questions": 20,
+      "answers": 20
+    },
+    "controller_modified": false,
+    "queue_or_scheduler_modified": false
+  }
+}

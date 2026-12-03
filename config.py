@@ -209,6 +209,21 @@ INTERNAL_AUTH_ISSUER = os.environ.get(
     "INTERNAL_AUTH_ISSUER",
     "ocean-platform-frontend",
 )
+
+# Exposure requires an explicit C14 service injection as well as this flag.
+# Read it at invocation time so disabling the feature also closes tool access.
+ENABLE_V1_CATALOGUE = os.environ.get("ENABLE_V1_CATALOGUE", "false")
+ENABLE_V1_CATALOGUE_BROWSER = os.environ.get("ENABLE_V1_CATALOGUE_BROWSER", "false")
+ENABLE_V1_SHELL = os.environ.get("ENABLE_V1_SHELL", "false")
+ENABLE_V1_INVESTIGATIONS = os.environ.get("ENABLE_V1_INVESTIGATIONS", "false")
+ENABLE_V1_RESEARCH_CONTROLLER = os.environ.get("ENABLE_V1_RESEARCH_CONTROLLER", "false")
+ENABLE_V1_RESEARCH_RUNS = os.environ.get("ENABLE_V1_RESEARCH_RUNS", "false")
+ENABLE_V1_RESEARCH_DISPATCH = os.environ.get("ENABLE_V1_RESEARCH_DISPATCH", "false")
+ENABLE_V1_EVIDENCE = os.environ.get("ENABLE_V1_EVIDENCE", "false")
+ENABLE_V1_SYNTHESIS = os.environ.get("ENABLE_V1_SYNTHESIS", "false")
+ENABLE_V1_EXPERIMENTS = os.environ.get("ENABLE_V1_EXPERIMENTS", "false")
+ENABLE_V1_EXPERIMENT_DISPATCH = os.environ.get("ENABLE_V1_EXPERIMENT_DISPATCH", "false")
+ENABLE_V1_EXPERIMENT_WORKSPACE = os.environ.get("ENABLE_V1_EXPERIMENT_WORKSPACE", "false")
 INTERNAL_AUTH_AUDIENCE = os.environ.get(
     "INTERNAL_AUTH_AUDIENCE",
     "ocean-platform-api",
@@ -258,6 +273,86 @@ def _security_flag(value: str, name: str) -> bool:
     raise SecurityConfigurationError(
         f"{name} must be one of true/false, yes/no, on/off, or 1/0"
     )
+
+
+def v1_catalogue_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_CATALOGUE", ENABLE_V1_CATALOGUE)),
+        "ENABLE_V1_CATALOGUE",
+    )
+
+
+def v1_catalogue_browser_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_CATALOGUE_BROWSER", ENABLE_V1_CATALOGUE_BROWSER)),
+        "ENABLE_V1_CATALOGUE_BROWSER",
+    )
+
+
+def v1_shell_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_SHELL", ENABLE_V1_SHELL)), "ENABLE_V1_SHELL",
+    )
+
+
+def v1_investigations_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_INVESTIGATIONS", ENABLE_V1_INVESTIGATIONS)),
+        "ENABLE_V1_INVESTIGATIONS",
+    )
+
+
+def v1_research_controller_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_RESEARCH_CONTROLLER", ENABLE_V1_RESEARCH_CONTROLLER)),
+        "ENABLE_V1_RESEARCH_CONTROLLER",
+    )
+
+
+def v1_research_runs_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_RESEARCH_RUNS", ENABLE_V1_RESEARCH_RUNS)),
+        "ENABLE_V1_RESEARCH_RUNS",
+    )
+
+
+def v1_research_dispatch_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(
+        str(env.get("ENABLE_V1_RESEARCH_DISPATCH", ENABLE_V1_RESEARCH_DISPATCH)),
+        "ENABLE_V1_RESEARCH_DISPATCH",
+    )
+
+
+def v1_evidence_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(str(env.get("ENABLE_V1_EVIDENCE", ENABLE_V1_EVIDENCE)), "ENABLE_V1_EVIDENCE")
+
+
+def v1_synthesis_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(str(env.get("ENABLE_V1_SYNTHESIS", ENABLE_V1_SYNTHESIS)), "ENABLE_V1_SYNTHESIS")
+
+
+def v1_experiments_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(str(env.get("ENABLE_V1_EXPERIMENTS", ENABLE_V1_EXPERIMENTS)), "ENABLE_V1_EXPERIMENTS")
+
+
+def v1_experiment_dispatch_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(str(env.get("ENABLE_V1_EXPERIMENT_DISPATCH", ENABLE_V1_EXPERIMENT_DISPATCH)), "ENABLE_V1_EXPERIMENT_DISPATCH")
+
+
+def v1_experiment_workspace_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return _security_flag(str(env.get("ENABLE_V1_EXPERIMENT_WORKSPACE", ENABLE_V1_EXPERIMENT_WORKSPACE)), "ENABLE_V1_EXPERIMENT_WORKSPACE")
 
 
 def _placeholder_secret(value: str) -> bool:
