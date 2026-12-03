@@ -7,12 +7,14 @@ export class HostConfigurationError extends Error {
   constructor() { super("The independent v1 host configuration is incomplete or invalid"); }
 }
 const invalid = (): never => { throw new HostConfigurationError(); };
+/** The only public addresses the site may serve from; the deployment chooses one. */
+export const PUBLIC_ORIGINS: readonly string[] = Object.freeze(["https://oceaninfobio.com", "https://beta.oceaninfobio.com"]);
 
 export function hostSettings(env: Record<string, string | undefined>): HostSettings {
   if (!["production", "staging"].includes(env.DEPLOYMENT_ENV ?? "") || env.AUTH_MODE !== "required"
       || env.ENABLE_MOCK_LOGIN !== "false" || env.PERSIST_LOCAL_CHAT !== "false") return invalid();
   const origin = env.V1_PUBLIC_ORIGIN;
-  if (origin !== "https://beta.oceaninfobio.com" || env.AUTH_URL !== origin
+  if (origin === undefined || !PUBLIC_ORIGINS.includes(origin) || env.AUTH_URL !== origin
       || (env.NEXTAUTH_URL !== undefined && env.NEXTAUTH_URL !== origin)
       || env.AUTH_REDIRECT_PROXY_URL !== undefined) return invalid();
   // This host and FastAPI are colocated sidecars, not a user-selected remote proxy.

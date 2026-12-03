@@ -182,7 +182,7 @@ def test_schema_readiness_never_creates_or_upgrades_a_database(tmp_path, monkeyp
 
 @pytest.mark.parametrize('changes', [
     {'site_id': 'v1:legacy'}, {'project_id': 'data-infra-infobio'}, {'database_name': 'ocean_platform'},
-    {'public_origin': 'https://oceaninfobio.com'}, {'backend_hosts': ('*',)},
+    {'public_origin': 'https://legacy.oceaninfobio.com'}, {'public_origin': 'https://oceaninfobio.com.evil.invalid'}, {'backend_hosts': ('*',)},
     {'allowed_providers': ('mock-credentials',)}, {'internal_issuer': 'ocean-platform-frontend'},
 ])
 def test_configuration_rejects_legacy_implicit_or_mock_targets(changes):
