@@ -1372,3 +1372,41 @@ def test_c04_cancelled_authentication_closes_session_without_handler_or_state(
         store.assert_closed_on_workers()
 
     anyio.run(scenario)
+
+
+def _admin(monkeypatch):
+    user = CurrentUser(id=uuid.uuid4(), email="admin@test.invalid", display_name=None,
+                       role="admin", account_type="internal", status="active",
+                       permissions=ROLE_PERMISSIONS["admin"], auth_provider="test")
+    monkeypatch.setattr(api_auth, "authenticate_request", lambda request: user)
+    return user
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/chat"), ("GET", "/chat/capabilities"), ("POST", "/chat/filter-options"),
+    ("GET", "/chat/analysis-options"), ("GET", "/models"), ("POST", "/retrieve"),
+    ("POST", "/evaluation/runs/standard"), ("POST", "/pipeline/jobs"),
+])
+def test_legacy_llm_features_off_hides_model_routes(monkeypatch, method, path):
+    _admin(monkeypatch)
+    monkeypatch.setattr(config, "LEGACY_LLM_FEATURES", False)
+    response = TestClient(app).request(method, path, json={})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Not available on the legacy site"
+
+
+def test_legacy_llm_features_off_keeps_other_routes_and_trims_permissions(monkeypatch):
+    _admin(monkeypatch)
+    monkeypatch.setattr(config, "LEGACY_LLM_FEATURES", False)
+    assert not api_auth.llm_route("GET", "/evaluation/runs")
+    assert not api_auth.llm_route("POST", "/chat/interactions/x/feedback")
+    assert not api_auth.llm_route("GET", "/pipeline/status")
+    permissions = TestClient(app).get("/me").json()["permissions"]
+    assert not set(permissions) & api_auth.LLM_PERMISSIONS
+    assert {"data:read", "evaluation:read", "pipeline:read"} <= set(permissions)
+
+
+def test_legacy_llm_features_on_by_default(monkeypatch):
+    _admin(monkeypatch)
+    assert config.LEGACY_LLM_FEATURES is True
+    assert api_auth.LLM_PERMISSIONS <= set(TestClient(app).get("/me").json()["permissions"])

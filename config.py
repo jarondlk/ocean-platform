@@ -545,6 +545,11 @@ def mock_login_enabled(
     )
 
 # ---------------------------------------------------------------------------
+# Legacy archive mode: LEGACY_LLM_FEATURES=off turns off every feature that calls a
+# language or embedding model (chat, evidence search, evaluation and pipeline runs) and
+# hides it from users. The archived legacy site runs with it off.
+LEGACY_LLM_FEATURES = os.environ.get("LEGACY_LLM_FEATURES", "on").strip().lower() not in {"off", "false", "0"}
+
 # LLM / Embedding
 # ---------------------------------------------------------------------------
 MODEL_PROVIDER = os.environ.get("MODEL_PROVIDER", "ollama").strip().lower()

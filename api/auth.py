@@ -85,6 +85,26 @@ ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
 }
 
 VALID_ROLES = frozenset(ROLE_PERMISSIONS)
+# Permissions whose features call a language or embedding model; withheld when
+# LEGACY_LLM_FEATURES is off.
+LLM_PERMISSIONS = frozenset({"chat:use", "evaluation:run", "pipeline:execute"})
+
+
+def llm_route(method: str, path: str) -> bool:
+    """True for routes that call a language or embedding model (or start jobs that do)."""
+    method = method.upper()
+    if path in {"/chat", "/models", "/retrieve"}:
+        return True
+    if path.startswith("/chat/") and not path.startswith("/chat/interactions/"):
+        return True
+    return method == "POST" and (path.startswith("/evaluation/") or path.startswith("/pipeline/"))
+
+
+def visible_permissions(permissions: FrozenSet[str]) -> FrozenSet[str]:
+    """Permissions shown to the frontend: without model features when they are off."""
+    if config.LEGACY_LLM_FEATURES:
+        return permissions
+    return permissions - LLM_PERMISSIONS
 VALID_ACCOUNT_TYPES = frozenset({"research", "commercial", "internal"})
 VALID_USER_STATUSES = frozenset({"active", "suspended"})
 MOCK_CREDENTIALS_PROVIDER = "mock-credentials"
@@ -587,6 +607,8 @@ async def authorization_middleware(
         # AnyIO shields a running worker; honor pending cancellation once its
         # session closes, before continuing authorization or handler dispatch.
         await checkpoint()
+        if not config.LEGACY_LLM_FEATURES and llm_route(request.method, request.url.path):
+            raise AuthenticationFailure(404, "Not available on the legacy site")
         permission = route_permission(request.method, request.url.path)
         if permission is None:
             raise AuthenticationFailure(403, "Access to this route is denied")
