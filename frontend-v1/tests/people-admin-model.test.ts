@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAdminClient, describeEvent, failureText, formatWhen, invitationMessage, looksLikeEmail, openInvitations, parsePeople, sortPeople, type Invitation, type Person } from "../src/people-admin-model.ts";
+import { createAdminClient, describeEvent, failureText, formatWhen, invitationMessage, looksLikeEmail, openInvitations, parsePeople, siteUrl, sortPeople, type Invitation, type Person } from "../src/people-admin-model.ts";
 
 const person = (id: string, email: string, extra: Partial<Person> = {}): Person => ({ id, email, display_name: null, role: "researcher", account_type: "internal", status: "active", created_at: null, last_login_at: null, ...extra });
 const invite: Invitation = { id: "i1", email: "guest@example.com", role: "viewer", account_type: "internal", status: "pending", expires_at: "2026-12-17T03:00:00+00:00", accepted_at: null, created_at: null };
@@ -37,7 +37,7 @@ test("you come first, then active administrators; used invitations drop out", ()
 test("messages, times and activity read plainly in both languages", () => {
   assert.ok(looksLikeEmail(" a.b@example.co.jp ") && !looksLikeEmail("a@b") && !looksLikeEmail("a b@c.jp"));
   const message = invitationMessage(invite, "en");
-  assert.match(message, /https:\/\/beta\.oceaninfobio\.com/); assert.match(message, /guest@example\.com/); assert.match(message, /17 Dec 2026/);
+  assert.match(message, /Open https:\/\/oceaninfobio\.com /); assert.match(message, /guest@example\.com/); assert.match(message, /17 Dec 2026/);
   assert.match(invitationMessage(invite, "ja"), /2026年12月17日/);
   const now = Date.parse("2026-12-03T10:00:00Z");
   assert.equal(formatWhen(null, "en", now), "Never");
@@ -47,4 +47,17 @@ test("messages, times and activity read plainly in both languages", () => {
   assert.equal(describeEvent({ id: "2", at: null, action: "admin.invitation_created", actor: null, target_type: null, target_id: null, email: "g@x.jp", role: "viewer", changes: null }, "en"), "Invited g@x.jp as viewer");
   assert.match(failureText({ code: "admin_unavailable", message: "Administration needs a database update before it can be used", status: 503 }, "en"), /one-time database update/);
   assert.match(failureText({ code: "last_admin", message: "", status: 409 }, "ja"), /管理者/);
+});
+
+test("invitations point to the address the admin page is served from", () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "location");
+  try {
+    for (const [origin, expected] of [["https://beta.oceaninfobio.com", "https://beta.oceaninfobio.com"],
+      ["https://oceaninfobio.com", "https://oceaninfobio.com"], ["https://evil.invalid", "https://oceaninfobio.com"]]) {
+      Object.defineProperty(globalThis, "location", { value: { origin }, configurable: true });
+      assert.equal(siteUrl(), expected);
+    }
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "location", saved); else delete (globalThis as { location?: unknown }).location;
+  }
 });

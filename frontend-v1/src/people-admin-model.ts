@@ -14,7 +14,12 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: AdminFailur
 
 export const ROLES: Role[] = ["researcher", "viewer", "admin"];
 export const EXPIRY_DAYS = [7, 14, 30] as const;
-export const BETA_URL = "https://beta.oceaninfobio.com";
+const SITE_URLS = ["https://oceaninfobio.com", "https://beta.oceaninfobio.com"];
+/** The address invitations point to: the one this page is served from. */
+export function siteUrl(): string {
+  const here = typeof location === "undefined" ? "" : location.origin;
+  return SITE_URLS.includes(here) ? here : SITE_URLS[0];
+}
 
 const ROLE_SET = new Set<string>(ROLES), TYPES = new Set(["research", "commercial", "internal"]);
 const INVITE_STATES = new Set(["pending", "accepted", "revoked", "expired"]);
@@ -90,8 +95,8 @@ export function formatDate(iso: string | null, locale: Locale): string {
 export function invitationMessage(invite: Invitation, locale: Locale): string {
   const until = formatDate(invite.expires_at, locale);
   return locale === "en"
-    ? `You're invited to the OCEAN beta.\n\nOpen ${BETA_URL} and choose "Sign in with Google" using ${invite.email}. The invitation works until ${until}.\n\nOCEAN lets you ask questions in plain English or Japanese about Japan's coastal ocean data (eDNA, sea temperature, CTD) and browse every dataset in the Context Catalog.`
-    : `OCEANベータ版へのご招待です。\n\n${BETA_URL} を開き、${invite.email} のGoogleアカウントで「Googleでログイン」を選んでください。招待の有効期限は${until}です。\n\nOCEANでは、日本沿岸の海洋データ（eDNA・海水温・CTD）について日本語や英語で質問したり、コンテキストカタログで全データセットを閲覧したりできます。`;
+    ? `You're invited to the OCEAN beta.\n\nOpen ${siteUrl()} and choose "Sign in with Google" using ${invite.email}. The invitation works until ${until}.\n\nOCEAN lets you ask questions in plain English or Japanese about Japan's coastal ocean data (eDNA, sea temperature, CTD) and browse every dataset in the Context Catalog.`
+    : `OCEANベータ版へのご招待です。\n\n${siteUrl()} を開き、${invite.email} のGoogleアカウントで「Googleでログイン」を選んでください。招待の有効期限は${until}です。\n\nOCEANでは、日本沿岸の海洋データ（eDNA・海水温・CTD）について日本語や英語で質問したり、コンテキストカタログで全データセットを閲覧したりできます。`;
 }
 
 export function failureText(error: AdminFailure, locale: Locale): string {

@@ -6,13 +6,14 @@ const http = require("node:http");
 const context = process.env;
 if (context.K_SERVICE !== "ocean-v1-beta-serving"
     || context.DEPLOYMENT_ENV !== "production" || context.AUTH_MODE !== "required"
-    || context.V1_PUBLIC_ORIGIN !== "https://beta.oceaninfobio.com") {
+    || !["https://oceaninfobio.com", "https://beta.oceaninfobio.com"].includes(context.V1_PUBLIC_ORIGIN)) {
   throw new Error("Independent beta transport configuration rejected");
 }
 
+const publicHost = new URL(context.V1_PUBLIC_ORIGIN).host;
 const expected = Object.freeze({
-  host: "beta.oceaninfobio.com",
-  "x-forwarded-host": "beta.oceaninfobio.com",
+  host: publicHost,
+  "x-forwarded-host": publicHost,
   "x-forwarded-proto": "https",
   "x-forwarded-port": "443",
 });

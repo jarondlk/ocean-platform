@@ -87,3 +87,14 @@ test("explicit host fetcher sends same-origin cookies only on fixed relative v1 
   await assert.rejects(fetcher("/v1/runtime", { headers: { Authorization: "Bearer caller" } }));
   assert.equal(calls.length, 6);
 });
+
+test("the apex address is accepted when configured, and then only the apex host is served", () => {
+  const apex = hostSettings({ ...ENV, V1_PUBLIC_ORIGIN: "https://oceaninfobio.com", AUTH_URL: "https://oceaninfobio.com" });
+  assert.equal(apex.origin, "https://oceaninfobio.com");
+  const at = (host: string, init: RequestInit = {}) => new Request("https://oceaninfobio.com/", { ...init, headers: { host, ...(init.headers as Record<string, string> ?? {}) } });
+  assert(requestAllowed(at("oceaninfobio.com"), apex));
+  assert(requestAllowed(at("oceaninfobio.com", { method: "POST", headers: { origin: "https://oceaninfobio.com" } }), apex));
+  assert.equal(requestAllowed(at("beta.oceaninfobio.com"), apex), false);
+  assert.equal(requestAllowed(at("oceaninfobio.com", { method: "POST", headers: { origin: "https://beta.oceaninfobio.com" } }), apex), false);
+  assert.throws(() => hostSettings({ ...ENV, V1_PUBLIC_ORIGIN: "https://legacy.oceaninfobio.com", AUTH_URL: "https://legacy.oceaninfobio.com" }), HostConfigurationError);
+});
