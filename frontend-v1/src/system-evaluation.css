@@ -3,11 +3,11 @@
 .admin-tabs { display: flex; gap: 4px; max-width: 920px; width: 100%; margin: 0 auto; padding: 18px var(--page-gutter) 0; box-sizing: border-box; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .admin-tabs button { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; padding: 8px 12px 10px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .admin-tabs button:hover { color: var(--text); }
-.admin-tabs button.is-active { color: var(--text); border-bottom-color: var(--accent); font-weight: 550; }
-.admin-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.admin-tabs button.is-active { color: var(--text); border-bottom-color: var(--blue-ink); font-weight: 550; }
+.admin-tabs button:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: -2px; }
 
 .sys-eval { display: flex; flex-direction: column; gap: 16px; max-width: 920px; width: 100%; margin: 0 auto; padding: 24px var(--page-gutter) 48px; color: var(--text); min-width: 0; box-sizing: border-box; }
-.sys-eval { --se-good: color-mix(in srgb, var(--accent) 80%, var(--text)); --se-fair: var(--warning); --se-poor: var(--danger); }
+.sys-eval { --se-good: var(--blue-ink); --se-fair: var(--warning); --se-poor: var(--danger); }
 .se-flag { color: var(--warning); font-weight: 500; }
 .se-note { margin: -6px 0 14px; max-width: 680px; }
 .se-code { display: inline-block; margin-top: 8px; font-family: var(--font-code, monospace); font-size: 12px; padding: 6px 10px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--box-radius); }
@@ -63,7 +63,7 @@
 .se-items > li:first-child { border-top: 0; }
 .se-items summary { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; cursor: pointer; list-style: none; }
 .se-items summary::-webkit-details-marker { display: none; }
-.se-items summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.se-items summary:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
 .se-q { font-size: 13px; overflow-wrap: anywhere; }
 .se-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .se-tag { font-size: 11px; padding: 2px 7px; border-radius: 4px; color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }

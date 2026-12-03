@@ -28,6 +28,9 @@
 .runtime-state h2 { font-size: 19px; font-weight: 550; line-height: 1.4; }
 .runtime-state p { max-width: 490px; font-size: 13px; color: var(--muted); }
 .runtime-state .button { margin-top: 8px; }
+.runtime-state .runtime-state-detail { margin: 0; font-size: 14px; line-height: 1.6; }
+.runtime-state-detail a { color: var(--blue-ink); text-decoration: underline; overflow-wrap: anywhere; }
+.runtime-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .runtime-main > .runtime-state { min-height: 70%; }
 .runtime-preferences { max-width: 480px; display: grid; gap: 22px; margin-bottom: 30px; }
 .runtime-preferences label { display: grid; gap: 9px; font-size: 13px; }
@@ -46,8 +49,6 @@
 .runtime-tool-groups article { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 9px; justify-items: start; }
 .runtime-tool-groups article svg { color: var(--blue-ink); }
 .runtime-tool-groups h2 { font-size: 14px; }
-.runtime-refreshing { animation: shell-spin 1.2s linear infinite; }
-@keyframes shell-spin { to { transform: rotate(360deg); } }
 .shell-split { display: flex; flex-direction: column; min-height: 0; flex: 1; background: var(--surface); border-top: 1px solid var(--line); }
 .shell-panel-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 9px 20px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .shell-split-body { flex: 1; min-height: 0; display: flex; }
@@ -101,7 +102,8 @@
   .runtime-account { padding: 3px; margin: 0 3px 0 0; }
   .runtime-account > span { max-width: 115px; font-size: 10px; }
   .runtime-account strong { font-size: 10px; }
-  .runtime-shell .topbar-actions .icon-button { min-width: 29px; padding: 5px; }
+  .runtime-shell .topbar-actions .icon-button { min-width: 40px; height: 40px; padding: 5px; }
+  .runtime-shell .topbar:not(:has(.primary-nav)) { height: auto; padding-bottom: 12px; }
   .runtime-sign-out .icon-button span { display: none; }
   .runtime-shell .language-button span { display: none; }
   .runtime-page { padding: 28px 22px; }
@@ -114,7 +116,6 @@
   .runtime-notice { padding: 7px 14px; }
   .runtime-tool-groups { padding: 0 22px 30px; gap: 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .runtime-refreshing { animation: none; } }
 
 .runtime-entry-state { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px; text-align: center; background: var(--canvas); color: var(--text); }
 .runtime-entry-state h1 { font-size: 28px; font-weight: 550; }

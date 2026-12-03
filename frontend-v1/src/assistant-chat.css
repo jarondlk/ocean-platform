@@ -11,7 +11,9 @@
 .assistant-answer { border-left: 2px solid var(--blue-ink); padding: 2px 0 2px 16px; min-width: 0; font-size: 14px; line-height: 1.65; color: var(--text); }
 .assistant-answer.error { border-left-color: var(--muted); }
 .assistant-thinking { color: var(--muted); margin: 6px 0; }
-.assistant-error { color: var(--text); margin: 6px 0; }
+.assistant-error { color: var(--text); margin: 6px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.assistant-error p { margin: 0; }
+.assistant-error .button { min-height: 34px; padding: 6px 12px; }
 .assistant-steps { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .assistant-steps summary { cursor: pointer; }
 .assistant-steps ol { margin: 6px 0 4px; padding-left: 20px; }
@@ -26,6 +28,7 @@
 .md p, .md ul, .md ol { margin: 0 0 10px; }
 .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; font-size: 14px; font-weight: 600; }
 .md ul, .md ol { padding-left: 22px; }
+.md em em { font-style: normal; } /* a species name inside an italic note is set upright, as in print */
 .md code { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; background: var(--blue-wash); padding: 1px 4px; overflow-wrap: anywhere; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .md-table { overflow-x: auto; margin: 0 0 12px; max-width: 100%; }
@@ -48,7 +51,7 @@
 .chat-row:hover, .chat-row:focus-within { background: var(--blue-wash); }
 .chat-row.active { background: var(--blue-wash); box-shadow: inset 2px 0 0 var(--blue-ink); }
 .chat-open { flex: 1; min-width: 0; display: grid; gap: 1px; text-align: left; padding: 7px 8px; border: 0; background: transparent; color: var(--text); border-radius: var(--box-radius); }
-.chat-title { font-size: 13px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-title { font-size: 13px; line-height: 1.35; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .chat-when { font-size: 11px; color: var(--muted); }
 .chat-tools { display: flex; gap: 0; padding-right: 4px; opacity: 0; }
 .chat-row:hover .chat-tools, .chat-row:focus-within .chat-tools, .chat-row.active .chat-tools { opacity: 1; }
@@ -67,6 +70,12 @@
 .chat-list-note { margin-top: auto; padding-top: 10px; }
 .chat-list-empty + .chat-list-note { display: none; }
 @media (hover: none) { .chat-tools { opacity: 1; } }
+/* With a mouse, the row tools float over the end of the row only while it is hovered or focused, so titles get the full width. */
+@media (hover: hover) and (min-width: 861px) {
+  .chat-tools { position: absolute; right: 0; top: 0; bottom: 0; align-items: center; padding: 0 4px 0 18px; background: linear-gradient(to right, transparent, var(--blue-wash) 16px); visibility: hidden; }
+  .chat-row:hover .chat-tools, .chat-row:focus-within .chat-tools { visibility: visible; }
+  .chat-row.active:not(:hover):not(:focus-within) .chat-tools { opacity: 0; visibility: hidden; }
+}
 @media (max-width: 860px) {
   .assistant-bar { display: flex; }
   .chat-list { position: absolute; inset: 0 auto 0 0; z-index: 20; width: min(300px, 86vw); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); transform: translateX(-105%); visibility: hidden; transition: transform 160ms ease, visibility 160ms; }

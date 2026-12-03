@@ -4,24 +4,18 @@
  * only (no HTML strings), so model text can never inject markup.
  */
 import type { ReactNode } from "react";
+import { inlinePieces } from "./markdown-inline";
 
 function inline(text: string, key: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
-  let last = 0, index = 0;
-  for (const match of text.matchAll(pattern)) {
-    if (match.index! > last) out.push(text.slice(last, match.index));
-    const token = match[0], k = `${key}-${index++}`;
-    if (token.startsWith("**")) out.push(<strong key={k}>{inline(token.slice(2, -2), k)}</strong>);
-    else if (token.startsWith("`")) out.push(<code key={k}>{token.slice(1, -1)}</code>);
-    else if (token.startsWith("[")) {
-      const [, label, href] = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)!;
-      out.push(<a key={k} href={href} target="_blank" rel="noreferrer noopener">{label}</a>);
-    } else out.push(<em key={k}>{inline(token.slice(1, -1), k)}</em>);
-    last = match.index! + token.length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
+  return inlinePieces(text).map((piece, index) => {
+    const k = `${key}-${index}`;
+    if (piece.kind === "text") return piece.text;
+    if (piece.kind === "code") return <code key={k}>{piece.text}</code>;
+    if (piece.kind === "link") return <a key={k} href={piece.href} target="_blank" rel="noreferrer noopener">{piece.text}</a>;
+    if (piece.kind === "strong") return <strong key={k}>{inline(piece.text, k)}</strong>;
+    if (piece.kind === "strong-em") return <strong key={k}><em>{inline(piece.text, k)}</em></strong>;
+    return <em key={k}>{inline(piece.text, k)}</em>;
+  });
 }
 
 const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim().replace(/<br\s*\/?>/gi, " "));
