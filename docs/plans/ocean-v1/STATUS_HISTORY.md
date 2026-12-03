@@ -2,6 +2,42 @@
 
 Dated log, newest first. The current one-page summary is [STATUS.md](STATUS.md).
 
+## December 3 — Research-path milestones and known issues retired
+
+The research path these items tracked was removed on Dec 2, so STATUS.md now
+lists the current open items instead (see also the
+[repository audit](../../REPOSITORY_AUDIT_2026-12-03.md)). START_HERE.md and
+[beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md) were rewritten for the
+chat-assistant beta the same day. The removed STATUS.md text, unchanged:
+
+### Milestones (as last recorded)
+
+| Milestone | State |
+|---|---|
+| B0 resume/preflight | Done (Nov 14) |
+| B1 usable Research path | Accepted (Nov 16): real cited CTD answer, reload, recovery checks |
+| B2 data and catalogue | Mostly done; live withdrawal check on a disposable source open |
+| B3 production experiments | Private worker lifecycle passed; signed-in experiment journey open |
+| B4 durable operations | Alerts live; unattended delivery, hosted restore and worker recovery open |
+| B5 acceptance and release | Not started |
+
+### Known issues (as last recorded)
+
+- CI: the legacy `frontend/` dependency audit fails until the Next.js security
+  bump (PR #141, blocked on PR #142) reaches `main` and `overhaul`.
+- The B3 experiment-read workflow fails since Nov 30: its packager has no
+  recorded supersession for the readable-answers change to
+  `orchestration/research_synthesis.py`. Neither live image comes from it.
+- The C26 acceptance check reports source changes since Oct 29 that were never
+  recorded as authorized supersessions; this must be resolved before B5.
+- Full cold navigation measured 17.7 s on Nov 16 (accepted as a known
+  limitation); the focus-reload fix removes repeated reloads but has not been
+  re-measured. On Nov 27 a cold open of a saved answer took about 6.5 s for
+  answer events and 5.5 s for the evidence list. On Nov 30 (gen 81, one reload)
+  a saved answer took about 13.8 s: the page waits for each step in turn and
+  shows the answer only after its evidence list is checked. The catalogue took
+  about 6 s, of which 5.1 s was the data version list (11.2 s on Research).
+
 ## November 27 — Readable-answers image on controller and serving API
 
 The research controller (generation 11, updated with the operator's
