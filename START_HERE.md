@@ -1,16 +1,16 @@
-# Start here — `overhaul` branch
+# Start here
 
-This branch holds two related applications. Read this page first; the long
+`main` holds OCEAN v1 (release `v1.0.0`) and, until it is removed, the legacy v0.7 code. Read this page first; the long
 `README.md` describes the legacy site and is intentionally left unchanged.
 
 | | Legacy site (v0.7.x) | OCEAN v1 beta |
 |---|---|---|
-| URL | oceaninfobio.com | beta.oceaninfobio.com |
-| Branch of record | `main` | `overhaul` (default-branch decision open) |
+| URL | oceaninfobio.com, moving to legacy.oceaninfobio.com | beta.oceaninfobio.com, moving to oceaninfobio.com ([runbook](deploy/gcp-v1/domain-move/README.md)) |
+| Branch / release | archived as tag `v0.7.8-legacy` | `main`, release `v1.0.0` |
 | Frontend | `frontend/` (Next.js) | `frontend-v1/` (Next.js, EN/JA) |
 | API entry | `api/main.py` | `api/v1_host.py` |
 | Cloud project | legacy project | `ocean-v1-beta-20261101` (Tokyo) |
-| Status | live, maintenance only | invite-only beta |
+| Status | archived; LLM features off once moved | invite-only |
 
 Both apps share `db/`, `schema/`, `ingestion/` and `config.py`. The beta runs
 `api/v1_host.py` as the `api` container of the Cloud Run service
