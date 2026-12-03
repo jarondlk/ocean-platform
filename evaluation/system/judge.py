@@ -46,14 +46,23 @@ SCHEMA = {
 _DECLINE = re.compile(
     r"(cannot|can't|can not|unable to|not able to|isn't available|is not available|not available|no data|"
     r"does not (?:contain|include|cover|have)|doesn't (?:contain|include|cover|have)|outside (?:the|what)|"
-    r"not (?:in|part of) the data|"
-    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません)",
+    r"not (?:in|part of) the data|there (?:are|is|were|was) no (?:\w+ ){0,4}(?:samples?|data|records?|sites?|values?|measurements?)|"
+    r"\bno (?:\w+ ){0,3}(?:can|could) |"
+    r"^(?:0|zero|none) (?:\w+ ){0,2}(?:samples?|casts?|records?|measurements?)\b|"
+    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|収集されていません|記録されていません)",
     re.IGNORECASE)
 
 
+def opening(answer: str) -> str:
+    """The answer's first paragraph, without Markdown emphasis. The assistant leads with its direct
+    answer, so a refusal shows here; later caveats ("detection is not abundance") are not refusals."""
+    text = re.sub(r"[*_`]", "", (answer or "").strip())
+    return re.split(r"\n\s*\n|\n#", text, maxsplit=1)[0][:400]
+
+
 def abstained_by_keywords(answer: str) -> bool:
-    """A deterministic fallback: the answer contains a recognisable refusal phrase."""
-    return bool(_DECLINE.search(answer or ""))
+    """A deterministic check: the answer opens with a recognisable refusal phrase."""
+    return bool(_DECLINE.search(opening(answer)))
 
 
 def reference_facts(question: dict) -> str:
@@ -70,7 +79,8 @@ class Judge:
     def __call__(self, question: dict, answer: str) -> dict:
         from google.genai import types
 
-        prompt = (f"{RUBRIC}\n\nQuestion ({question['lang']}): {question['text']}\n"
+        earlier = "".join(f"Earlier question in the same conversation: {t}\n" for t in question.get("history") or [])
+        prompt = (f"{RUBRIC}\n\n{earlier}Question ({question['lang']}): {question['text']}\n"
                   f"Answerable from the data: {'yes' if question['gold']['answerable'] else 'no'}\n"
                   f"Reference facts: {reference_facts(question)}\n\nAnswer:\n{answer}")
         response = self.client.models.generate_content(

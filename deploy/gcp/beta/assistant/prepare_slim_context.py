@@ -33,7 +33,7 @@ import prepare_context as assistant  # noqa: E402
 
 BASE_IMAGE = answers.REGISTRY + "@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
 BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"
-ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent")
+ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent", "evaluation.system.run")
 
 
 def migrations(revision: str) -> set[str]:
@@ -102,8 +102,11 @@ def proof(manifest_sha: str, revision: str, removed: list[str]) -> str:
             f"overview = Tools(OceanData(Path('{assistant.DATA_DIR}'))).overview()\n"
             "assert overview['edna']['distinct_coordinates'] == 216\n"
             f"from api import assistant_routes; assert assistant_routes.enabled({{'OCEAN_ASSISTANT_DATA': '{assistant.DATA_DIR}'}})\n"
-            "import api.v1_host, assistant.agent\n"
-            "print('Image files equal the slim runtime manifest; removed files are gone; the API and assistant load offline')\n")
+            "import api.v1_host, assistant.agent, evaluation.system.run\n"
+            "from evaluation.system.questions import build\n"
+            f"questions, meta = build(Path('{assistant.DATA_DIR}'))\n"
+            "assert meta['count'] == len(questions) >= 200 and {q.difficulty for q in questions} == {'core', 'hard'}\n"
+            "print('Image files equal the slim runtime manifest; removed files are gone; the API, assistant and evaluation load offline')\n")
 
 
 def prepare(revision: str, output: Path) -> dict:

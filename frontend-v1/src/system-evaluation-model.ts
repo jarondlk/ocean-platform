@@ -11,7 +11,8 @@ export type Scores = Record<string, unknown> & {
   argument_checks?: Record<string, boolean>; context_recall?: boolean | null;
 };
 export type Item = {
-  id: string; category: string; lang: "en" | "ja"; question: string; answerable: boolean; expected: string[]; expected_tools: string[];
+  id: string; category: string; difficulty?: "core" | "hard"; history?: string[]; earlier_answers?: string[];
+  lang: "en" | "ja"; question: string; answerable: boolean; expected: string[]; expected_tools: string[];
   answer: string; answer_truncated: boolean; tool_calls: ToolCall[]; sources: (string | null)[]; seconds: number | null;
   outcome_error: string | null; scores: Scores;
   judge: { relevance?: number; completeness?: number; clarity?: number; abstained?: boolean; states_limits?: boolean; rationale?: string; error?: string } | null;
@@ -19,9 +20,9 @@ export type Item = {
 export type HistoryPoint = Record<string, number | string | null> & { generated_at: string; revision: string; model: string };
 export type Evaluation = {
   generated_at: string;
-  run: { revision: string; dirty: boolean; model: string; judge_model: string | null; questions: { version: string; count: number; sha256: string }; data_sha256: string; limited: boolean; wall_seconds: number; host: string };
+  run: { revision: string; dirty: boolean; model: string; judge_model: string | null; questions: { version: string; difficulty?: string; count: number; sha256: string }; data_sha256: string; limited: boolean; wall_seconds: number; host: string };
   summary: { primary: Record<string, Summary>; judged: Record<string, Summary>; operations: Record<string, number | null> };
-  breakdowns: { category: Breakdown; lang: Breakdown; source: Breakdown };
+  breakdowns: { difficulty?: Breakdown; category: Breakdown; lang: Breakdown; source: Breakdown };
   items: Item[];
   history: HistoryPoint[];
 };
@@ -96,7 +97,13 @@ export const CATEGORIES: Record<string, [string, string]> = {
   top_taxon: ["Most detected species", "最多検出種"], sst_mean: ["Sea-surface temperature", "海面水温"],
   ctd_count: ["CTD casts", "CTD観測数"], ctd_mean: ["CTD temperature", "CTD水温"], sample_taxa: ["Taxa in a sample", "試料中の分類群"],
   unanswerable: ["Outside the data", "データ外の質問"],
+  compare_places: ["Compare two places", "2地点の比較"], compare_years: ["Compare two years", "2年の比較"],
+  two_step: ["Two-step lookup", "2段階の検索"], warm_cool: ["Warmer vs cooler samples", "高水温・低水温の比較"],
+  peak_year: ["Peak year", "最も多い年"], ctd_filtered: ["CTD by depth or variable", "CTD（深度・項目指定）"],
+  sst_series: ["Daily SST coverage", "日別海面水温の欠測"], follow_up: ["Follow-up question", "続けての質問"],
+  misleading: ["Misleading question", "誤った前提の質問"],
 };
+export const DIFFICULTY: Record<string, [string, string]> = { core: ["Core (one lookup)", "基本（1回の検索）"], hard: ["Hard", "難問"] };
 export function categoryName(key: string, locale: Locale): string {
   const c = CATEGORIES[key];
   return c ? c[locale === "en" ? 0 : 1] : key;

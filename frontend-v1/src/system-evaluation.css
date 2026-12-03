@@ -88,3 +88,4 @@
   .se-detail dd { margin-bottom: 8px; }
   .se-metrics { grid-template-columns: 1fr; }
 }
+.se-earlier { margin-top: 6px; max-height: 160px; color: var(--muted, inherit); font-size: 0.95em; }

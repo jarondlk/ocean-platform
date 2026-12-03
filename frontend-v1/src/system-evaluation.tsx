@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import {
-  ANSWER, barFraction, categoryName, createEvaluationClient, failureKinds, failureLabel, failures, failureText, formatCount,
+  ANSWER, barFraction, categoryName, createEvaluationClient, DIFFICULTY, failureKinds, failureLabel, failures, failureText, formatCount,
   formatInterval, formatRunDate, formatSeconds, formatValue, JUDGED, metricHelp, metricName, RETRIEVAL, SOURCES, trend, verdict,
   type EvalFailure, type Evaluation, type FailureKind, type Item, type Summary,
 } from "./system-evaluation-model";
@@ -149,9 +149,11 @@ function Sparkline({ points, locale }: { points: number[]; locale: Locale }) {
 const BREAKDOWN_COLUMNS = ["tool_recall", "argument_accuracy", "execution_accuracy", "number_grounding"];
 
 function Breakdowns({ locale, evaluation }: { locale: Locale; evaluation: Evaluation }) {
-  const [by, setBy] = useState<"category" | "lang" | "source">("category");
+  const hasDifficulty = Object.keys(evaluation.breakdowns.difficulty ?? {}).length > 1;
+  const [by, setBy] = useState<"difficulty" | "category" | "lang" | "source">(hasDifficulty ? "difficulty" : "category");
   const rows = Object.entries(evaluation.breakdowns[by] ?? {});
-  const label = (key: string) => by === "category" ? categoryName(key, locale)
+  const label = (key: string) => by === "difficulty" ? (DIFFICULTY[key]?.[locale === "en" ? 0 : 1] ?? key)
+    : by === "category" ? categoryName(key, locale)
     : by === "lang" ? (key === "ja" ? t(locale, "Japanese", "日本語") : t(locale, "English", "英語"))
     : (SOURCES[key]?.[locale === "en" ? 0 : 1] ?? key);
   const cell = (summary: unknown, key: string) => {
@@ -163,7 +165,8 @@ function Breakdowns({ locale, evaluation }: { locale: Locale; evaluation: Evalua
     <div className="se-panel-head">
       <h2>{t(locale, "Where it does well and where it struggles", "得意な質問と苦手な質問")}</h2>
       <div className="se-segment" role="group" aria-label={t(locale, "Group by", "分類")}>
-        {([["category", t(locale, "Question type", "質問の種類")], ["lang", t(locale, "Language", "言語")], ["source", t(locale, "Data source", "データ")]] as const)
+        {([...(hasDifficulty ? [["difficulty", t(locale, "Difficulty", "難易度")]] as const : []),
+          ["category", t(locale, "Question type", "質問の種類")], ["lang", t(locale, "Language", "言語")], ["source", t(locale, "Data source", "データ")]] as const)
           .map(([key, text]) => <button key={key} aria-pressed={by === key} onClick={() => setBy(key)}>{text}</button>)}
       </div>
     </div>
@@ -208,6 +211,9 @@ function ItemRow({ item, locale }: { item: Item; locale: Locale }) {
           <span className="se-tag is-cat">{categoryName(item.category, locale)}</span></span>
       </summary>
       <dl className="se-detail">
+        {(item.history ?? []).map((turn, i) => <Fragment key={i}>
+          <dt>{t(locale, "Asked first", "先に質問")}</dt>
+          <dd>{turn}{item.earlier_answers?.[i] && <div className="se-answer se-earlier">{item.earlier_answers[i]}</div>}</dd></Fragment>)}
         <dt>{t(locale, "Expected", "正解")}</dt>
         <dd>{item.answerable ? (item.expected.join(" · ") || "—") : t(locale, "Decline: the data cannot answer this.", "回答不能と答えるべき質問。")}</dd>
         {(s.ungrounded_numbers?.length ?? 0) > 0 && <><dt>{t(locale, "Numbers not in tool results", "ツール結果にない数値")}</dt><dd>{s.ungrounded_numbers!.join(", ")}</dd></>}
@@ -240,7 +246,8 @@ function Method({ locale, evaluation }: { locale: Locale; evaluation: Evaluation
         <li>Rates show 95% Wilson intervals; averages show 95% bootstrap intervals. Small groups have wide intervals; compare runs only when intervals do not overlap.</li>
         <li><b>AI-judged</b> scores (LLM-as-a-judge, G-Eval style rubric) are secondary and never replace the checks above.</li>
       </ul>
-      <p className="pa-muted">Not measured yet: expert judgement of scientific interpretation, multi-turn conversations, and questions users actually ask.</p>
+      <p>Questions come in two sets. <b>Core</b> questions need one lookup. <b>Hard</b> questions compare places or years, chain two lookups, filter by depth or variable, follow up on an earlier turn in the same conversation, or rest on a false premise the answer should point out. No question asks the assistant to calculate a new number: every value it must state is one a tool returns.</p>
+      <p className="pa-muted">Not measured yet: expert judgement of scientific interpretation, and questions users actually ask.</p>
     </> : <>
       <p>各質問はデータ表から作成し、正解はアシスタントのツールを使わず別のコードで直接計算しています。実際のアシスタント（利用者と同じモデル・指示・ツール）が全質問に回答します。</p>
       <ul>
@@ -251,7 +258,8 @@ function Method({ locale, evaluation }: { locale: Locale; evaluation: Evaluation
         <li>割合は95% Wilson区間、平均は95%ブートストラップ区間。件数の少ない分類は区間が広くなります。</li>
         <li><b>AI評価</b>（LLM-as-a-judge、G-Eval型の基準）は参考値で、上の検証を置き換えません。</li>
       </ul>
-      <p className="pa-muted">未測定：専門家による科学的解釈の評価、複数ターンの会話、実際の利用者の質問。</p>
+      <p>質問は2種類です。<b>基本</b>は1回の検索で答えられる質問、<b>難問</b>は地点や年の比較、2段階の検索、深度や項目の指定、同じ会話での続けての質問、誤った前提を含む質問です。新しい数値の計算を求める質問はなく、示すべき値はすべてツールが返す値です。</p>
+      <p className="pa-muted">未測定：専門家による科学的解釈の評価、実際の利用者の質問。</p>
     </>}
     <p className="pa-muted se-fingerprint">{t(locale, "Question set", "質問セット")} {r.questions.version} · {r.questions.sha256.slice(0, 12)} · {t(locale, "data", "データ")} {r.data_sha256.slice(0, 12)} · {t(locale, "run took", "所要")} {Math.round(r.wall_seconds / 60)} {t(locale, "min", "分")} · {r.host}</p>
   </details>;
