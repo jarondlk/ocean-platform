@@ -30,7 +30,7 @@ headers. They must match `V1_PUBLIC_ORIGIN`, or the new revision fails with "Inv
 origin" (generation 110). Change all three together.
 
 Checked without signing in: `oceaninfobio.com/login` 200, `/v1/runtime` 401, `www.` and
-`beta.` 301 to the apex (path and query kept; the `Location` carries an explicit `:443`),
+`beta.` 301 to the apex (path and query kept; the explicit `:443` in `Location` was removed later on Dec 3 by setting `httpsRedirect: false`, since these requests already arrive over HTTPS),
 `legacy.oceaninfobio.com/login` 200, public DNS resolves the apex to `136.81.62.56`, and
 Google sign-in starts with the beta client and the apex callback. Checked signed in by the
 operator the same day: chat, saved chats, the catalogue and `/admin` work on the apex, and
@@ -147,6 +147,7 @@ settings back to `https://beta.oceaninfobio.com`.
 
 ## Phase 2 — afterwards
 
+- **Done Dec 3:** plain `http://` on any of the three hosts answers 301 to `https://oceaninfobio.com` with the same path and query (one hop; the `Location` shows `:443` because the scheme changes, which browsers handle). Resources: URL map `ocean-v1-beta-http-redirect`, proxy `ocean-v1-beta-http-proxy`, forwarding rule `ocean-v1-beta-http`. Originally planned as:
 - **Operator, optional:** answer plain `http://` with a redirect to HTTPS. This needs a second
   forwarding rule on the same IP. The first five rules share one hourly charge, so it adds
   little.
@@ -157,8 +158,8 @@ settings back to `https://beta.oceaninfobio.com`.
   gcloud compute forwarding-rules create ocean-v1-beta-http --global --load-balancing-scheme=EXTERNAL_MANAGED --network-tier=PREMIUM --address=136.81.62.56 --target-http-proxy=ocean-v1-beta-http-proxy --ports=80 --project=$P
   ```
 
-- **Operator:** after a few weeks, remove the `beta.` origin and redirect URI from the OAuth
-  client. Keep the `beta.` DNS zone and certificate as long as the redirect should work.
+- **Operator, from 2027-01-05:** remove the `beta.` origin and redirect URI from the OAuth
+  client (scheduled; not before, so bookmarked `beta.` sign-ins keep working). Keep the `beta.` DNS zone and certificate as long as the redirect should work.
 - **CLI (done Dec 3):** `https://oceaninfobio.com` is the packaged API host config value and
   the smoke default; START_HERE.md and STATUS.md updated. The invitation wording ("OCEAN
   beta") is unchanged while the site stays invite-only.
