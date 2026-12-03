@@ -43,7 +43,7 @@ Supply these only through separately reviewed runtime secret/config references:
 | `DEPLOYMENT_ENV` | `production` or `staging` |
 | `AUTH_MODE` | `required` |
 | `ENABLE_MOCK_LOGIN`, `PERSIST_LOCAL_CHAT` | Literal `false` |
-| `V1_PUBLIC_ORIGIN`, `AUTH_URL` | Exact `https://beta.oceaninfobio.com` |
+| `V1_PUBLIC_ORIGIN`, `AUTH_URL` | Exactly `https://oceaninfobio.com` (live since Dec 3) or `https://beta.oceaninfobio.com` |
 | `V1_API_ORIGIN` | Explicit `http://127.0.0.1:8000` API sidecar; no remote/ambient fallback |
 | `V1_AUTH_SECRET` | Independent random session secret, at least48non-whitespace characters |
 | `V1_INTERNAL_AUTH_SECRET` | Different independent API signing secret, at least48non-whitespace characters; same value supplied only to beta API verification |
@@ -57,7 +57,7 @@ are rejected. No password, DSN, signing seed or secret value belongs in source.
 The host's strict settings are loaded lazily at request time; a missing runtime
 configuration returns unavailable rather than using legacy/fixture defaults.
 
-The load balancer must preserve exact `Host: beta.oceaninfobio.com` and overwrite
+The load balancer must preserve the exact `Host` of the configured origin and overwrite
 untrusted forwarding headers. If present, `X-Forwarded-Host` must equal that host,
 `X-Forwarded-Proto` must be `https` and `X-Forwarded-Port` must be `443`; the
 ambiguous standardized `Forwarded` header is rejected. All state-changing requests,
