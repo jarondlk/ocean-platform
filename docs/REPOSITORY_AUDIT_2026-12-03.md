@@ -68,7 +68,36 @@ pinned by a receipt. **Needs a yes**, since it changes the project's front-door 
 
 ## Kept on purpose
 
-- `codex/assistant-runtime` and its commit `c61356b`: the base of every slim API image.
+- Commit `c61356b`, the base of every slim API image: kept by the tag `archive/codex/assistant-runtime` since the branch cleanup below.
 - Database jobs (`db-migrate` and the others), the enrollment job, service accounts, secrets
   and every database table, as decided on Dec 2.
 - `README.md`, `handoff.md` and the October audit files, which receipts pin.
+
+## Branch cleanup — done Dec 3 (owner approved)
+
+Only `overhaul` and `main` remain as working branches. Each unmerged branch was kept as an
+annotated tag `archive/<branch>` on GitHub (checked against the branch tip), then deleted
+locally and on GitHub. Restore one with `git branch <branch> archive/<branch>`.
+
+| Archived as tag | Tip | What it was |
+|---|---|---|
+| `archive/cop17-demo` | `aec4397a` | COP17 demo site (37 commits not in `overhaul`) |
+| `archive/codex/assistant-runtime` | `c61356bb` | Base runtime of every slim API image (`BASE_RUNTIME`) |
+| `archive/codex/daily-limit-runtime` | `35c98c28` | Daily-limit runtime (research path) |
+| `archive/codex/readable-answers-runtime` | `8f3aee40` | Readable-answers runtime (research path) |
+| `archive/codex/run-order-runtime` | `f6f1c0be` | Run-order runtime (research path) |
+| `archive/codex/table-count-questions` | `13602353` | Unfinished CTD/metagenome count questions (local only) |
+| `archive/claude/b3-packager-supersessions` | `839a4109` | B3 packager fix (local only; research path) |
+
+Deleted without a tag, already merged: `claude/fervent-ptolemy-7e69cc`. Removed worktrees, all
+without uncommitted changes: the two Codex worktrees (`cop17-demo`, and the detached
+`ocean-v073-release` at `5086c263`, which tag `v0.7.6` keeps), the merged Claude worktree, one
+scratchpad worktree and one stale entry.
+
+Left for the owner:
+
+- `gcp` on GitHub (Oct 9, fully merged into `main`) is a protected branch; GitHub refused the
+  deletion. Remove its protection rule in the repository settings, then delete it.
+- `fix/ci-postgres16-clients` and the three `dependabot/*` branches stay with their open PRs
+  (#141–#144) until the branch-of-record decision (A1).
+
