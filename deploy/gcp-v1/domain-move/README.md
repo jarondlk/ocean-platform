@@ -23,7 +23,7 @@ Phases 0 and 1 are done. What changed, so it can be undone:
 | DNS zone `oceaninfobio-com` | Apex A `136.81.62.56` (was 216.239.32.21, .34.21, .36.21, .38.21); apex AAAA removed (was 2001:4860:4802:32/34/36/38::15); `www` A `136.81.62.56`; `legacy` CNAME `ghs.googlehosted.com.`; certificate DNS-authorization CNAMEs | Restore the old A and AAAA records |
 | Beta load balancer | Certificate `ocean-v1-apex-cert` (apex and www) in map entries `ocean-v1-apex-entry`, `ocean-v1-www-entry`; URL map at step 4 | Import `url-map.step1-both-hosts.json` |
 | `ocean-v1-beta-serving` | Generation 111, revision `ocean-v1-beta-serving-apex2-d13e5b0`: `V1_PUBLIC_ORIGIN`, `AUTH_URL` and the frontend startup probe headers set to `oceaninfobio.com` | Update back to generation 109's settings (all three) |
-| Sign-in clients | Beta: redirect URI on the apex. Legacy: origin and redirect URI on `legacy.` | Old entries were kept |
+| Sign-in clients | Beta: redirect URI on the apex. Legacy: origin and redirect URI on `legacy.` | Old legacy entries were kept; the beta client's `beta.` redirect URI was removed later on Dec 3 (re-add `https://beta.oceaninfobio.com/api/auth/callback/google` to undo) |
 
 **Lesson:** the frontend container's startup probe sends `Host` and `X-Forwarded-Host`
 headers. They must match `V1_PUBLIC_ORIGIN`, or the new revision fails with "Invalid v1
@@ -158,8 +158,10 @@ settings back to `https://beta.oceaninfobio.com`.
   gcloud compute forwarding-rules create ocean-v1-beta-http --global --load-balancing-scheme=EXTERNAL_MANAGED --network-tier=PREMIUM --address=136.81.62.56 --target-http-proxy=ocean-v1-beta-http-proxy --ports=80 --project=$P
   ```
 
-- **Operator, from 2027-01-05:** remove the `beta.` origin and redirect URI from the OAuth
-  client (scheduled; not before, so bookmarked `beta.` sign-ins keep working). Keep the `beta.` DNS zone and certificate as long as the redirect should work.
+- **Done Dec 3 (brought forward from 2027-01-05):** the `beta.` redirect URI was removed from the beta
+  OAuth client (it had no `beta.` JavaScript origin). Every `beta.` request, sign-in and callback paths
+  included, is redirected to the apex by the load balancer before it reaches the app, so sign-in only
+  ever uses the apex callback and the entry was unused. Keep the `beta.` DNS zone and certificate as long as the redirect should work.
 - **CLI (done Dec 3):** `https://oceaninfobio.com` is the packaged API host config value and
   the smoke default; START_HERE.md and STATUS.md updated. The invitation wording ("OCEAN
   beta") is unchanged while the site stays invite-only.
