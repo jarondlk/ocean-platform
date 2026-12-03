@@ -45,7 +45,7 @@ SCHEMA = {
 
 _DECLINE = re.compile(
     r"(cannot|can't|can not|unable to|not able to|isn't available|is not available|not available|no data|"
-    r"does not (?:contain|include|cover|have)|doesn't (?:contain|include|cover|have)|outside (?:the|what)|"
+    r"(?:does|do) not (?:contain|include|cover|have|track|record|hold|collect|measure)|(?:doesn|don)'t (?:contain|include|cover|have|track|record|hold|collect|measure)|outside (?:the|what)|"
     r"not (?:in|part of) the data|there (?:are|is|were|was) no (?:\w+ ){0,4}(?:samples?|data|records?|sites?|values?|measurements?)|"
     r"\bno (?:\w+ ){0,3}(?:can|could) |"
     r"^(?:0|zero|none) (?:\w+ ){0,2}(?:samples?|casts?|records?|measurements?)\b|"

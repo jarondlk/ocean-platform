@@ -1,7 +1,17 @@
-# Proposed: system evaluation as a beta Cloud Run job
+# System evaluation as a beta Cloud Run job
 
-Status: **proposed, not approved or applied.** Nothing below exists yet. The CLI identity
-cannot create any of it, and it must not try.
+Status: **approved and applied on 2026-12-03 JST** by the operator with their own login,
+using `apply_evaluation_job.sh` and the API image
+`snapshot-api@sha256:4a6830f98f57c187ba9aefe2ee3599c4d4a615c09d46f1b57a897fd57c469e3e`.
+
+Verification:
+- The CLI identity's job permissions read back as `run.jobs.get`, `run.jobs.run`,
+  `run.jobs.update` and `run.executions.get`; `run.jobs.delete` and `run.jobs.setIamPolicy`
+  are denied, and it has no access to the results bucket.
+- Service generation 106 (`ocean-v1-beta-serving-evalgcs-202afbe`) added only
+  `OCEAN_EVALUATION_RESULTS` to the API container.
+- The first execution, `ocean-v1-beta-evaluation-l5llm`, succeeded in about 6 minutes (208 questions,
+  no failed requests) and wrote the results object, which the admin page now shows.
 
 Goal: run the system evaluation (`python -m evaluation.system.run`) in the cloud rather than on
 the operator's Mac. Write each run to Cloud Storage, and have the admin page read that object
@@ -47,8 +57,7 @@ No other identity, role or resource changes are requested. Specifically, none of
 1. Update the service's API container environment with
    `OCEAN_EVALUATION_RESULTS=gs://ocean-v1-beta-20261101-evaluation/system/system_evaluation.json`.
    Leave every other setting unchanged. The page then shows the newest cloud run, cached for 5 minutes.
-2. Seed the bucket by uploading the latest local results file to that object. The CLI identity has
-   no write access to this bucket, so either the first job run does this or the operator uploads once.
+2. Seed the bucket by uploading the latest local results file to that object (done by the script).
 3. Run the job on request:
    `./scripts/gcloud_beta.sh run jobs execute ocean-v1-beta-evaluation --project ocean-v1-beta-20261101 --region asia-northeast1`.
 
