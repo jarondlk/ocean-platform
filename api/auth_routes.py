@@ -16,6 +16,7 @@ from api.auth import (
     VALID_USER_STATUSES,
     get_current_user,
     normalize_email,
+    visible_permissions,
 )
 from api.schemas import (
     CurrentUserResponse,
@@ -67,7 +68,7 @@ def me(user: CurrentUser = Depends(get_current_user)) -> CurrentUserResponse:
         role=user.role,
         account_type=user.account_type,
         status=user.status,
-        permissions=sorted(user.permissions),
+        permissions=sorted(visible_permissions(user.permissions)),
     )
 
 
