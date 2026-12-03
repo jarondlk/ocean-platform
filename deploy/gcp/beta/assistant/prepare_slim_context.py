@@ -32,7 +32,7 @@ import prepare_api_context as answers  # noqa: E402
 import prepare_context as assistant  # noqa: E402
 
 BASE_IMAGE = answers.REGISTRY + "@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
-BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"
+BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"  # kept by tag archive/codex/assistant-runtime
 ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent", "evaluation.system.run")
 
 
