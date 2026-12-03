@@ -22,21 +22,9 @@ def test_linux_sqlalchemy_greenlet_dependency_is_explicitly_locked() -> None:
     runtime_input = (PROJECT_ROOT / "requirements/runtime.in").read_text()
     input_version = _locked_version(runtime_input, "greenlet")
     assert input_version >= (3, 5, 5)
-    for dependency_set in ("runtime", "dev", "analysis", "archive"):
+    for dependency_set in ("runtime", "dev", "analysis"):
         lock = (PROJECT_ROOT / f"requirements/{dependency_set}.txt").read_text()
         assert _locked_version(lock, "greenlet") == input_version, dependency_set
-
-
-def test_archive_gitpython_security_floor_is_explicitly_locked() -> None:
-    """Keep the archived Streamlit app above the GitPython advisory range."""
-    archive_input = (PROJECT_ROOT / "requirements/archive.in").read_text()
-    archive_lock = (PROJECT_ROOT / "requirements/archive.txt").read_text()
-
-    input_version = _locked_version(archive_input, "gitpython")
-    lock_version = _locked_version(archive_lock, "gitpython")
-
-    assert input_version == lock_version
-    assert input_version >= (3, 1, 62)
 
 
 def test_current_dependency_inputs_and_locks_exclude_nltk() -> None:

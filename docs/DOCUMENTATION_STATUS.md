@@ -196,9 +196,6 @@ instructions:
 - [`GCP_RESOURCE_AUDIT.md`](GCP_RESOURCE_AUDIT.md);
 - the deployment-record sections in
   [`PROVENANCE_SNAPSHOT_RUNBOOK.md`](PROVENANCE_SNAPSHOT_RUNBOOK.md);
-- [`archive/README.md`](../archive/README.md) and
-  [`archive/legacy-streamlit/README.md`](../archive/legacy-streamlit/README.md),
-  which correctly label retired application code.
 
 ## Active documents with historical sections
 
