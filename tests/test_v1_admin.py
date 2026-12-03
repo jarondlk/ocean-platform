@@ -8,7 +8,10 @@ from sqlalchemy.exc import ProgrammingError
 
 from api import v1_admin_routes
 from db.app_models import AppUser, AuditEvent, UserInvitation
-from tests.test_v1_host import app, headers, independent  # noqa: F401  (fixture)
+from tests import test_v1_host
+from tests.test_v1_host import app, headers
+
+independent = test_v1_host.independent  # shared pytest fixture
 
 URL = 'http://127.0.0.1:8000'
 

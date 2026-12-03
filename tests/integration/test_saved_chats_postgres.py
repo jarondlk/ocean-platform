@@ -79,7 +79,8 @@ def test_saved_chat_routes_on_postgres(account):
     chat = {"id": "cpg-route", "title": "Fish", "archived": False, "created": 1, "updated": 5,
         "messages": [{"role": "user", "text": "日本の魚"}, {"role": "assistant", "text": "a", "status": "done", "sources": [{"name": "ANEMONE", "url": None}]}]}
     with TestClient(app) as client:
-        post = lambda name, body: client.post("/research/assistant/chats/" + name, json=body)
+        def post(name, body):
+            return client.post("/research/assistant/chats/" + name, json=body)
         assert post("save", chat).json()["saved"] is True
         assert post("save", {**chat, "updated": 4}).json()["saved"] is False
         assert post("save", {**chat, "updated": 6, "title": "Fish 2"}).json()["saved"] is True
