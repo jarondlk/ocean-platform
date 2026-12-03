@@ -62,7 +62,7 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 
 | Step | Owner | Done when |
 |---|---|---|
-| Decide the branch of record: make `overhaul` the default branch, or merge it into `main` | You | Dependabot scans the beta's dependencies; PRs #141–#144 merged or closed |
+| Decide the branch of record: make `overhaul` the default branch, or merge it into `main` | You | **Done Dec 3:** `main` holds v1 and is the only branch; Dependabot scans it. Dec 3 also removed the unused archived Streamlit app and its `archive` dependency set and moved the `analysis` set to Pillow 13, clearing the Dependabot alerts (none of these sets is in a deployed image) |
 | Prune Artifact Registry by hand (pruned Dec 3 to 17 images: in use, rollback, pinned build bases); an age-based policy would delete pinned bases | CLI | Repository holds only images in use, named for rollback or pinned |
 | Decide whether deployment receipts restart, or STATUS.md plus `docs/assistant/` records are the practice | You | START_HERE.md states one rule |
 | Remove legacy-only modules once the legacy site is retired | CLI | **Done Dec 3** ([PR #155](https://github.com/jarondlk/ocean-platform/pull/155)): the legacy frontend, `api/main.py` and every Python module that nothing in v1 imports (found by an import graph from the v1 entry points), their tests and the legacy deploy templates are gone; the legacy site builds from tag `v0.7.8-legacy`. Tests green |
@@ -72,6 +72,5 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 
 1. Who reviews the answers and the source register, and when?
 2. Who are the first beta users, and which roles do they need?
-3. Which branch is the branch of record?
-4. Should the evaluation job run on a schedule?
-5. Restart deployment receipts, or keep the current records?
+3. Should the evaluation job run on a schedule?
+4. Restart deployment receipts, or keep the current records?
