@@ -5,12 +5,12 @@
 
 | | Legacy site (v0.7.x) | OCEAN v1 beta |
 |---|---|---|
-| URL | oceaninfobio.com, moving to legacy.oceaninfobio.com | beta.oceaninfobio.com, moving to oceaninfobio.com ([runbook](deploy/gcp-v1/domain-move/README.md)) |
+| URL | legacy.oceaninfobio.com | oceaninfobio.com (`beta.` and `www.` redirect; [runbook](deploy/gcp-v1/domain-move/README.md)) |
 | Branch / release | archived as tag `v0.7.8-legacy` | `main`, release `v1.0.0` |
 | Frontend | `frontend/` (Next.js) | `frontend-v1/` (Next.js, EN/JA) |
 | API entry | `api/main.py` | `api/v1_host.py` |
-| Cloud project | legacy project | `ocean-v1-beta-20261101` (Tokyo) |
-| Status | archived; LLM features off once moved | invite-only |
+| Cloud project | `data-infra-infobio` | `ocean-v1-beta-20261101` (Tokyo) |
+| Status | archived; LLM features off | invite-only |
 
 Both apps share `db/`, `schema/`, `ingestion/` and `config.py`. The beta runs
 `api/v1_host.py` as the `api` container of the Cloud Run service
