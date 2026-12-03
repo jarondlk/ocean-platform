@@ -45,7 +45,7 @@ Owners and order are in [USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 - **Scientific review** of the eDNA taxa, the chat's definitions and the source register (no entry reviewed yet).
 - **Source facts:** licences, the ANEMONE citation and the CTD and metagenome creators are not recorded.
 - **CodeQL:** 0 open alerts. On Dec 3, 37 clear-text-password alerts in archived `docs/plans` evidence were dismissed as won't-fix and the one in `deploy/gcp/beta/operator/operator.py` as a false positive (all error messages are literals; results are metadata). Default setup cannot exclude paths, so new evidence copies under `docs/` may raise alerts again.
-- **Domain move follow-ups** (signed-in check passed Dec 3; HTTP→HTTPS redirect and the `:443` in redirects done Dec 3): remove the `beta.` entries from the sign-in client from 2027-01-05 ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).
+- **Domain move follow-ups:** none left. Signed-in check passed, HTTP→HTTPS redirect and the `:443` in redirects fixed, and the unused `beta.` redirect URI removed from the sign-in client, all Dec 3 ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).
 - **Evaluation:** the job must follow each API release; the refusal check relies on a phrase list and should also count the AI judge's verdict. No schedule yet.
 - **Deployment records:** receipts stopped on Nov 30; decide whether to restart them or keep STATUS.md plus `docs/assistant/` records.
 
