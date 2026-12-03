@@ -14,7 +14,10 @@ function load(file: string, deps: Record<string, unknown> = {}) {
   return module.exports;
 }
 const markdown = load("markdown.tsx", { "./markdown-inline": load("markdown-inline.ts") });
-const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts"), "./chat-sync": load("chat-sync.ts"), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts") });
+const ednaModel = load("edna-model.ts");
+const figures = load("answer-figures.ts", { "./edna-model.ts": ednaModel });
+const figureView = load("answer-figures-view.tsx", { "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel }), "./edna-model": ednaModel, "./answer-figures": figures });
+const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts"), "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
@@ -60,4 +63,19 @@ test("home offers the chat, the catalogue, example questions and the data figure
   }
   const off = renderToStaticMarkup(React.createElement(home.HomeView, { locale: "en", onAsk() {}, onBrowse() {}, canAsk: false, canBrowse: false }));
   assert.equal((off.match(/disabled=""/g) ?? []).length, 2 + chat.EXAMPLES.length);
+});
+
+test("answer figures draw the tool counts with labels in both languages", () => {
+  const share = { kind: "share", by: "month", taxon: "Engraulis japonicus", columns: [{ key: "6", samples: 4, detected: 1 }, { key: "7", samples: 2, detected: 2 }] };
+  const map = { kind: "map", taxon: null, points: [{ label: "Asamushi", lat: 40.9, lon: 140.86, samples: 3 }] };
+  const sst = { kind: "sst", area: "Mutsu Bay", by: "month", points: [{ period: "2020-06", mean_c: 18.2 }, { period: "2020-07", mean_c: 21.4 }] };
+  const en = renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures([share, map, sst]), locale: "en" }));
+  assert.match(en, /Share of samples with Engraulis japonicus, by calendar month/);
+  assert.match(en, /Jun.*25%|25%.*Jun/s);
+  assert.match(en, /Asamushi: 3 samples/);
+  assert.match(en, /Mean satellite sea-surface temperature at Mutsu Bay/);
+  assert.match(en, /not written by the AI model/);
+  const ja = renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures([share]), locale: "ja" }));
+  assert.match(ja, /6月/);
+  assert.equal(renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: [], locale: "en" })), "");
 });

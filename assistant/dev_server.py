@@ -19,7 +19,7 @@ import uvicorn
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from api import assistant_routes, chat_store_routes, source_register_routes
+from api import assistant_routes, chat_store_routes, edna_routes, source_register_routes
 from api.rate_limit import InMemoryRateLimiter
 from db.app_models import AssistantChat
 
@@ -40,6 +40,7 @@ async def local_user(request, call_next):
 app.include_router(assistant_routes.router)
 app.include_router(chat_store_routes.router)
 app.include_router(source_register_routes.router)
+app.include_router(edna_routes.router)
 
 if __name__ == "__main__":
     os.environ.setdefault(assistant_routes.DATA_ENV, "data/assistant")
