@@ -94,10 +94,16 @@ without uncommitted changes: the two Codex worktrees (`cop17-demo`, and the deta
 `ocean-v073-release` at `5086c263`, which tag `v0.7.6` keeps), the merged Claude worktree, one
 scratchpad worktree and one stale entry.
 
-Left for the owner:
+Finished later the same day (owner approved):
 
-- `gcp` on GitHub (Oct 9, fully merged into `main`) is a protected branch; GitHub refused the
-  deletion. Remove its protection rule in the repository settings, then delete it.
-- `fix/ci-postgres16-clients` and the three `dependabot/*` branches stay with their open PRs
-  (#141–#144) until the branch-of-record decision (A1).
+- `gcp` (fully merged into `main`) had a classic branch-protection rule that blocked deletion.
+  The rule was removed and the branch deleted; `main`'s ruleset is unchanged.
+- The open PRs into `main` blocked each other: #142 failed the npm audit that #141 fixed, and
+  #141 failed the PostgreSQL check that #142 fixed. #141's Next.js 15.5.29 bump was added to
+  #142, which was merged with every check passing (`b45c19af`); #141 was closed as included.
+  #143 (GitHub Actions) was merged. Dependabot replaced #144 with #145 (12 legacy frontend
+  updates), merged after a rebase with every check passing. No deploy workflow runs on `main`,
+  so the live legacy site is unchanged.
 
+The repository now has only `main` and `overhaul` and no open PRs. A1 (which branch is the
+default) is still open.
