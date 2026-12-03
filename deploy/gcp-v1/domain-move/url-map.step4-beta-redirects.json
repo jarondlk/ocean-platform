@@ -56,7 +56,7 @@
    "name": "to-apex",
    "defaultUrlRedirect": {
     "hostRedirect": "oceaninfobio.com",
-    "httpsRedirect": true,
+    "httpsRedirect": false,
     "redirectResponseCode": "MOVED_PERMANENTLY_DEFAULT",
     "stripQuery": false
    }
