@@ -2,8 +2,8 @@
 
 `main` holds OCEAN v1 (release `v1.0.0`). The legacy v0.7 code was removed
 from `main` on Dec 3; it lives on in tag `v0.7.8-legacy`, which the legacy site
-is built from. Read this page first; the long `README.md` describes the legacy
-site and is intentionally left unchanged.
+is built from. Read this page first; `README.md` is the public overview of v1
+(the legacy README is kept in that tag).
 
 | | Legacy site (v0.7.x) | OCEAN v1 beta |
 |---|---|---|
@@ -28,9 +28,13 @@ An invite-only site for Miyagi coastal monitoring data, signed in with Google:
   Japanese from ANEMONE eDNA, MUR satellite sea-surface temperature and CTD
   profiles through read-only tools, and shows its sources and limits. Chats
   are saved per account. While an answer is prepared it shows a live time
-  estimate.
+  estimate. Answers can carry charts and maps built from the tool results
+  (`assistant/figures.py`), never from model text.
 - **Context Catalog** — every sealed collection, with an overview, a map,
-  dataset pages and plain-language source records (`catalogue_sources/`).
+  dataset pages and plain-language source records (`catalogue_sources/`),
+  plus a page for each eDNA site and taxon (`assistant/edna_pages.py`).
+  The About page lists data release notes
+  (`catalogue_sources/data_releases.json`).
 - **Admin** — People & access (invitations, roles, suspension) and System
   evaluation (the latest run of the evaluation set, `evaluation/system/`).
 
@@ -92,8 +96,8 @@ To run the evaluation set locally (billable model calls):
 ## Rules worth knowing
 
 - Do not rewrite history: receipts and records cite commit IDs.
-- Do not edit files pinned by receipts (for example the root `README.md`,
-  `handoff.md` and the October audit files); check
+- Do not edit files pinned by receipts (for example `handoff.md` and the
+  October audit files); check
   [EVIDENCE_ARCHIVE.md](docs/plans/ocean-v1/EVIDENCE_ARCHIVE.md) first.
 - The beta CLI identity may read resources and logs, build images, update
   `ocean-v1-beta-serving`, and update and run the `ocean-v1-beta-evaluation`
