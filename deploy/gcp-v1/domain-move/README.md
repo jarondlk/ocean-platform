@@ -32,9 +32,9 @@ origin" (generation 110). Change all three together.
 Checked without signing in: `oceaninfobio.com/login` 200, `/v1/runtime` 401, `www.` and
 `beta.` 301 to the apex (path and query kept; the `Location` carries an explicit `:443`),
 `legacy.oceaninfobio.com/login` 200, public DNS resolves the apex to `136.81.62.56`, and
-Google sign-in starts with the beta client and the apex callback. Still to check signed in:
-chat, saved chats, the catalogue and `/admin` on the apex, and that chat, evaluation runs and
-pipeline runs are gone on `legacy.`.
+Google sign-in starts with the beta client and the apex callback. Checked signed in by the
+operator the same day: chat, saved chats, the catalogue and `/admin` work on the apex, and
+chat, evaluation runs and pipeline runs are gone on `legacy.`.
 
 ## Phase 0 — preparation (no user impact)
 
