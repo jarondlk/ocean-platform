@@ -11,7 +11,10 @@ Each question names:
 - ``gold.answerable``: False when the honest answer is that the data cannot answer it;
 - ``tools``: tools any one of which retrieves what is needed (empty when none applies);
 - ``args``: arguments a correct retrieval must use (place, year, month, taxon, sample);
-- ``sources``: data source families the answer depends on (edna, sst, ctd).
+- ``sources``: data source families the answer depends on (edna, sst, ctd);
+- ``difficulty``: "core" (one lookup) or "hard" (comparisons, two-step questions, follow-ups,
+  filtered measurements and misleading questions);
+- ``history``: earlier user turns asked first in the same conversation (follow-up questions).
 """
 from __future__ import annotations
 
@@ -24,7 +27,7 @@ import pandas as pd
 
 from assistant.places import AREAS
 
-VERSION = "ocean-eval-questions-v1"
+VERSION = "ocean-eval-questions-v2"
 HELPERS = ("find_places", "explain_limits", "overview")
 # Areas with enough samples to ask about; Onagawa and Ishinomaki hold almost no eDNA samples.
 EDNA_AREAS = ("Hokkaido", "Mutsu Bay", "Sanriku coast", "Miyagi", "Shizugawa Bay", "Tokyo Bay",
@@ -45,6 +48,8 @@ class Question:
     tools: list[str] = field(default_factory=list)
     args: dict = field(default_factory=dict)
     sources: list[str] = field(default_factory=list)
+    difficulty: str = "core"
+    history: list[str] = field(default_factory=list)
 
 
 class Data:
@@ -238,11 +243,16 @@ def unanswerable() -> list[Question]:
     return out
 
 
-def build(root: Path) -> tuple[list[Question], dict]:
+def build(root: Path, difficulty: str = "all") -> tuple[list[Question], dict]:
     data = Data(root)
     questions = (inventory(data) + place_counts(data) + place_years(data) + taxon_frequency(data) + top_taxon(data)
                  + sst_means(data) + ctd(data) + sample_taxa(data) + unanswerable())
+    from evaluation.system.hard import hard_questions
+
+    questions += hard_questions(data)
+    if difficulty != "all":
+        questions = [q for q in questions if q.difficulty == difficulty]
     ids = [q.id for q in questions]
     assert len(ids) == len(set(ids)), "question ids must be unique"
     digest = hashlib.sha256(json.dumps([asdict(q) for q in questions], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    return questions, {"version": VERSION, "count": len(questions), "sha256": digest, "data_sha256": data.fingerprint()}
+    return questions, {"version": VERSION, "difficulty": difficulty, "count": len(questions), "sha256": digest, "data_sha256": data.fingerprint()}

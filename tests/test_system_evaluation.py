@@ -5,6 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from evaluation.system import metrics, run
@@ -67,6 +68,13 @@ def test_abstention_keywords():
     assert abstained_by_keywords("The data cannot answer this; it does not include salinity.")
     assert abstained_by_keywords("このデータでは答えられません。対象外です。")
     assert not abstained_by_keywords("Detected in 31 of 120 samples (26%).")
+    assert abstained_by_keywords("There are no eDNA samples or survey sites from Lake Biwa in the data.")
+    assert abstained_by_keywords("2030年の試料は0件です（データが存在しません）。")
+    assert not abstained_by_keywords("There are 213 samples from Hokkaido in 2021.")
+    assert abstained_by_keywords("0 eDNA samples were collected in Hokkaido in 2030.")
+    assert abstained_by_keywords("**No eDNA result can prove that warming caused it.**")
+    # a caveat after the direct answer is not a refusal
+    assert not abstained_by_keywords("51件中50件で検出されました。\n\n### 注意点\n- 存在量ではありません。")
 
 
 # -- scoring one question ----------------------------------------------------
@@ -153,11 +161,11 @@ def test_question_set_is_stable_and_gold_matches_tools():
 
 def test_runner_writes_results_and_history(tmp_path, monkeypatch):
     questions = [run_question(QUESTION), run_question(UNANSWERABLE)]
-    monkeypatch.setattr(run, "build", lambda root: (questions, {"version": "v", "count": 2, "sha256": "ab" * 32,
+    monkeypatch.setattr(run, "build", lambda root, difficulty="all": (questions, {"version": "v", "count": 2, "sha256": "ab" * 32,
                                                                  "data_sha256": "cd" * 32}))
     answers = {QUESTION["text"]: outcome("The mean was 11.4 °C.", calls=[{"name": "sst_summary", "args": {"place": "Hokkaido", "years": [2021]}}],
                                          results=[{"mean": 11.36}], sources=[{"id": "mur-sst-erddap"}])}
-    monkeypatch.setattr(run.Runner, "ask", lambda self, text: answers.get(text, outcome("That cannot be answered from the data.")))
+    monkeypatch.setattr(run.Runner, "ask", lambda self, text, history=(): answers.get(text, outcome("That cannot be answered from the data.")))
     monkeypatch.setattr(run.Runner, "judge", lambda self, q, a: {"relevance": 5, "completeness": 4, "clarity": 5,
                                                                  "abstained": not q["gold"]["answerable"],
                                                                  "states_limits": True, "rationale": "ok"})
@@ -169,7 +177,7 @@ def test_runner_writes_results_and_history(tmp_path, monkeypatch):
     primary = document["summary"]["primary"]
     assert primary["execution_accuracy"]["value"] == 1.0 and primary["abstention_correct"]["value"] == 1.0
     assert primary["consistent"]["n"] == 1 and document["summary"]["judged"]["completeness"]["value"] == 4.0
-    assert set(document["breakdowns"]) == {"category", "lang", "source"}
+    assert set(document["breakdowns"]) == {"difficulty", "category", "lang", "source"}
 
 
 def run_question(d):
@@ -181,3 +189,95 @@ def run_question(d):
 
 def test_question_dataclass_round_trips():
     assert asdict(run_question(QUESTION))["gold"]["numbers"][0]["value"] == 11.36
+
+
+# -- harder questions --------------------------------------------------------------
+
+def test_argument_checks_for_comparisons_and_year_groups():
+    calls = [{"name": "list_samples", "args": {"place": "Hokkaido"}}, {"name": "find_places", "args": {"name": "Okinawa"}},
+             {"name": "sst_summary", "args": {"place": "Hokkaido"}},
+             {"name": "detection_frequency", "args": {"place": "Miyagi", "group_by": "year", "date_from": "2020-01-01"}}]
+    assert metrics.argument_checks({"places": ["Hokkaido", "Okinawa"], "years": [2020, 2022]}, calls) == {
+        "places": True, "years": True}
+    assert metrics.argument_checks({"places": ["Hokkaido", "Tokyo Bay"]}, calls) == {"places": False}
+    assert metrics.argument_checks({"year": 2021}, calls[3:]) == {"year": True}
+    assert metrics.argument_checks({"year": 2019}, calls[3:]) == {"year": False}  # grouped, but filtered from 2020
+    assert metrics.argument_checks({"year": 2021}, calls[:1]) == {"year": False}  # no year at all
+
+
+@needs_data
+def test_hard_gold_matches_tools():
+    from assistant.tools import OceanData, Tools
+    from evaluation.system.questions import build
+
+    questions, meta = build(DATA, "hard")
+    assert meta["count"] == len(questions) >= 60 and {q.difficulty for q in questions} == {"hard"}
+    assert any(q.history for q in questions) and all(len(q.history) == 1 for q in questions if q.category == "follow_up")
+    tools = Tools(OceanData(DATA))
+    checked = set()
+    for q in questions:
+        if q.lang != "en":
+            continue
+        a, results = q.args, []
+        if q.category == "compare_places":
+            results = [tools.list_samples(place=p, limit=1) for p in a["places"]]
+        elif q.category == "compare_years":
+            results = [tools.sst_summary(place=a["place"], years=a["years"])]
+        elif q.category == "two_step":
+            first, second = a["places"]
+            top = next(t for t in tools.detection_frequency(place=first, top=20)["top_taxa"] if t["rank"] == "species")
+            assert top["taxon"] == q.gold["mentions"][0], (q.id, top)
+            results = [top, tools.detection_frequency(place=second, taxon=top["taxon"])]
+        elif q.category == "warm_cool":
+            results = [tools.compare_by_sst(taxon=a["taxon"], place=a["place"])]
+        elif q.category == "peak_year":
+            results = [tools.detection_frequency(place=a["place"], taxon=a["taxon"], group_by="year")]
+        elif q.category == "ctd_filtered":
+            depth = 10 if "top" in q.text else None
+            variable = "temperature_c" if "temperature" in q.text else ("salinity" if "salinity" in q.text else "do_mg_l")
+            month = a["month"]
+            end = (pd.Timestamp(month + "-01") + pd.offsets.MonthEnd(0)).strftime("%Y-%m-%d")
+            results = [tools.ctd_profiles(area=a["area"], date_from=month + "-01", date_to=end, variable=variable,
+                                          depth_max_m=depth)]
+        elif q.category == "sst_series":
+            y = a["year"]
+            r = tools.area_sst_series(place=a["place"], date_from=f"{y}-01-01", date_to=f"{y}-12-31", group_by="year")
+            results = [{"days": r["days_with_sst"], "missing": r["missing_days"]}]
+        elif q.category == "follow_up":
+            y = a["year"]
+            if "taxon" in a:
+                results = [tools.detection_frequency(place=a["place"], taxon=a["taxon"], years=[y])]
+            else:
+                results = [tools.list_samples(place=a["place"], years=[y], limit=1)]
+        else:
+            continue
+        pool = metrics.numbers_in_results(results)
+        for n in q.gold["numbers"]:
+            assert metrics.results_hold(pool, n["value"], n["tolerance"]) or n["value"] == 0, (q.id, n, str(results)[:400])
+        checked.add(q.category)
+    assert checked == {"compare_places", "compare_years", "two_step", "warm_cool", "peak_year", "ctd_filtered",
+                       "sst_series", "follow_up"}
+
+
+def test_follow_up_asks_earlier_turns_first(monkeypatch):
+    seen = []
+
+    class FakeAssistant:
+        functions = {}
+
+        @staticmethod
+        def history(messages):
+            return list(messages)
+
+        def stream(self, history, text):
+            seen.append((len(history), text))
+            yield {"type": "done", "answer": f"answer to {text}", "tool_calls": [{"name": "list_samples", "args": {}}],
+                   "sources": [], "model_calls": 1, "seconds": 0.5, "usage": {"input_tokens": 3, "output_tokens": 1}}
+
+    runner = run.Runner(DATA, judge=False)
+    monkeypatch.setattr(runner, "_assistant", lambda: FakeAssistant())
+    runner.local.results = []
+    out = runner.ask("And in 2021?", ["How many in Hokkaido?"])
+    assert seen == [(0, "How many in Hokkaido?"), (2, "And in 2021?")]
+    assert out["answer"] == "answer to And in 2021?" and out["earlier_answers"] == ["answer to How many in Hokkaido?"]
+    assert out["usage"] == {"input_tokens": 6, "output_tokens": 2} and out["model_calls"] == 2

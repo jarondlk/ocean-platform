@@ -52,7 +52,8 @@ How to answer:
 def _credentials():
     """Application default credentials when present; otherwise the gcloud login's token."""
     if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or Path(
-            "~/.config/gcloud/application_default_credentials.json").expanduser().exists() or os.environ.get("K_SERVICE"):
+            "~/.config/gcloud/application_default_credentials.json").expanduser().exists() or os.environ.get("K_SERVICE") \
+            or os.environ.get("CLOUD_RUN_JOB"):  # Cloud Run services and jobs use their own identity
         return None
     from google.oauth2.credentials import Credentials
     token = subprocess.run(["gcloud", "auth", "print-access-token"], check=True, capture_output=True, text=True).stdout.strip()

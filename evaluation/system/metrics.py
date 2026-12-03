@@ -141,26 +141,51 @@ def _year_ok(args: dict, year: int) -> bool:
     return start.startswith(str(year)) and end.startswith(str(year))
 
 
+def _covers_year_by_year(call: dict, year: int) -> bool:
+    """A call that spans ``year`` and reports each year separately (group_by year; sst_summary does so by default)."""
+    args = call.get("args") or {}
+    by_year = args.get("group_by") == "year" or (call.get("name") == "sst_summary" and "group_by" not in args)
+    if not by_year:
+        return False
+    years = args.get("years")
+    if years:
+        return _year_ok(args, year)
+    start, end = str(args.get("date_from") or "")[:4], str(args.get("date_to") or "")[:4]
+    return (not start or (start.isdigit() and int(start) <= year)) and (not end or (end.isdigit() and year <= int(end)))
+
+
 def _month_ok(args: dict, month: str) -> bool:
     start, end = str(args.get("date_from") or ""), str(args.get("date_to") or "")
     return start.startswith(month) and end.startswith(month)
 
 
+def _place_ok(args: dict, want: str) -> bool:
+    return any(args.get(name) and (match_area(str(args[name])) or ("",))[0].lower() == str(want).lower()
+               for name in ("place", "name"))
+
+
 def argument_checks(expected: dict, calls: list[dict]) -> dict[str, bool]:
-    """For each required argument, whether some tool call used it correctly."""
+    """For each required argument, whether some tool call used it correctly. ``places`` and
+    ``years`` list values that must each be used by some call (comparisons may use one call
+    per value or one call for all)."""
     checks = {}
     for key, want in expected.items():
+        if key == "places":
+            checks[key] = all(any(_place_ok(c.get("args") or {}, w) for c in calls) for w in want)
+            continue
+        if key == "years":
+            checks[key] = all(any(_year_ok(c.get("args") or {}, int(w)) or _covers_year_by_year(c, int(w))
+                                  for c in calls) for w in want)
+            continue
         ok = False
         for call in calls:
             args = call.get("args") or {}
             if key == "place":
-                for name in ("place", "name"):
-                    if args.get(name) and (match_area(str(args[name])) or ("",))[0].lower() == str(want).lower():
-                        ok = True
+                ok = ok or _place_ok(args, want)
             elif key == "area":
                 ok = ok or str(args.get("area", "")).lower() == want.lower()
             elif key == "year":
-                ok = ok or _year_ok(args, int(want))
+                ok = ok or _year_ok(args, int(want)) or _covers_year_by_year(call, int(want))
             elif key == "month":
                 ok = ok or _month_ok(args, want)
             elif key == "taxon":

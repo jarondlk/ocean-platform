@@ -62,6 +62,12 @@ def git_revision() -> dict:
         except (OSError, subprocess.SubprocessError):
             return ""
     revision = os.environ.get("OCEAN_V1_SOURCE_REVISION") or run("git", "rev-parse", "--short=12", "HEAD")
+    if not revision:  # inside the API image there is no Git checkout; the image records its commit
+        try:
+            revision = json.loads(Path("/opt/ocean/source-manifest.json").read_text())["revision"][:12]
+            return {"revision": revision, "dirty": False}
+        except (OSError, ValueError, KeyError):
+            pass
     dirty = bool(run("git", "status", "--porcelain", "--", "assistant", "evaluation/system"))
     return {"revision": revision or "unknown", "dirty": dirty}
 
@@ -96,18 +102,27 @@ class Runner:
             self.local.judge = Judge(assistant.client) if self.use_judge else None
         return self.local.assistant
 
-    def ask(self, text: str, attempts: int = 4) -> dict:
+    def ask(self, text: str, history: list[str] | tuple = (), attempts: int = 4) -> dict:
+        """Answer ``text``, first asking any earlier turns in the same conversation. Tool calls are the
+        final turn's; tool results include earlier turns, since the model saw them too."""
         assistant = self._assistant()
         for attempt in range(attempts):
             self.local.results = []
             try:
-                done = None
-                for event in assistant.stream([], text):
-                    if event["type"] == "done":
-                        done = event
+                messages, usage, model_calls = [], {"input_tokens": 0, "output_tokens": 0}, 0
+                for turn in [*history, text]:
+                    done = None
+                    for event in assistant.stream(assistant.history(messages), turn):
+                        if event["type"] == "done":
+                            done = event
+                    messages += [{"role": "user", "text": turn}, {"role": "assistant", "text": done["answer"]}]
+                    for k in usage:
+                        usage[k] += done["usage"].get(k, 0)
+                    model_calls += done["model_calls"]
                 return {"answer": done["answer"], "tool_calls": done["tool_calls"], "sources": done["sources"],
                         "tool_results": list(self.local.results), "seconds": done["seconds"],
-                        "usage": done["usage"], "model_calls": done["model_calls"], "error": None}
+                        "usage": usage, "model_calls": model_calls, "error": None,
+                        "earlier_answers": [m["text"] for m in messages[1:-2:2]]}
             except Exception as error:  # quota and transient service errors: back off and retry
                 if attempt == attempts - 1:
                     return {"answer": "", "tool_calls": [], "sources": [], "tool_results": [], "seconds": None,
@@ -190,7 +205,8 @@ BREAKDOWN_KEYS = ["tool_recall", "argument_accuracy", "context_recall", "executi
 
 def breakdowns(items: list[dict]) -> dict:
     out = {}
-    for field, key_of in (("category", lambda i: [i["category"]]), ("lang", lambda i: [i["lang"]]),
+    for field, key_of in (("difficulty", lambda i: [i.get("difficulty", "core")]),
+                          ("category", lambda i: [i["category"]]), ("lang", lambda i: [i["lang"]]),
                           ("source", lambda i: i["sources_expected"] or ["none"])):
         groups = defaultdict(list)
         for item in items:
@@ -213,7 +229,7 @@ def consistency(runner: Runner, items: list[dict], by_id: dict, count: int, repe
 
     def again(item):
         question = by_id[item["id"]]
-        return item, [verdict(question, runner.ask(question["text"])) for _ in range(repeats)]
+        return item, [verdict(question, runner.ask(question["text"], question.get("history") or ())) for _ in range(repeats)]
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for future in as_completed([pool.submit(again, i) for i in picked]):
@@ -260,6 +276,9 @@ def headline(document: dict) -> dict:
     return {"generated_at": document["generated_at"], "revision": document["run"]["revision"],
             "model": document["run"]["model"], "questions": document["summary"]["operations"]["questions"],
             "question_set": document["run"]["questions"]["sha256"][:12],
+            "question_version": document["run"]["questions"].get("version"),
+            "hard_execution_accuracy": ((document["breakdowns"].get("difficulty", {}).get("hard") or {})
+                                        .get("execution_accuracy") or {}).get("value"),
             **{key: pick(primary, key) for _, key, _, _ in PRIMARY},
             **{key: pick(judged, key) for _, key, _, _ in JUDGED},
             "latency_p50": document["summary"]["operations"]["latency_p50"]}
@@ -276,11 +295,12 @@ def main(argv=None) -> int:
     parser.add_argument("--consistency", type=int, default=20, help="questions asked again (0 to skip)")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--no-judge", action="store_true")
+    parser.add_argument("--difficulty", choices=("all", "core", "hard"), default="all")
     args = parser.parse_args(argv)
 
     from assistant.agent import MODEL
 
-    questions, meta = build(args.data)
+    questions, meta = build(args.data, args.difficulty)
     if args.limit:
         questions = questions[: args.limit]
     qdicts = [asdict(q) for q in questions]
@@ -290,11 +310,13 @@ def main(argv=None) -> int:
     items: list[dict] = []
 
     def one(question: dict) -> dict:
-        outcome = runner.ask(question["text"])
+        outcome = runner.ask(question["text"], question.get("history") or ())
         judged = runner.judge(question, outcome["answer"])
         scores = evaluate(question, outcome, judged)
         return {
             "id": question["id"], "category": question["category"], "lang": question["lang"],
+            "difficulty": question.get("difficulty", "core"), "history": question.get("history") or [],
+            "earlier_answers": [a[:ANSWER_CHARS] for a in outcome.get("earlier_answers") or []],
             "question": question["text"], "answerable": question["gold"]["answerable"],
             "expected": [f"{n['label']}: {n['value']:g}" for n in question["gold"]["numbers"]] + question["gold"]["mentions"],
             "expected_tools": question["tools"], "sources_expected": question["sources"],
@@ -325,7 +347,7 @@ def main(argv=None) -> int:
         "schema": SCHEMA,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "run": {**git_revision(), "model": MODEL, "judge_model": None if args.no_judge else JUDGE_MODEL,
-                "questions": {k: meta[k] for k in ("version", "count", "sha256")},
+                "questions": {k: meta.get(k) for k in ("version", "difficulty", "count", "sha256")},
                 "data_sha256": meta["data_sha256"], "limited": bool(args.limit),
                 "wall_seconds": round(time.perf_counter() - started, 1), "host": "cloud" if os.environ.get("CLOUD_RUN_JOB") else "local"},
         "summary": summarize_run(items),
