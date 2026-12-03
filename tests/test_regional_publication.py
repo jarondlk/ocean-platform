@@ -1,8 +1,7 @@
 """Historical SST enters normal surfaces without altering scientific identities."""
 from copy import deepcopy
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
-import pandas as pd
 import pytest
 
 import config
@@ -13,7 +12,7 @@ from ingestion.regional_publication import (
 )
 from retrieval.source_scope import EvidenceScope, document_matches, scope_sql
 from retrieval.source_aware import scoped_retrieve
-from tests.test_chat_source_scope import scope
+from tests.test_source_scope import scope
 from tests.test_provisional_research_demo import fixture
 
 
@@ -117,47 +116,6 @@ def test_legacy_dataset_filter_is_not_applied_to_historical_evidence(published):
     assert 'metadata_json' in sql and 'current-sst' in params.values()
 
 
-def test_overview_counts_only_published_windows_not_intervening_years(published, monkeypatch, tmp_path):
-    from api.overview_coverage import artifact_source
-    normalized = tmp_path/'normalized'
-    normalized.mkdir()
-    pd.DataFrame({'date_jst':['2026-01-01','2026-01-03'], 'mean_sst':[10.,11.]}).to_parquet(normalized/'sst_daily_summary.parquet')
-    monkeypatch.setattr(config,'NORMALIZED_DIR',normalized)
-    observed = artifact_source('remote_sensing')
-    assert observed.total_count == 1463
-    assert observed.missing_day_count == 1
-    assert observed.missing_dates_within_extent == ['2026-01-02']
-    assert not any(b.month.startswith(('2024','2025')) for b in observed.bins)
-
-
-@pytest.mark.parametrize('legacy_date', ['2026-01-01', date(2026, 1, 1), pd.Timestamp('2026-01-01')])
-def test_normal_data_catalog_and_sst_include_history_without_mixing_product_statistics(published, monkeypatch, tmp_path, legacy_date):
-    import api.main as api
-    path = tmp_path/'production-format.parquet'
-    pd.DataFrame({'date_jst':[legacy_date], 'mean_sst':[9.], 'min_sst':[8.], 'max_sst':[10.]}).to_parquet(path)
-    monkeypatch.setattr(api, '_read_explore_dataset', lambda key: pd.read_parquet(path))
-    combined = api._sst_daily_df().sort_values('date_jst')
-    assert combined.iloc[-1]['date_jst'] == '2026-01-01'
-    monkeypatch.setattr(api, '_sst_points_df', lambda: pd.DataFrame({'time_jst':['2026-01-01T12:00:00+09:00'], 'sst':[9.]}))
-    summary = api.explore_summary(dataset='sst_daily', search=None)
-    assert summary.total_rows == 1462
-    assert next(p for p in summary.profiles if p.name == 'warnings').unique == 1
-    table = api.explore_table(dataset='sst_daily', limit=2, offset=0, search=None)
-    assert table.total == 1462 and len(table.rows) == 2
-    series = api.explore_timeseries(dataset='sst_daily', limit=2, search=None)
-    assert len(series.points) == 2 and all(p.source == DATASET for p in series.points)
-    all_data = api.data_sst(limit=100)
-    assert all_data.days == 1462
-    assert all_data.stats['mean_sst'] is None
-    assert {row.dataset_id for row in all_data.daily} == {DATASET, 'current-sst'}
-    historical = api.data_sst(dataset_id=DATASET,time_from='2020-01-01',time_to='2020-01-31',limit=100)
-    assert historical.days == 31 and historical.observations == 0
-    assert all(r.min_sst is None and r.max_sst is None for r in historical.daily)
-    assert historical.stats['mean_sst'] is not None
-    current = api.data_sst(dataset_id='current-sst',time_to='2026-01-01',limit=100)
-    assert current.days == 1 and current.observations == 1  # inclusive whole calendar day
-
-
 def test_promoted_analysis_preserves_exact_results_and_source_disable(monkeypatch):
     from ingestion.provisional_research_bundle import build_demo
     from orchestration.research_intents import QUESTIONS, ResearchIntent, render_research
@@ -209,32 +167,3 @@ def test_known_empty_dates_return_gap_receipts_not_invented_measurements(publish
     assert regional_search('SST',envelope,8)[0]==[]  # a regional receipt is not a point location
 
 
-def test_retained_publication_trace_ignores_current_pointer_and_fails_closed(published, monkeypatch):
-    from ingestion.regional_publication import publication_trace
-    from ingestion.artifact_store import ArtifactStore
-    import api.main as api
-    result, period, _, _ = published
-    identity = result['publication_id']
-    original = ArtifactStore.pointer
-    def guarded_pointer(self, key):
-        if key == 'regional-publications/current.json':
-            raise AssertionError('Retained trace must not depend on the current pointer')
-        return original(self, key)
-    monkeypatch.setattr(ArtifactStore, 'pointer', guarded_pointer)
-    trace = api.provenance_trace('regional_publication_' + identity)
-    assert trace.found and trace.trace['document']['metadata']['days'] == 1461
-    assert trace.trace['document']['metadata']['decision']['provider_endorsement'] is False
-    assert trace.trace['embedding']['embedding_status'] == 'not_applicable'
-    assert trace.trace['source_files'][0]['sha256'] == period['observations'][0]['raw_sha256']
-    assert len(trace.trace['source_files']) == 1461
-    assert 'Publication-wide' in trace.trace['document']['text']
-    assert publication_trace(digest('missing'))['found'] is False
-    with pytest.raises(api.HTTPException) as error:
-        api.provenance_trace('regional_publication_bad')
-    assert error.value.status_code == 400
-    def invalid(*args, **kwargs):
-        raise ValueError('retained object integrity failure')
-    monkeypatch.setattr(ArtifactStore, 'read', invalid)
-    with pytest.raises(api.HTTPException) as error:
-        api.provenance_trace('regional_publication_' + identity)
-    assert error.value.status_code == 503

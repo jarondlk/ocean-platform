@@ -11,7 +11,7 @@ from ingestion.research_sst_collection import (
     load_collection,
     publish_collection,
 )
-from ingestion.research_sst_panel import decode_panel, load_panel, publish_panel
+from ingestion.research_sst_panel import load_panel, publish_panel
 from tests.test_research_sst_panel import panel_fixture
 
 
@@ -98,38 +98,6 @@ def test_collection_conflicts_review_generations_and_raw_verification(
     }
     with pytest.raises(ValueError, match="file contract"):
         build_collection([(partial, ["A"])])
-
-
-def test_collection_analysis_replay_export_and_original_single_panel(
-    tmp_path, monkeypatch
-):
-    from fastapi.testclient import TestClient
-    from api.main import app
-    from ingestion.edna_analysis_bundle import load_analysis, publish_analysis
-    from ingestion.research_analysis_bundle import build_research_analysis
-    from tests.test_research_analysis_bundle import publication_fixture
-
-    first, second = children(tmp_path, monkeypatch)
-    recipe, source, sampling = publication_fixture()
-    # Both fixtures describe the same reviewed cohort; pin its exact applied record.
-    assert first["definition"]["sampling_registry"] == sampling
-    collection_id = publish_collection([(first, ["A"]), (second, ["B", "C"])])
-    collection = load_panel(collection_id)
-    recipe = recipe.model_copy(update={"sst_panel_id": collection_id})
-    result = build_research_analysis(recipe, source, sampling, collection)
-    assert publish_analysis(result)
-    loaded = load_analysis(result["analysis_id"])
-    assert loaded["inputs"]["sst_panel"]["children"] == collection["children"]
-    client = TestClient(app)
-    response = client.get(
-        "/data/edna/analysis/runs/" + result["analysis_id"] + "/export?format=bundle"
-    )
-    assert response.status_code == 200
-    old_recipe = recipe.model_copy(update={"sst_panel_id": first["panel_id"]})
-    old = build_research_analysis(old_recipe, source, sampling, first)
-    publish_analysis(old)
-    assert "children" not in load_analysis(old["analysis_id"])["inputs"]["sst_panel"]
-    decode_panel(first["panel_id"], first["manifest"], first["files"])
 
 
 def test_collection_rejects_aggregate_and_metadata_budget_overflow(

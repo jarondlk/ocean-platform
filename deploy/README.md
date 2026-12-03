@@ -1,11 +1,11 @@
 # Deployment configuration
 
-- `compose/` contains the optional local application and Ollama overlays plus
-  the standalone production topology.
-- `env/` contains production environment templates only. Keep populated
-  production environment files in a secret-managed location.
-- `gcp/` contains the managed Google Cloud prototype templates.
+- `gcp-v1/` — OCEAN v1 cloud configuration, runbooks and CLI automation.
+- `gcp/beta/` — OCEAN v1 image packagers, data preparation and smoke checks.
+- `gcp/` (top level) — history of the legacy v0.7 GCP deployment; its
+  templates were removed on 2026-12-03 and live in tag `v0.7.8-legacy`.
+- `compose/ollama.yml` — optional local Ollama overlay.
 
-The root `compose.yml` remains the default local PostgreSQL service so
-`podman compose up -d` continues to work. Combine it with
-`deploy/compose/app.yml` to run FastAPI and Next.js locally.
+The root `compose.yml` is the local PostgreSQL service (`podman compose up -d`).
+The legacy application compose files (`compose/app.yml`, `compose/production.yml`)
+and `env/production.example` are in tag `v0.7.8-legacy`.

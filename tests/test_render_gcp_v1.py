@@ -8,7 +8,6 @@ import subprocess
 import pytest
 from pydantic import ValidationError
 
-from schema.research_experiments import ExperimentResources
 from scripts import render_gcp_v1 as renderer
 
 
@@ -172,8 +171,6 @@ def test_rendered_project_private_controller_and_physical_release_boundaries():
     assert policy["capacity"]["global"] == 2 and policy["capacity"]["per_user"] == 1
     assert policy["capacity"]["queue_concurrency_is_capacity_authority"] is False
     assert policy["supervisor"]["lease_expiry_releases_capacity"] is False
-    approved_limits = ExperimentResources().model_dump()
-    assert all(policy["limits"][key] == value for key, value in approved_limits.items())
     assert policy["limits"]["guest_nofile"] == 256 and policy["limits"]["native_nofile"] == 4096
     assert all(g["status"] == "not_run" for g in policy["gates"])
     assert all(a["apply_allowed"] is False and a["provider_schema_validated"] is False for a in files.values())

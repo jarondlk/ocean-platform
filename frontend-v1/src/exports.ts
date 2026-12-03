@@ -1,5 +1,5 @@
 import type { Investigation, Locale, Receipt, Table } from "./model.ts";
-import { escapeCsvCell } from "../../frontend/lib/csv.ts";
+import { escapeCsvCell } from "./csv.ts";
 
 export function safeCell(value: unknown): string {
   return escapeCsvCell(value, true);

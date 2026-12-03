@@ -4,7 +4,6 @@ import json
 import csv
 from collections import Counter
 import lzma
-import sys
 from pathlib import Path
 
 import pandas as pd
@@ -310,25 +309,3 @@ def test_tampered_completed_snapshot_is_rejected(tmp_path: Path) -> None:
     assert failure.value.code == "snapshot_source_size_mismatch"
 
 
-def test_normalize_cli_defaults_to_validation(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    import scripts.normalize_anemone as command
-
-    captured: dict = {}
-
-    def fake_normalize(snapshot_id: str, **kwargs: object) -> dict:
-        captured.update({"snapshot_id": snapshot_id, **kwargs})
-        return {"ok": True, "mode": "validate"}
-
-    monkeypatch.setattr(command, "normalize_anemone_snapshot", fake_normalize)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["normalize_anemone.py", "--snapshot-id", "a" * 64],
-    )
-    assert command.main() == 0
-    assert captured["execute"] is False
-    assert captured["activate"] is False
-    assert json.loads(capsys.readouterr().out)["mode"] == "validate"

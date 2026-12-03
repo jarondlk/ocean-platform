@@ -180,7 +180,20 @@ def test_vertex_sdk_serializes_effective_controls_and_meters_transport(monkeypat
     from google.oauth2.credentials import Credentials
     from google.genai import types
 
-    from evaluation.qa.run_v061_acceptance import MeteredModels
+    class MeteredModels:
+        """Allow at most `limit` generations through the SDK client."""
+
+        def __init__(self, models, limit):
+            self.models, self.limit, self.generations = models, limit, []
+
+        def __getattr__(self, name):
+            return getattr(self.models, name)
+
+        def generate_content(self, **kwargs):
+            if len(self.generations) >= self.limit:
+                raise RuntimeError("generation budget exhausted")
+            self.generations.append(kwargs)
+            return self.models.generate_content(**kwargs)
 
     requests = []
 

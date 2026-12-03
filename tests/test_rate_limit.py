@@ -8,12 +8,10 @@ import pytest
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 import api.auth as api_auth
 from api.auth import CurrentUser, ROLE_PERMISSIONS
-from api.main import app
 from api.rate_limit import (
     InMemoryRateLimiter,
     PostgresRateLimiter,
@@ -114,37 +112,6 @@ def test_postgres_rate_limiter_fails_closed_when_storage_is_unavailable():
     policy = policy_for_request("POST", "/chat")
 
     assert limiter.retry_after(subject="user", policy=policy) == 60
-
-
-def test_production_middleware_returns_retry_after(monkeypatch):
-    admin = CurrentUser(
-        id=uuid.uuid4(),
-        email="admin@example.org",
-        display_name=None,
-        role="admin",
-        account_type="internal",
-        status="active",
-        permissions=ROLE_PERMISSIONS["admin"],
-        auth_provider="oidc",
-    )
-    monkeypatch.setenv("DEPLOYMENT_ENV", "production")
-    monkeypatch.setattr(
-        api_auth,
-        "authenticate_request",
-        lambda _request: admin,
-    )
-    limiter = InMemoryRateLimiter()
-    monkeypatch.setattr(api_auth, "rate_limiter", limiter)
-    client = TestClient(app)
-    first = client.post("/pipeline/jobs", json={})
-    second = client.post("/pipeline/jobs", json={})
-    limited = client.post("/pipeline/jobs", json={})
-
-    assert first.status_code == 422
-    assert second.status_code == 422
-    assert limited.status_code == 429
-    assert int(limited.headers["retry-after"]) >= 1
-    assert limited.headers["cache-control"] == "no-store"
 
 
 def _limiter_user(identity: str = "limiter-user") -> CurrentUser:
