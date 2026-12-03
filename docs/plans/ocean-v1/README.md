@@ -8,10 +8,10 @@ completed and operated (milestones B0–B5).
 ## Read in this order
 
 1. [STATUS.md](STATUS.md) — what is live and what does not work yet (one page).
-2. [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md) — the remaining work
-   before invited users can rely on the beta.
-3. [beta/BETA_COMPLETION_PLAN.md](beta/BETA_COMPLETION_PLAN.md) — the full
-   B0–B5 gates, the 43 evaluation rows and 20 operational gates.
+2. [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md) — open work and
+   owners on the chat-assistant beta.
+3. [beta/BETA_COMPLETION_PLAN.md](beta/BETA_COMPLETION_PLAN.md) — the B0–B5
+   gates of the removed research path (historical since Dec 3).
 4. [handoffs/BETA_DEPLOYMENT.md](handoffs/BETA_DEPLOYMENT.md) — deployment log
    and exact live identities.
 5. [MASTER_PLAN.md](MASTER_PLAN.md) and [DECISIONS.md](DECISIONS.md) — design

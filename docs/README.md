@@ -7,7 +7,7 @@ OCEAN v1. New work is documented under [plans/ocean-v1/](plans/ocean-v1/README.m
 ## OCEAN v1 beta (current work)
 
 - [plans/ocean-v1/STATUS.md](plans/ocean-v1/STATUS.md) — current state, one page
-- [plans/ocean-v1/beta/USABLE_BETA_PLAN.md](plans/ocean-v1/beta/USABLE_BETA_PLAN.md) — remaining work before the beta is usable
+- [plans/ocean-v1/beta/USABLE_BETA_PLAN.md](plans/ocean-v1/beta/USABLE_BETA_PLAN.md) — open work and owners on the beta
 - [plans/ocean-v1/README.md](plans/ocean-v1/README.md) — planning hub, contracts and handoffs
 
 ## Legacy site — still useful references
