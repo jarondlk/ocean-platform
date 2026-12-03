@@ -1,7 +1,7 @@
 "use client";
 /** A plain page for one dataset: what it is, when and where, and where it came from. */
 import { useMemo, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Wrench } from "lucide-react";
+import { ArrowLeft, ArrowRight, RotateCcw, Wrench } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
 import { datasetName, familyDescription, familyName, formatPeriod, formatPoint, recordSummary, reviewLabel, technicalUrl, type CatalogueSummary, type SummaryDataset } from "./catalogue-summary";
 import { CatalogueMap } from "./catalogue-map";
@@ -16,7 +16,9 @@ export function CatalogueDataset({ client, locale, id, snapshotId, go }: { clien
   const state = useCatalogueSummary(client);
   const back = <a className="text-button cd-back" href="/?view=catalogue" onClick={(event) => { event.preventDefault(); go("/?view=catalogue"); }}><ArrowLeft size={15} />{say(locale, "All datasets", "すべてのデータセット")}</a>;
   if (state.status !== "ready") return <section className="catalogue-home cd-page">{back}<div className="ch-notice" role={state.status === "error" ? "alert" : "status"}>
-    {state.status === "error" ? <><strong>{say(locale, "This dataset page is unavailable", "このデータセットのページを表示できません")}</strong>{snapshotId && <button className="button secondary" onClick={() => go(technicalUrl({ id, snapshot_id: snapshotId }))}>{say(locale, "Open in the catalogue tree", "カタログのツリーで開く")}<ArrowRight size={15} /></button>}</>
+    {state.status === "error" ? <><div><strong>{say(locale, "This dataset page couldn't be loaded", "このデータセットのページを読み込めませんでした")}</strong><p>{say(locale, "Try again in a moment.", "少し待ってから再試行してください。")}</p></div>
+      <div className="ch-notice-actions"><button className="button primary" onClick={state.retry}><RotateCcw size={15} aria-hidden="true" />{say(locale, "Try again", "再試行")}</button>
+        {snapshotId && <button className="button secondary" onClick={() => go(technicalUrl({ id, snapshot_id: snapshotId }))}>{say(locale, "Open in the catalogue tree", "カタログのツリーで開く")}<ArrowRight size={15} /></button>}</div></>
       : <><span className="ch-spinner" aria-hidden="true" /><strong>{state.status === "building" ? say(locale, "Reading every collection…", "すべてのコレクションを読み込み中…") : say(locale, "Loading…", "読み込み中…")}</strong></>}</div></section>;
   const dataset = state.summary.datasets.find((d) => d.id === id && (!snapshotId || d.snapshot_id === snapshotId));
   if (!dataset) return <section className="catalogue-home cd-page">{back}<div className="ch-notice" role="alert"><strong>{say(locale, "This dataset is not in the current catalogue", "このデータセットは現在のカタログにありません")}</strong><p>{say(locale, "It may belong to an older data version or be outside your access.", "古いデータの版か、アクセス範囲外の可能性があります。")}</p></div></section>;
