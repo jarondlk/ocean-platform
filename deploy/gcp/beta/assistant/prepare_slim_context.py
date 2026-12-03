@@ -158,7 +158,7 @@ def prepare(revision: str, output: Path) -> dict:
         raise ValueError(f"Build inputs changed; this overlay cannot carry them: {changed}")
     copied = [n for n in changed if n != LOCK] + added
     base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
-    base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME))
+    base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME, answers.BASE_PUBLIC_ORIGIN))
     manifest = answers.canonical(answers.source_manifest(revision, pins))
     host = answers.canonical(answers.host_configuration(revision))
     image = answers.REGISTRY + ":slim-" + revision[:12]
