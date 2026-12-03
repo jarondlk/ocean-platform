@@ -24,7 +24,7 @@ EXPECTED_CONFIG = {
     "project_id": PROJECT,
     "site_id": "v1:" + PROJECT,
     "revision": API_REVISION,
-    "public_origin": "https://beta.oceaninfobio.com",
+    "public_origin": "https://oceaninfobio.com",
     "database_name": "ocean_v1_beta",
     "backend_hosts": ["127.0.0.1:8000"],
     "allowed_providers": ["google"],
