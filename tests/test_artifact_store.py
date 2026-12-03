@@ -139,33 +139,6 @@ def test_analysis_object_store_read_without_staging_directory(tmp_path, monkeypa
     assert not (tmp_path / "fresh-reader").exists()
 
 
-def test_remote_retrieval_pending_ready_and_fresh_reader(tmp_path, monkeypatch):
-    from retrieval.edna_materializer import _write_artifacts, _document_frame
-    from retrieval.edna_document_builder import build_edna_documents
-    from tests.test_edna_document_builder import _frames
-    from retrieval.edna_publication import (
-        set_pending,
-        set_ready,
-        current_manifest,
-        retrieval_path,
-    )
-
-    monkeypatch.setattr(config, "EDNA_ARTIFACT_URI", (tmp_path / "objects").as_uri())
-    monkeypatch.setattr(config, "EDNA_CACHE_DIR", tmp_path / "writer")
-    docs = build_edna_documents(*_frames())
-    set_pending()
-    artifacts = _write_artifacts(docs, _document_frame(docs), publish=False)
-    with pytest.raises(ValueError, match="incomplete"):
-        current_manifest()
-    set_ready(artifacts["manifest"])
-    monkeypatch.setattr(config, "EDNA_CACHE_DIR", tmp_path / "reader")
-    assert retrieval_path("jsonl").is_file()
-    set_pending()
-    with pytest.raises(ValueError, match="incomplete"):
-        retrieval_path("jsonl")
-    set_ready(artifacts["manifest"])
-
-
 def test_gcs_transport_uses_preconditions_and_bounded_downloads():
     from google.api_core.exceptions import NotFound, PreconditionFailed
     from ingestion.artifact_store import BoundedGcsStore
@@ -222,16 +195,3 @@ def test_gcs_transport_uses_preconditions_and_bounded_downloads():
     assert obj.reads == count
 
 
-def test_retrieval_cache_limit_is_explicit(tmp_path, monkeypatch):
-    import retrieval.edna_publication as publication
-    from retrieval.edna_materializer import _write_artifacts, _document_frame
-    from retrieval.edna_document_builder import build_edna_documents
-    from tests.test_edna_document_builder import _frames
-    monkeypatch.setattr(config, 'EDNA_ARTIFACT_URI', (tmp_path/'objects').as_uri())
-    monkeypatch.setattr(config, 'EDNA_CACHE_DIR', tmp_path/'writer')
-    docs = build_edna_documents(*_frames())
-    _write_artifacts(docs, _document_frame(docs))
-    monkeypatch.setattr(config, 'EDNA_CACHE_DIR', tmp_path/'reader')
-    monkeypatch.setattr(publication, 'MAX_CACHE_BYTES', 1)
-    with pytest.raises(ValueError, match='cache limit'):
-        publication.current_manifest()

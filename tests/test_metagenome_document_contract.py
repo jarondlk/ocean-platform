@@ -216,79 +216,10 @@ def test_field_mapping_version_is_bound_to_document_generation(monkeypatch):
     assert first.doc_id != changed.doc_id
 
 
-@pytest.mark.parametrize("layout", ["canonical", "legacy"])
-def test_loader_and_lineage_database_rows_keep_method_assignment(tmp_path, monkeypatch, layout):
-    loader = importlib.import_module("scripts.load_db")
-    lineage = importlib.import_module("ingestion.lineage")
-    frame = _context() if layout == "canonical" else _legacy()
-    frame.to_parquet(tmp_path / "sample_multisource_context.parquet", index=False)
-    monkeypatch.setattr(loader.config, "SERVING_DIR", tmp_path)
-    loaded = loader.metagenome_samples_dataframe()
-    traced, _, _ = lineage._incoming_dataframe_for_table("metagenome_sample")
-    for rows in [loaded, traced]:
-        assert json.loads(rows.iloc[0][KRAKEN])[0]["genus"] == "KrakenOnlyGenus"
-        assert json.loads(rows.iloc[0][METAEUK])[0]["genus"] == "MetaEukOnlyGenus"
-    pd.testing.assert_frame_equal(loaded, traced)
-
-
-@pytest.mark.parametrize("layout", ["canonical", "legacy"])
-def test_api_taxa_response_keeps_method_labels(monkeypatch, layout):
-    main = importlib.import_module("api.main")
-    monkeypatch.setattr(main, "_sample_context_df", lambda: _context() if layout == "canonical" else _legacy())
-    response = main.data_taxa(SAMPLE)
-    assert response.kraken_top[0].label == "KrakenOnlyGenus"
-    assert response.metaeuk_top[0].label == "MetaEukOnlyGenus"
-
-
-def test_lineage_trace_retains_generated_hashes_and_source_keys(monkeypatch):
-    lineage = importlib.import_module("ingestion.lineage")
-    document = build_metagenome_docs(_context())[0]
-    monkeypatch.setattr(lineage, "_read_retrieval_documents", lambda: documents_to_dataframe([document]))
-    trace = lineage.build_document_traces()[0]
-    assert trace.content_hash == document.metadata["content_hash"]
-    assert f"source_version:{document.metadata['source_version']}" in trace.source_record_keys
-    assert f"generation_hash:{document.metadata['generation_hash']}" in trace.source_record_keys
-    assert trace.metadata == document.metadata
-
-
 def test_generated_document_identity_fits_existing_database_length():
     document = build_metagenome_docs(_context(sample_id="s" * 64))[0]
     assert len(document.doc_id) <= 128
     assert len(document.metadata["generation_hash"]) == 64
-
-
-def test_loader_retires_only_older_active_metagenome_documents_for_rebuilt_samples():
-    loader = importlib.import_module("scripts.load_db")
-    document = build_metagenome_docs(_context())[0]
-    calls = []
-
-    class Connection:
-        def execute(self, sql, params):
-            calls.append((str(sql), params))
-            return type("Result", (), {"rowcount": 2})()
-
-    count = loader._inactivate_superseded_metagenome_documents(Connection(), documents_to_dataframe([document]))
-    assert count == 2
-    sql, params = calls[0]
-    assert "SET active = FALSE" in sql
-    assert "source_type = 'metagenome'" in sql
-    assert "active IS TRUE" in sql
-    assert "sample_id = ANY(:sample_ids)" in sql
-    assert "NOT (doc_id = ANY(:replacement_doc_ids))" in sql
-    assert "DELETE" not in sql
-    assert params == {"sample_ids": [SAMPLE], "replacement_doc_ids": [document.doc_id]}
-
-
-def test_legacy_documents_do_not_implicitly_authorize_retirement():
-    loader = importlib.import_module("scripts.load_db")
-
-    class NoMutation:
-        def execute(self, *args):
-            pytest.fail("legacy incoming documents cannot authorize retirement")
-
-    frame = pd.DataFrame([{"doc_id": f"meta_{SAMPLE}", "source_type": "metagenome",
-                           "sample_id": SAMPLE, "metadata_json": "{}"}])
-    assert loader._inactivate_superseded_metagenome_documents(NoMutation(), frame) == 0
 
 
 def test_replacement_hash_validation_prevents_rewriting_retained_generation_identity():
@@ -345,27 +276,3 @@ def test_multiple_active_generations_for_same_sample_cannot_authorize_retirement
         contract.metagenome_replacement_scope(documents_to_dataframe([first, second]))
 
 
-def test_dry_run_reports_scoped_retirement_while_preserving_unrelated_docs(monkeypatch):
-    lineage = importlib.import_module("ingestion.lineage")
-    document = build_metagenome_docs(_context())[0]
-    incoming = documents_to_dataframe([document])
-    existing = [
-        {"doc_id": f"meta_{SAMPLE}", "source_type": "metagenome", "sample_id": SAMPLE, "active": True},
-        {"doc_id": "inactive-generation", "source_type": "metagenome", "sample_id": SAMPLE, "active": False},
-        {"doc_id": "ctd-doc", "source_type": "ctd", "sample_id": SAMPLE, "active": True},
-        {"doc_id": "other-sample", "source_type": "metagenome", "sample_id": "other", "active": True},
-    ]
-    monkeypatch.setattr(lineage, "build_provenance_manifest", lambda **_: {"summary": {}})
-    monkeypatch.setattr(lineage, "_incoming_dataframe_for_table", lambda name:
-        (incoming, "serving:retrieval_parquet", ["doc_id"]) if name == "retrieval_document"
-        else (pd.DataFrame(), None, []))
-    monkeypatch.setattr(lineage, "_database_rows", lambda name, columns:
-        (True, None, existing if name == "retrieval_document" else []))
-    loader = importlib.import_module("scripts.load_db")
-    monkeypatch.setattr(loader, "_load_anemone_bundle_frames", lambda *args, **kwargs: None)
-    plan = lineage.build_upsert_dry_run_plan()
-    table = next(item for item in plan["table_plans"] if item["table"] == "retrieval_document")
-    assert table["planned_inserts"] == 1
-    assert table["planned_inactivations"] == 1
-    assert table["embedding_refresh_candidates"] == 1
-    assert table["stale_existing"] == 4

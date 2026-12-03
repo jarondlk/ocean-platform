@@ -1,6 +1,4 @@
 from datetime import datetime, timedelta, timezone
-import json
-import sys
 
 import pytest
 
@@ -9,7 +7,6 @@ from preprocessing.historical_sst_matching import (
     preview_historical_matching,
     preview_relative_temperature_bins,
 )
-from scripts import preview_historical_sst_matching as cli
 
 
 def observation(day, value=10.0, area="A"):
@@ -175,58 +172,3 @@ def test_matching_keeps_source_quality_warnings():
     assert result["links"][0]["source_warnings"] == row["warnings"]
 
 
-def test_cli_content_binding_and_input_preservation(tmp_path, monkeypatch):
-    members, observations, output = (
-        tmp_path / name for name in ("members.json", "observations.json", "result.json")
-    )
-    source_members = [member("water", "2021-02-01T09:00:00Z")]
-    source_observations = [observation("2021-02-01")]
-    members.write_text(json.dumps(source_members))
-    observations.write_text(json.dumps(source_observations))
-    args = [
-        "preview",
-        "--members",
-        str(members),
-        "--observations",
-        str(observations),
-        "--panel-id",
-        digest("panel"),
-        "--output",
-        str(output),
-    ]
-    monkeypatch.setattr(sys, "argv", args)
-    cli.main()
-    result = json.loads(output.read_text())
-    assert result["source_members_sha256"] == digest(source_members)
-    assert result["source_observations_sha256"] == digest(source_observations)
-    assert result["matching"]["coverage"]["matched_within_24_hours"] == 1
-    assert result["scientific_publication"] is False
-    args[-1] = str(members)
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert json.loads(members.read_text()) == source_members
-
-
-def test_cli_output_symlink_ancestor_rejected(tmp_path, monkeypatch):
-    folder = tmp_path / "actual"
-    folder.mkdir()
-    alias = tmp_path / "alias"
-    alias.symlink_to(folder, target_is_directory=True)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "preview",
-            "--members",
-            str(tmp_path / "members.json"),
-            "--observations",
-            str(tmp_path / "observations.json"),
-            "--panel-id",
-            digest("panel"),
-            "--output",
-            str(alias / "result.json"),
-        ],
-    )
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert not (folder / "result.json").exists()

@@ -20,7 +20,7 @@ From the repository environment:
 python scripts/render_gcp_v1.py --check-schema
 python scripts/render_gcp_v1.py --config deploy/gcp-v1/examples/site.synthetic.json --check
 python scripts/render_gcp_v1.py --config deploy/gcp-v1/examples/site.synthetic.json --output-dir /private/tmp/ocean-v1-config-review
-python -m pytest tests/test_render_gcp_v1.py tests/test_render_gcp_templates.py tests/test_security_config.py -q
+python -m pytest tests/test_render_gcp_v1.py tests/test_security_config.py -q
 ```
 
 The output directory must not exist. Rendering writes seven JSON artifacts and

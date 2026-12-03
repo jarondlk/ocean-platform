@@ -21,7 +21,6 @@ jobs:
     outputs:
       backend: ${{ steps.decide.outputs.backend }}
       frontend_v1: ${{ steps.decide.outputs.frontend_v1 }}
-      legacy_frontend: ${{ steps.decide.outputs.legacy_frontend }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,21 +37,19 @@ jobs:
           # Run everything when the comparison point is unknown (new branch, force push).
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "No usable base; running every job"
-            printf 'backend=true\nfrontend_v1=true\nlegacy_frontend=true\n' >> "$GITHUB_OUTPUT"
+            printf 'backend=true\nfrontend_v1=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE" "$HEAD" > changed.txt
           echo "Changed files:"; cat changed.txt
           all=false
           grep -q '^\.github/workflows/' changed.txt && all=true
-          # Backend: anything outside the two frontends, docs and Markdown.
+          # Backend: anything outside the frontend, docs and Markdown.
           backend=$all
-          grep -qvE '^(frontend-v1/|frontend/|docs/)|\.md$' changed.txt && backend=true
+          grep -qvE '^(frontend-v1/|docs/)|\.md$' changed.txt && backend=true
           frontend_v1=$all
           grep -q '^frontend-v1/' changed.txt && frontend_v1=true
-          legacy_frontend=$all
-          grep -q '^frontend/' changed.txt && legacy_frontend=true
-          printf 'backend=%s\nfrontend_v1=%s\nlegacy_frontend=%s\n' "$backend" "$frontend_v1" "$legacy_frontend" | tee -a "$GITHUB_OUTPUT"
+          printf 'backend=%s\nfrontend_v1=%s\n' "$backend" "$frontend_v1" | tee -a "$GITHUB_OUTPUT"
 
   backend:
     name: Backend tests and security boundary
@@ -98,9 +95,6 @@ jobs:
             scripts \
             tests
 
-      - name: Check generated chat scope contract
-        run: python scripts/export_chat_scope.py --check
-
       - name: Check frozen catalogue contracts and examples
         run: |
           python scripts/export_context_catalogue.py --check
@@ -128,54 +122,9 @@ jobs:
             --cov-report=term-missing \
             --cov-fail-under=70
 
-  frontend:
-    name: Frontend typecheck and build
-    needs: changes
-    if: needs.changes.outputs.legacy_frontend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Audit production frontend dependencies
-        working-directory: frontend
-        run: npm audit --omit=dev --audit-level=moderate
-
-      - name: Test frontend
-        working-directory: frontend
-        run: npm test
-
-      - name: Typecheck frontend
-        working-directory: frontend
-        run: npm run typecheck
-
-      - name: Build frontend
-        working-directory: frontend
-        env:
-          DEPLOYMENT_ENV: test
-          AUTH_MODE: required
-          ENABLE_MOCK_LOGIN: "false"
-          AUTH_SECRET: ci-only-auth-secret-that-is-long-enough
-          INTERNAL_AUTH_SECRET: ci-only-internal-secret-that-is-long-enough
-        run: npm run build
-
   frontend-v1:
-    name: OCEAN v1 prototype tests and build
+    # Keeps the required check name the legacy frontend job used to report.
+    name: Frontend typecheck and build
     needs: changes
     if: needs.changes.outputs.frontend_v1 == 'true'
     runs-on: ubuntu-latest
@@ -323,91 +272,18 @@ jobs:
         run: >-
           python -m pytest
           tests/integration/test_app_metadata_postgres.py
-          tests/integration/test_classification_application_postgres.py
-          tests/integration/test_classification_preview_postgres.py
           tests/integration/test_operational_postgres.py
-          tests/integration/test_anemone_postgres.py
-          tests/integration/test_anemone_catalogue_postgres.py
-          tests/integration/test_edna_catalogue_postgres.py
-          tests/integration/test_edna_aggregate_postgres.py
-          tests/integration/test_edna_analysis_postgres.py
-          tests/integration/test_chat_source_scope_postgres.py
-          tests/integration/test_chat_filter_options_postgres.py
-          tests/integration/test_research_registry_postgres.py
           tests/integration/test_saved_chats_postgres.py
           -q
 
-      - name: Verify transactional corpus upsert is idempotent
-        env:
-          DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform
-        run: |
-          python scripts/load_db.py --upsert --json
-          python scripts/load_db.py --upsert --json
-
-      - name: Create isolated C03 retention test database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          # This job owns the ephemeral service above; never inherit DATABASE_URL.
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
-              isolation_level="AUTOCOMMIT",
-          )
-          with engine.connect() as connection:
-              connection.execute(text("CREATE DATABASE ocean_c03_retention_test"))
-          engine.dispose()
-          PY
-
       - name: Identify the job-owned PostgreSQL container address
-        id: c03-postgres-identity
+        id: postgres-identity
         env:
           POSTGRES_TEST_CONTAINER_ID: ${{ job.services.postgres.id }}
         run: |
           container_address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$POSTGRES_TEST_CONTAINER_ID")"
           python -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$container_address"
           printf 'address=%s\n' "$container_address" >> "$GITHUB_OUTPUT"
-
-      - name: Verify C03 retention transaction ordering in isolated schemas
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_POSTGRES_INTEGRATION: "1"
-          C03_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c03_retention_test
-          C03_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
-        run: >-
-          python -m pytest tests/integration/test_retention_concurrency_postgres.py
-          -q -s --tb=short
-
-      - name: Create isolated C05 retrieval test database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          # The URL and database are owned by this job, never inherited from the app.
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform",
-              isolation_level="AUTOCOMMIT",
-          )
-          with engine.connect() as connection:
-              connection.execute(text("CREATE DATABASE ocean_c05_retrieval_test"))
-          engine.dispose()
-          engine = create_engine(
-              "postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c05_retrieval_test"
-          )
-          with engine.begin() as connection:
-              connection.execute(text("CREATE EXTENSION vector"))
-          engine.dispose()
-          PY
-
-      - name: Verify C05 vector identity and metagenome replacement history
-        env:
-          AUTH_MODE: disabled
-          DEPLOYMENT_ENV: test
-          RUN_POSTGRES_INTEGRATION: "1"
-          C05_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c05_retrieval_test
-          C05_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
-        run: >-
-          python -m pytest tests/integration/test_retrieval_identity_postgres.py
-          -q -s --tb=short
 
       - name: Create isolated C09 snapshot test database
         run: |
@@ -429,7 +305,7 @@ jobs:
           DEPLOYMENT_ENV: test
           RUN_POSTGRES_INTEGRATION: "1"
           C09_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c09_snapshot_test
-          C09_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
+          C09_TEST_SERVER_ADDRESS: ${{ steps.postgres-identity.outputs.address }}
         run: >-
           python -m pytest tests/integration/test_catalogue_snapshot_capture_postgres.py
           -q -s --tb=short
@@ -454,25 +330,10 @@ jobs:
           DEPLOYMENT_ENV: test
           RUN_POSTGRES_INTEGRATION: "1"
           C17_TEST_DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_c17_investigation_test
-          C17_TEST_SERVER_ADDRESS: ${{ steps.c03-postgres-identity.outputs.address }}
+          C17_TEST_SERVER_ADDRESS: ${{ steps.postgres-identity.outputs.address }}
         run: >-
           python -m pytest tests/integration/test_investigation_postgres.py
           -q -s --tb=short
-
-      - name: Verify database backup and isolated restore
-        env:
-          DATABASE_URL: postgresql://ocean:integration-only-password@127.0.0.1:5432/ocean_platform
-          DATABASE_BACKUP_CONTAINER: ""
-        run: |
-          # Match client tools to the PostgreSQL 16 service. Newer pg_restore
-          # versions can emit settings that PostgreSQL 16 cannot restore.
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
-          pg_dump --version | grep -E 'PostgreSQL\) 16\.'
-          pg_restore --version | grep -E 'PostgreSQL\) 16\.'
-          python scripts/database_backup.py create \
-          --output-dir "${RUNNER_TEMP}/database-backup" \
-          --label ci \
-          --restore-test
 
   dependency-review:
     name: Dependency review

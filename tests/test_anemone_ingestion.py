@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import lzma
 import socket
-import sys
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -563,35 +562,3 @@ def test_cross_origin_redirect_is_rejected_before_following(tmp_path: Path) -> N
     assert failure.value.code == "redirect_outside_scope"
 
 
-def test_cli_defaults_to_inventory_and_does_not_serialize_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-) -> None:
-    import scripts.sync_anemone as command
-
-    captured: dict = {}
-
-    def fake_sync(scope_url: str, **kwargs: object) -> dict:
-        captured.update({"scope_url": scope_url, **kwargs})
-        return {"ok": True, "mode": "inventory"}
-
-    monkeypatch.setattr(command, "sync_anemone", fake_sync)
-    monkeypatch.setenv("ANEMONE_DOWNLOAD_USERNAME", USERNAME)
-    monkeypatch.setenv("ANEMONE_DOWNLOAD_PASSWORD", PASSWORD)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "sync_anemone.py",
-            "--scope-url",
-            "https://db.anemone.bio/dist/MiFish/ANEMONE/ProjectA/Run01/",
-            "--output-root",
-            str(tmp_path),
-        ],
-    )
-    assert command.main() == 0
-    output = capsys.readouterr().out
-    assert captured["execute"] is False
-    assert PASSWORD not in output
-    assert USERNAME not in output

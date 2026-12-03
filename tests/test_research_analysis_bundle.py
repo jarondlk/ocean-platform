@@ -1,19 +1,14 @@
 from copy import deepcopy
-import io
 import json
-import zipfile
 
-from fastapi.testclient import TestClient
 import pytest
 
 import config
-from api.main import app
 from ingestion.edna_analysis_bundle import (
     TABLES,
     publish_analysis,
     load_analysis,
     analysis_status,
-    regenerate_affected_analyses,
 )
 from ingestion.research_analysis_bundle import (
     RESEARCH_TABLES,
@@ -104,36 +99,6 @@ def test_v2_publication_preserves_v1_tables_and_reproducible_inputs(
     source["edna_detection"][0]["read_count"] += 1
     assert analysis_status(bundle) == "historical"
     assert load_analysis(result["analysis_id"])["tables"] == bundle["tables"]
-
-
-def test_v2_tables_exact_trace_csv_and_complete_export(tmp_path, monkeypatch):
-    result, source, registry = setup_publication(tmp_path, monkeypatch)
-    client = TestClient(app)
-    run = "/data/edna/analysis/runs/" + result["analysis_id"]
-    response = client.get(run)
-    assert response.status_code == 200 and "ranking" in response.json()["tables"]
-    page = client.get(run + "/tables/spatial?limit=1&offset=0").json()
-    assert page["total"] == 3 and len(page["rows"]) == 1
-    rid = page["rows"][0]["result_id"]
-    trace = client.get(
-        run + "/provenance", params={"table": "spatial", "result_id": rid}
-    ).json()
-    assert trace["inputs"]["sampling_registry"]["scientific_approval_sha256"]
-    assert trace["result"]["result_id"] == rid
-    assert client.get(run + "/tables/composition").status_code == 400
-    csv = client.get(run + "/export?table=spatial")
-    assert csv.status_code == 200 and "reviewed_physical_sample" in csv.text
-    assert "fixture-region" in csv.text and "identity_version" in csv.text
-    archive = client.get(run + "/export?format=bundle")
-    with zipfile.ZipFile(io.BytesIO(archive.content)) as zipped:
-        assert "area_month_sst.json" in zipped.namelist()
-        assert json.loads(zipped.read("inputs.json"))["sampling_registry"] == registry
-    regeneration = regenerate_affected_analyses(source["edna_sample"][0]["sample_id"])
-    assert regeneration["affected"] == 1 and regeneration["analysis_ids"] == []
-    assert (
-        regeneration["pending"][0]["reason"]
-        == "research_review_and_manual_publication_required"
-    )
 
 
 def test_unapproved_registry_and_tampered_output_are_rejected(tmp_path, monkeypatch):

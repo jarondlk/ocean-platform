@@ -1,20 +1,24 @@
 # Start here
 
-`main` holds OCEAN v1 (release `v1.0.0`) and, until it is removed, the legacy v0.7 code. Read this page first; the long
-`README.md` describes the legacy site and is intentionally left unchanged.
+`main` holds OCEAN v1 (release `v1.0.0`). The legacy v0.7 code was removed
+from `main` on Dec 3; it lives on in tag `v0.7.8-legacy`, which the legacy site
+is built from. Read this page first; the long `README.md` describes the legacy
+site and is intentionally left unchanged.
 
 | | Legacy site (v0.7.x) | OCEAN v1 beta |
 |---|---|---|
 | URL | legacy.oceaninfobio.com | oceaninfobio.com (`beta.` and `www.` redirect; [runbook](deploy/gcp-v1/domain-move/README.md)) |
 | Branch / release | archived as tag `v0.7.8-legacy` | `main`, release `v1.0.0` |
-| Frontend | `frontend/` (Next.js) | `frontend-v1/` (Next.js, EN/JA) |
-| API entry | `api/main.py` | `api/v1_host.py` |
+| Frontend | `frontend/` at tag `v0.7.8-legacy` | `frontend-v1/` (Next.js, EN/JA) |
+| API entry | `api/main.py` at tag `v0.7.8-legacy` | `api/v1_host.py` |
 | Cloud project | `data-infra-infobio` | `ocean-v1-beta-20261101` (Tokyo) |
 | Status | archived; LLM features off | invite-only |
 
-Both apps share `db/`, `schema/`, `ingestion/` and `config.py`. The beta runs
-`api/v1_host.py` as the `api` container of the Cloud Run service
-`ocean-v1-beta-serving`.
+The beta runs `api/v1_host.py` as the `api` container of the Cloud Run
+service `ocean-v1-beta-serving`. It still imports parts of `orchestration/`,
+`retrieval/`, `preprocessing/`, `ingestion/`, `schema/` and `db/`; modules
+nothing in v1 imports were removed on Dec 3, so anything left there is in use
+(or is a fixture for a test of code in use).
 
 ## What the OCEAN v1 beta is
 

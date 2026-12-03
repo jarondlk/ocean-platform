@@ -1,5 +1,12 @@
 # GCP prototype deployment
 
+> **Legacy (v0.7) record.** On 2026-12-03 the legacy Cloud Run/job templates,
+> Cloud Build configs and shell helpers that lived here were removed from
+> `main`; the legacy site at `legacy.oceaninfobio.com` is built from tag
+> `v0.7.8-legacy`, which keeps them. OCEAN v1 build and deploy tooling is under
+> [`beta/`](beta/) and [`../gcp-v1/`](../gcp-v1/). The text below is kept as
+> history and names files that now exist only in that tag.
+
 This directory contains the templates, guarded preparation scripts, and
 operational guidance for the live managed GCP prototype. Applying a template or
 running a guarded script is always an explicit operator action; repository
