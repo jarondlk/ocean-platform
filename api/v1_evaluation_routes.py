@@ -71,6 +71,34 @@ def latest() -> JSONResponse:
     return JSONResponse({"available": True, **document})
 
 
+_timing: dict = {"document": None, "table": None}
+
+
+def timing_table() -> dict | None:
+    """The chat's answer-time estimate table from the latest run, or None. Never raises:
+    a missing or unreadable results file only means the chat shows no estimate."""
+    try:
+        document = _read(_location())
+    except Exception:
+        logger.exception("evaluation results unreadable for timing")
+        return None
+    if document is None:
+        return None
+    with _lock:
+        if _timing["document"] is document:
+            return _timing["table"]
+    from assistant import timing
+
+    try:
+        table = document.get("timing") or timing.build(document.get("items") or [])
+    except Exception:
+        logger.exception("timing table could not be built")
+        table = None
+    with _lock:
+        _timing.update(document=document, table=table)
+    return table
+
+
 @router.post("/evaluation/latest", name="/admin/evaluation/latest")
 async def latest_route():
     return await run_in_threadpool(latest)

@@ -5,6 +5,7 @@ import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft,
 import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
 import { Markdown } from "./markdown";
+import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
 import type { Locale } from "./model";
 import "./assistant-chat.css";
 
@@ -33,6 +34,20 @@ export const EXAMPLES: readonly (readonly [string, string])[] = [
   ["How does June water temperature relate to Japanese anchovy detection in Miyagi?", "宮城県で6月の水温とカタクチイワシの検出には関係がありますか？"],
   ["Can eDNA read counts tell us how many fish were present?", "環境DNAのリード数から魚の数はわかりますか？"],
 ];
+/** "Looking at the data… · about 6 s left", refreshed every second. */
+function Thinking({ locale, estimate }: { locale: Locale; estimate: Estimate | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!estimate) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [estimate]);
+  return <p className="assistant-thinking">{say(locale, "Looking at the data…", "データを確認しています…")}
+    {estimate && <span className="assistant-eta" title={say(locale, `Usually ${Math.round(estimate.seconds)} s, rarely over ${Math.round(estimate.upper)} s, from OCEAN's latest timing tests.`, `通常${Math.round(estimate.seconds)}秒、長くても${Math.round(estimate.upper)}秒程度（最新の計測による）。`)}>
+      {" · "}{estimateText(estimate, now, locale)}</span>}</p>;
+}
+
 export const toolLabel = (name: string, locale: Locale) => TOOL_LABELS[name]?.[locale === "en" ? 0 : 1] ?? name;
 
 /** Read newline-delimited JSON events from a streamed response. */
@@ -90,6 +105,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
   const [store, setStore] = useState<ChatStore>(emptyStore);
   const [draft, setDraft] = useState(""), [busy, setBusy] = useState<string | null>(null), [notice, setNotice] = useState("");
   const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
   const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
@@ -189,7 +205,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     const prior = (fresh || !active ? [] : active.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
     if (!id) { const [next, chat] = createChat(store); base = next; id = chat.id; }
     const chatId = id, existing = base.chats.find(c => c.id === chatId)!.messages;
-    setDraft(""); setNotice(""); setBusy(chatId); setListOpen(false);
+    setDraft(""); setNotice(""); setBusy(chatId); setListOpen(false); setEstimate(null);
     setStore(setChatMessages({ ...base, activeId: chatId }, chatId, [...existing, { role: "user", text: question }, { role: "assistant", text: "", tools: [], status: "streaming" }]));
     const controller = new AbortController(); abort.current = controller;
     try {
@@ -202,7 +218,8 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
       }
       if (!response.ok || !response.body) throw new Error("unavailable");
       for await (const event of readEvents(response.body)) {
-        if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
+        if (event.type === "estimate") setEstimate(parseEstimate(event, Date.now()));
+        else if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
         else if (event.type === "text") update(chatId, last => ({ ...last, text: last.text + String(event.delta) }));
         else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], status: "done" }));
         else if (event.type === "error") throw new Error("stream");
@@ -212,7 +229,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
       const stopped = (error as Error)?.name === "AbortError";
       update(chatId, last => ({ ...last, status: stopped && last.text ? "done" : "error",
         text: stopped ? last.text || say(locale, "Stopped.", "停止しました。") : say(locale, "The assistant could not answer just now. Please try again.", "現在回答できませんでした。もう一度お試しください。") }));
-    } finally { setBusy(null); abort.current = null; }
+    } finally { setBusy(null); setEstimate(null); abort.current = null; }
   };
   const open = (id: string | null) => { setStore(current => ({ ...current, activeId: id })); setConfirming(null); setEditing(null); setListOpen(false); setNotice(""); };
   const visible = sorted(store.chats.filter(c => !c.archived && (c.messages.length || c.partial))), archived = sorted(store.chats.filter(c => c.archived));
@@ -263,7 +280,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
             <summary>{say(locale, `Steps (${message.tools.length})`, `処理手順（${message.tools.length}）`)}</summary>
             <ol>{message.tools.map((tool, j) => <li key={j}>{toolLabel(tool.name, locale)}</li>)}</ol>
           </details>}
-          {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <p className="assistant-thinking">{say(locale, "Looking at the data…", "データを確認しています…")}</p>}
+          {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}
           {message.status === "error" && <p className="assistant-error" role="alert">{message.text}</p>}
           {!!message.sources?.length && <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
             {message.sources.map(source => <span key={source.name} className="assistant-source">{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}

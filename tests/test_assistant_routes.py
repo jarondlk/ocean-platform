@@ -33,6 +33,7 @@ def client(monkeypatch):
     fake = FakeAssistant()
     monkeypatch.setattr(assistant_routes, "_assistant", lambda: fake)
     monkeypatch.setattr(assistant_routes, "PER_PERSON_DAILY", 2)
+    monkeypatch.setattr(assistant_routes.evaluation_routes, "timing_table", lambda: None)
     app = FastAPI()
     app.state.assistant_limiter = InMemoryRateLimiter()
     user = SimpleNamespace(id=uuid.uuid4())
@@ -57,6 +58,19 @@ def test_streams_tool_text_and_done_without_usage(client):
     assert response.headers["content-type"].startswith("application/x-ndjson")
     assert [e["type"] for e in events] == ["tool", "text", "done"]
     assert events[-1]["sources"][0]["name"] == "ANEMONE" and "usage" not in events[-1]
+
+
+def test_estimates_come_first_and_after_each_lookup(client, monkeypatch):
+    from assistant import timing
+
+    items = [{"lang": "en", "seconds": 4.0 + i, "tool_calls": [{}], "tool_seconds": [2.0]} for i in range(6)]
+    table = timing.build(items)
+    monkeypatch.setattr(assistant_routes.evaluation_routes, "timing_table", lambda: table)
+    http, _ = client
+    events = [json.loads(line) for line in ask(http, [{"role": "user", "text": "How many?"}]).text.splitlines()]
+    assert [e["type"] for e in events] == ["estimate", "tool", "estimate", "text", "done"]
+    assert events[0] == {"type": "estimate", "seconds": 6.5, "upper": 8.5, "lookups": 0}
+    assert events[2]["lookups"] == 1 and events[2]["seconds"] == 4.5
 
 
 def test_history_is_passed_and_japanese_is_requested(client):
