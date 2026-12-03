@@ -1,0 +1,39 @@
+{
+  "schema_version": "ocean-data-releases-v1",
+  "releases": [
+    {
+      "id": "anemone-2026-12-02",
+      "dataset": "anemone",
+      "kind": "initial",
+      "released": "2026-12-02",
+      "totals": {
+        "samples": 3155,
+        "sites": 316,
+        "taxa": 1319,
+        "first": "2017-12-18",
+        "last": "2023-09-29"
+      },
+      "added": {
+        "samples": 3155,
+        "sites": [],
+        "site_count": 316,
+        "taxa": [],
+        "taxon_count": 1319,
+        "projects": [
+          "2019KibanS",
+          "2020EarthWatch",
+          "2020KibanS",
+          "2021EarthWatch",
+          "2021KanagawaPref",
+          "2021KibanS",
+          "2021NipponYusen",
+          "2022EarthWatch",
+          "2022KibanS",
+          "2023KibanS"
+        ],
+        "first": "2017-12-18",
+        "last": "2023-09-29"
+      }
+    }
+  ]
+}

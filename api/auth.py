@@ -518,6 +518,8 @@ def route_permission(method: str, path: str) -> Optional[str]:
             "/catalogue/coverage", "/catalogue/query", "/catalogue/relationships",
             "/catalogue/analysis/get-published",
             "/catalogue/snapshots", "/catalogue/sources", "/catalogue/sources/files", "/catalogue/summary",
+            "/catalogue/edna/sites", "/catalogue/edna/site", "/catalogue/edna/taxa", "/catalogue/edna/taxon",
+            "/catalogue/edna/releases",
         }:
             return "data:read"
         return None

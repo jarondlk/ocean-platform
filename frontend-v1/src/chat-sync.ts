@@ -1,5 +1,6 @@
 /** Calls to the account's saved-chat service. Each returns a plain result; none throws. */
 import type { Chat, ChatSummary, StoredMessage } from "./chat-store";
+import { withinBudget } from "./answer-figures.ts";
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const BASE = "/research/assistant/chats/";
@@ -41,8 +42,8 @@ export async function getChat(fetcher: Fetcher, id: string) {
 
 /** Upload one chat. `saved: false` means the account has a newer copy. */
 export async function saveChat(fetcher: Fetcher, chat: Chat) {
-  const messages = chat.messages.filter(m => m.status !== "streaming").map(({ role, text, tools, sources, status }) => ({
-    role, text, ...(tools ? { tools } : {}), ...(sources ? { sources } : {}), ...(status ? { status } : {}) }));
+  const messages = withinBudget(chat.messages.filter(m => m.status !== "streaming").map(({ role, text, tools, sources, figures, status }) => ({
+    role, text, ...(tools ? { tools } : {}), ...(sources ? { sources } : {}), ...(figures?.length ? { figures } : {}), ...(status ? { status } : {}) })));
   const result = await call(fetcher, "save", { id: chat.id, title: chat.title, archived: chat.archived, created: chat.created, updated: chat.updated, messages });
   if (!result.ok) return result;
   return { ok: true as const, saved: result.value?.saved === true, chat: summary(result.value?.chat) };

@@ -117,3 +117,37 @@ def test_viewers_without_chat_permission_cannot_use_saved_chats(client):
     with Session(engine) as session, session.begin():
         session.scalar(select(AppUser).where(AppUser.auth_subject == 'subject-1')).role = 'viewer'
     assert post(client, 'list').status_code == 403
+
+
+FIGURES = [
+    {'kind': 'share', 'by': 'year', 'taxon': 'Engraulis japonicus',
+     'columns': [{'key': '2020', 'samples': 4, 'detected': 1}, {'key': '2021', 'samples': 2, 'detected': 2}]},
+    {'kind': 'map', 'taxon': None, 'points': [{'label': 'Asamushi', 'lat': 40.9, 'lon': 140.86, 'samples': 3}]},
+    {'kind': 'sst', 'area': 'Mutsu Bay', 'by': 'month', 'points': [{'period': '2020-06', 'mean_c': 18.2}]},
+]
+
+
+def with_figures(figures):
+    body = chat()
+    body['messages'][1] = {**body['messages'][1], 'figures': figures}
+    return body
+
+
+def test_charts_and_maps_are_saved_with_the_answer(client):
+    client, _ = client
+    assert post(client, 'save', with_figures(FIGURES)).status_code == 200
+    opened = post(client, 'get', {'id': 'cabc123'}).json()['chat']
+    assert opened['messages'][1]['figures'] == FIGURES
+
+
+@pytest.mark.parametrize('figure', [
+    {'kind': 'table', 'rows': []},
+    {**FIGURES[0], 'columns': [{'key': '2020', 'samples': -1, 'detected': 0}]},
+    {**FIGURES[1], 'points': [{'label': 'x', 'lat': 91, 'lon': 0, 'samples': 1}]},
+    {**FIGURES[2], 'points': [{'period': 'June', 'mean_c': 18}]},
+    {**FIGURES[0], 'note': '<b>model text</b>'},
+])
+def test_malformed_figures_are_refused(client, figure):
+    client, _ = client
+    assert post(client, 'save', with_figures([figure])).status_code == 422
+    assert post(client, 'save', with_figures(FIGURES * 2)).status_code == 422
