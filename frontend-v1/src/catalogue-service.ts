@@ -3,6 +3,7 @@ import { parseCatalogueContractModel } from "./catalogue-contract.ts";
 import type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, JsonValue, LocalizedText, Ordering, QueryResult } from "./catalogue-contract.ts";
 import { parseFileList, parseRegister, type SourceFileList, type SourceRegister } from "./source-register.ts";
 import { parseSummary, type SummaryState } from "./catalogue-summary.ts";
+import { parseReleases, parseSite, parseSites, parseTaxa, parseTaxon, type DataRelease, type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model.ts";
 export type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, Ordering } from "./catalogue-contract.ts";
 
 export type CatalogueBaseRequest = { schema_version?: "context-catalogue-v1"; snapshot_id: string; scope: EvidenceScope };
@@ -32,6 +33,12 @@ export type CatalogueClient = {
   sourceFiles?(id: string, signal?: AbortSignal): Promise<SourceFileList>;
   /** One overview of every collection; "building" until the server has read them all. */
   summary?(signal?: AbortSignal): Promise<SummaryState>;
+  /** eDNA site and taxon pages and the data release notes; optional for the same reason. */
+  ednaSites?(signal?: AbortSignal): Promise<{ coverage: EdnaCoverage; sites: EdnaSiteRow[] }>;
+  ednaSite?(id: string, signal?: AbortSignal): Promise<EdnaSitePage>;
+  ednaTaxa?(signal?: AbortSignal): Promise<{ coverage: EdnaCoverage; taxa: EdnaTaxonRow[] }>;
+  ednaTaxon?(name: string, signal?: AbortSignal): Promise<EdnaTaxonPage>;
+  releases?(signal?: AbortSignal): Promise<DataRelease[]>;
 };
 export class CatalogueClientError extends Error {
   readonly code: string; readonly status_code: number;
@@ -269,5 +276,10 @@ export function createCatalogueClient(options: { fetcher?: (input: string, init?
     sources: (signal?: AbortSignal) => register("sources", {}, signal, parseRegister),
     sourceFiles: (id: string, signal?: AbortSignal) => register("sources/files", { id }, signal, (raw) => parseFileList(raw, id)),
     summary: (signal?: AbortSignal) => register("summary", {}, signal, parseSummary),
+    ednaSites: (signal?: AbortSignal) => register("edna/sites", {}, signal, parseSites),
+    ednaSite: (id: string, signal?: AbortSignal) => register("edna/site", { id }, signal, (raw) => parseSite(raw, id)),
+    ednaTaxa: (signal?: AbortSignal) => register("edna/taxa", {}, signal, parseTaxa),
+    ednaTaxon: (name: string, signal?: AbortSignal) => register("edna/taxon", { name }, signal, (raw) => parseTaxon(raw, name)),
+    releases: (signal?: AbortSignal) => register("edna/releases", {}, signal, parseReleases),
   } as CatalogueClient;
 }

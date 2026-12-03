@@ -89,3 +89,8 @@
 .assistant-source { display: inline-flex; gap: 6px; align-items: baseline; }
 .assistant-sources a.assistant-source-record { font-size: 11px; color: var(--muted); text-decoration: underline; }
 .assistant-eta { color: var(--muted, inherit); font-variant-numeric: tabular-nums; }
+
+/* Charts and maps drawn from the data an answer used */
+.assistant-figures { display: grid; gap: 12px; margin-top: 14px; }
+.assistant-figure { padding: 12px; border: 1px solid var(--line); background: var(--canvas); min-width: 0; }
+.assistant-figure-note { margin: 0; font-size: 11px; color: var(--muted); }

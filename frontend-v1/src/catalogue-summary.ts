@@ -1,5 +1,6 @@
 /** The combined catalogue summary: every sealed collection in one plain overview. */
 import type { Locale } from "./model";
+import { SITE_ID, TAXON_NAME } from "./edna-model.ts";
 
 export type Text = { en: string; ja: string };
 export type Family = "edna_metabarcoding" | "remote_sensing" | "ctd" | "metagenome";
@@ -173,11 +174,17 @@ export function technicalUrl(d: Pick<SummaryDataset, "snapshot_id" | "id">, sect
   if (section) query.set("section", section);
   return `/?${query.toString()}`;
 }
-export type CatalogueMode = { kind: "home" } | { kind: "dataset"; id: string; snapshotId: string | null } | { kind: "browser" };
+export type CatalogueMode = { kind: "home" } | { kind: "dataset"; id: string; snapshotId: string | null } | { kind: "browser" }
+  | { kind: "sites" } | { kind: "site"; id: string } | { kind: "taxa" } | { kind: "taxon"; name: string };
 /** Which catalogue page an address shows: the overview, a dataset page, or the detailed browser. */
 export function catalogueMode(search: string): CatalogueMode {
   const query = new URLSearchParams(search);
   const dataset = query.get("dataset");
+  const site = query.get("site"), taxon = query.get("taxon");
+  if (site && SITE_ID.test(site)) return { kind: "site", id: site };
+  if (taxon && TAXON_NAME.test(taxon)) return { kind: "taxon", name: taxon };
+  if (query.get("sites") === "1") return { kind: "sites" };
+  if (query.get("taxa") === "1") return { kind: "taxa" };
   if (dataset && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(dataset)) return { kind: "dataset", id: dataset, snapshotId: query.get("snapshot") };
   const browserKeys = ["snapshot", "node", "parent", "search", "roots", "sources", "kinds", "authorities", "cursor", "section", "limit", "source", "tree"];
   return browserKeys.some((key) => query.has(key)) ? { kind: "browser" } : { kind: "home" };

@@ -38,6 +38,7 @@ from api.catalogue_browser_routes import router as browser_router
 from api.catalogue_routes import router as catalogue_router
 from api.source_register_routes import router as sources_router
 from api.catalogue_summary_routes import router as summary_router
+from api import edna_routes
 from api import v1_admin_routes as admin_routes
 from api import v1_evaluation_routes as evaluation_routes
 from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, policy_for_request
@@ -55,7 +56,7 @@ READ_POST_PATHS = frozenset({
     '/catalogue/snapshots', '/catalogue/overview', '/catalogue/list', '/catalogue/open',
     '/catalogue/coverage', '/catalogue/query', '/catalogue/relationships', '/catalogue/analysis/get-published',
     '/catalogue/sources', '/catalogue/sources/files', '/catalogue/summary',
-})
+}) | edna_routes.PATHS
 
 
 class HostConfigurationError(ValueError):
@@ -319,7 +320,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             'role': user.role, 'account_type': user.account_type, 'status': user.status,
             'permissions': sorted(user.permissions), 'auth_provider': user.auth_provider}
 
-    for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, admin_routes.router, evaluation_routes.router):
+    for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, edna_routes.router, admin_routes.router, evaluation_routes.router):
         app.include_router(router)
     if assistant_paths:
         app.include_router(assistant_routes.router)

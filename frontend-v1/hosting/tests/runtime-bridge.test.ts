@@ -32,7 +32,7 @@ function render(destination: "research" | "catalogue", fetcher?: runtime.Fetcher
     "lucide-react": new Proxy({}, { get: () => () => null }),
     "./application-shell": { ApplicationShell: () => null, ShellDialog: () => null },
     "./shell-panels": { ShellSplitPanels: () => null },
-    "./context-catalog": { ContextCatalog: () => null },
+    "./context-catalog": { ContextCatalog: () => null }, "./edna-pages": { ReleaseNotes: () => null },
     "./assistant-chat": { AssistantChat: () => null }, "./home-view": { HomeView: () => null }, "./system-evaluation": { AdminArea: () => null },
     "./runtime": runtime, "./catalogue-service": catalogue, "./presentation": presentation,
   };

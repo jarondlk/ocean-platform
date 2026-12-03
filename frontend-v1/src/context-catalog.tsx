@@ -6,8 +6,9 @@ import { CatalogueDataset } from "./catalogue-dataset";
 import { CatalogueHome } from "./catalogue-home";
 import { catalogueMode, type CatalogueMode } from "./catalogue-summary";
 import { createCatalogueClient } from "./catalogue-service";
+import { EdnaSite, EdnaSites, EdnaTaxa, EdnaTaxon } from "./edna-pages";
 
-export function ContextCatalog(props: CatalogueBrowserProps) {
+export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (question: string) => void }) {
   const client = useMemo(() => props.client ?? createCatalogueClient(), [props.client]);
   const [mode, setMode] = useState<CatalogueMode | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
@@ -24,7 +25,12 @@ export function ContextCatalog(props: CatalogueBrowserProps) {
     window.scrollTo?.(0, 0);
   }, []);
   if (mode === null) return null;
+  const { onAsk: _onAsk, ...browserProps } = props;
   return <div ref={anchor} style={{ display: "contents" }}>{mode.kind === "home" ? <CatalogueHome client={client} locale={props.locale} go={go} />
     : mode.kind === "dataset" ? <CatalogueDataset key={mode.id} client={client} locale={props.locale} id={mode.id} snapshotId={mode.snapshotId} go={go} />
-    : <CatalogueBrowser {...props} client={client} onOverview={() => go("/?view=catalogue")} />}</div>;
+    : mode.kind === "sites" ? <EdnaSites client={client} locale={props.locale} go={go} />
+    : mode.kind === "site" ? <EdnaSite key={mode.id} client={client} locale={props.locale} go={go} id={mode.id} onAsk={props.onAsk} />
+    : mode.kind === "taxa" ? <EdnaTaxa client={client} locale={props.locale} go={go} />
+    : mode.kind === "taxon" ? <EdnaTaxon key={mode.name} client={client} locale={props.locale} go={go} name={mode.name} onAsk={props.onAsk} />
+    : <CatalogueBrowser {...browserProps} client={client} onOverview={() => go("/?view=catalogue")} />}</div>;
 }
