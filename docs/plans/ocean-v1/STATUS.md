@@ -43,7 +43,7 @@ Owners and order are in [USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 - **Scientific review** of the eDNA taxa, the chat's definitions and the source register (no entry reviewed yet).
 - **Source facts:** licences, the ANEMONE citation and the CTD and metagenome creators are not recorded.
-- **Domain move follow-ups:** a signed-in check on `oceaninfobio.com` and on `legacy.` (LLM features gone); optional HTTP→HTTPS redirect; remove the `beta.` entries from the sign-in client after a few weeks ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).
+- **Domain move follow-ups** (signed-in check passed Dec 3): optional HTTP→HTTPS redirect; remove the `beta.` entries from the sign-in client after a few weeks ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).
 - **Image cleanup:** no Artifact Registry cleanup policy (92 images, 1.46 GB); operator scope.
 - **Evaluation:** the job must follow each API release; the refusal check relies on a phrase list and should also count the AI judge's verdict. No schedule yet.
 - **Deployment records:** receipts stopped on Nov 30; decide whether to restart them or keep STATUS.md plus `docs/assistant/` records.
