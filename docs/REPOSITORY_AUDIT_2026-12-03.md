@@ -107,3 +107,14 @@ Finished later the same day (owner approved):
 
 The repository now has only `main` and `overhaul` and no open PRs. A1 (which branch is the
 default) is still open.
+
+## Branch of record and releases — done Dec 3 (owner approved)
+
+- Legacy `main` gained a switch to turn off its language-model features (#146), then was
+  tagged and released as `v0.7.8-legacy`.
+- `overhaul` was merged into `main` (#148, merge commit `18a55540`, all required checks
+  passed); `overhaul` was deleted. `main` is OCEAN v1, released as `v1.0.0`. This resolves
+  A1–A3: Dependabot now scans the beta's dependencies.
+- CodeQL flagged 38 "clear-text password" alerts on #148 (not a required check): 37 in frozen
+  evidence copies under `docs/plans/ocean-v1/beta/`, one in
+  `deploy/gcp/beta/operator/operator.py`. Still to review.
