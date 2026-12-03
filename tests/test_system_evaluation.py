@@ -286,3 +286,32 @@ def test_follow_up_asks_earlier_turns_first(monkeypatch):
     assert seen == [(0, "How many in Hokkaido?"), (2, "And in 2021?")]
     assert out["answer"] == "answer to And in 2021?" and out["earlier_answers"] == ["answer to How many in Hokkaido?"]
     assert out["usage"] == {"input_tokens": 6, "output_tokens": 2} and out["model_calls"] == 2
+
+
+# -- answer-time estimates -------------------------------------------------------
+
+def test_timing_table_uses_lookup_starts_and_falls_back():
+    from assistant import timing
+
+    items = [{"lang": "ja", "seconds": 10.0, "tool_calls": [{}, {}], "tool_seconds": [2.0, 6.0]} for _ in range(5)]
+    items += [{"lang": "en", "seconds": 9.0, "tool_calls": [{}, {}]} for _ in range(5)]  # no start times: evenly spaced
+    items += [{"lang": "en", "seconds": None, "tool_calls": [], "outcome_error": "x"}]
+    table = timing.build(items)
+    ja, en = table["by_lang"]["ja"], table["by_lang"]["en"]
+    assert ja["start"] == {"median": 10.0, "upper": 10.0, "n": 5}
+    assert ja["after"]["1"]["median"] == 8.0 and ja["after"]["2"]["median"] == 4.0
+    assert en["after"]["1"]["median"] == 6.0 and en["after"]["2"]["median"] == 3.0
+    assert timing.estimate(table, "ja", 0) == {"seconds": 10.0, "upper": 10.0, "lookups": 0}
+    assert timing.estimate(table, "ja", 7)["seconds"] == 4.0  # beyond the table: the last row with data
+    small = timing.build(items[:3])  # fewer than MIN_N answers: no estimate at all
+    assert timing.estimate(small, "ja", 0) is None and timing.estimate(None, "en", 0) is None
+
+
+def test_timing_table_from_the_committed_run():
+    from assistant import timing
+
+    document = json.loads(Path("evaluation/results/system_evaluation.json").read_text())
+    table = timing.build(document["items"])
+    for lang in ("en", "ja"):
+        start = timing.estimate(table, lang, 0)
+        assert 2 < start["seconds"] < start["upper"] < 120

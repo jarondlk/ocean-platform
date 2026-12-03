@@ -79,3 +79,4 @@
 @media (max-width: 860px) { .chat-list-backdrop { display: block; position: absolute; inset: 0; z-index: 19; border: 0; background: rgb(0 0 0 / 0.18); } }
 .assistant-source { display: inline-flex; gap: 6px; align-items: baseline; }
 .assistant-sources a.assistant-source-record { font-size: 11px; color: var(--muted); text-decoration: underline; }
+.assistant-eta { color: var(--muted, inherit); font-variant-numeric: tabular-nums; }

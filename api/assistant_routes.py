@@ -3,8 +3,10 @@
 POST /research/assistant/chat with {"messages": [{"role": "user"|"assistant", "text": ...}], "locale": "en"|"ja"}.
 The last message is the new question; earlier ones are the conversation so far,
 kept by the browser. The response is newline-delimited JSON events:
-{"type": "tool", ...}, {"type": "text", "delta": ...}, {"type": "done", ...} or
-{"type": "error", ...}. Daily limits are counted per person and for the site.
+{"type": "estimate", ...}, {"type": "tool", ...}, {"type": "text", "delta": ...},
+{"type": "done", ...} or {"type": "error", ...}. An estimate gives the seconds an answer
+usually still needs ("seconds", median) and rarely exceeds ("upper", 90th percentile), from the
+latest system evaluation run; one is sent first and again as each data lookup starts. Daily limits are counted per person and for the site.
 """
 from __future__ import annotations
 
@@ -20,7 +22,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from api import v1_evaluation_routes as evaluation_routes
 from api.rate_limit import RateLimitPolicy
+from assistant import timing
 
 logger = logging.getLogger("ocean.assistant")
 router = APIRouter(prefix="/research/assistant", tags=["assistant"])
@@ -93,8 +97,18 @@ async def chat(request: Request):
     if body.locale == "ja":
         question += "\n\n(Answer in Japanese.)"
 
+    table = await run_in_threadpool(evaluation_routes.timing_table)
+
+    def estimate(lookups: int) -> str | None:
+        found = timing.estimate(table, body.locale, lookups)
+        return json.dumps({"type": "estimate", **found}) + "\n" if found else None
+
     def events():
+        lookups = 0
         try:
+            first = estimate(0)
+            if first:
+                yield first
             for event in assistant.stream(history, question):
                 if event["type"] == "done":
                     # Usage only: no question or answer text in logs.
@@ -103,6 +117,11 @@ async def chat(request: Request):
                         "seconds": event["seconds"], **event["usage"]})
                     event = {k: v for k, v in event.items() if k != "usage"}
                 yield json.dumps(event, ensure_ascii=False, default=str) + "\n"
+                if event["type"] == "tool":
+                    lookups += 1
+                    update = estimate(lookups)
+                    if update:
+                        yield update
         except Exception as error:
             usage_log({"event": "assistant_error", "kind": type(error).__name__}, severity="WARNING")
             yield json.dumps({"type": "error", "message": "The assistant could not finish this answer."}) + "\n"

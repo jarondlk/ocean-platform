@@ -14,7 +14,7 @@ function load(file: string, deps: Record<string, unknown> = {}) {
   return module.exports;
 }
 const markdown = load("markdown.tsx");
-const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts"), "./chat-sync": load("chat-sync.ts"), "./source-register": load("source-register.ts") });
+const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts"), "./chat-sync": load("chat-sync.ts"), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts") });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {

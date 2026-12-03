@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 
+from assistant import timing
 from evaluation.system import metrics
 from evaluation.system.judge import JUDGE_MODEL, Judge, abstained_by_keywords
 from evaluation.system.questions import build
@@ -111,16 +112,18 @@ class Runner:
             try:
                 messages, usage, model_calls = [], {"input_tokens": 0, "output_tokens": 0}, 0
                 for turn in [*history, text]:
-                    done = None
+                    done, started, tool_seconds = None, time.perf_counter(), []
                     for event in assistant.stream(assistant.history(messages), turn):
-                        if event["type"] == "done":
+                        if event["type"] == "tool":  # when each lookup of this turn started
+                            tool_seconds.append(round(time.perf_counter() - started, 2))
+                        elif event["type"] == "done":
                             done = event
                     messages += [{"role": "user", "text": turn}, {"role": "assistant", "text": done["answer"]}]
                     for k in usage:
                         usage[k] += done["usage"].get(k, 0)
                     model_calls += done["model_calls"]
                 return {"answer": done["answer"], "tool_calls": done["tool_calls"], "sources": done["sources"],
-                        "tool_results": list(self.local.results), "seconds": done["seconds"],
+                        "tool_results": list(self.local.results), "seconds": done["seconds"], "tool_seconds": tool_seconds,
                         "usage": usage, "model_calls": model_calls, "error": None,
                         "earlier_answers": [m["text"] for m in messages[1:-2:2]]}
             except Exception as error:  # quota and transient service errors: back off and retry
@@ -323,7 +326,7 @@ def main(argv=None) -> int:
             "answer": outcome["answer"][:ANSWER_CHARS], "answer_truncated": len(outcome["answer"]) > ANSWER_CHARS,
             "tool_calls": [{"name": c["name"], "args": c["args"], "error": c.get("error")} for c in outcome["tool_calls"]],
             "sources": [s.get("id") for s in outcome["sources"]],
-            "seconds": outcome["seconds"], "usage": outcome["usage"], "model_calls": outcome["model_calls"],
+            "seconds": outcome["seconds"], "tool_seconds": outcome.get("tool_seconds"), "usage": outcome["usage"], "model_calls": outcome["model_calls"],
             "outcome_error": outcome["error"], "scores": scores,
             "judge": {k: v for k, v in (judged or {}).items() if k != "usage"} or None,
         }
@@ -352,6 +355,7 @@ def main(argv=None) -> int:
                 "wall_seconds": round(time.perf_counter() - started, 1), "host": "cloud" if os.environ.get("CLOUD_RUN_JOB") else "local"},
         "summary": summarize_run(items),
         "breakdowns": breakdowns(items),
+        "timing": timing.build(items),
         "items": items,
     }
     previous = read_previous(args.out)
