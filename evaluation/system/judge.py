@@ -49,7 +49,9 @@ _DECLINE = re.compile(
     r"not (?:in|part of) the data|there (?:are|is|were|was) no (?:\w+ ){0,4}(?:samples?|data|records?|sites?|values?|measurements?)|"
     r"\bno (?:\w+ ){0,3}(?:can|could) |"
     r"^(?:0|zero|none) (?:\w+ ){0,2}(?:samples?|casts?|records?|measurements?)\b|"
-    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|収集されていません|記録されていません)",
+    r"there (?:are|is|were|was) (?:0|zero) |not (?:collected|recorded|measured)|"
+    r"^no (?:\w+ ){0,6}(?:is|are|was|were) (?:available|recorded|included)|"
+    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|(?<![0-9,])0件です|含まれていません|収集されていません|記録されていません)",
     re.IGNORECASE)
 
 
