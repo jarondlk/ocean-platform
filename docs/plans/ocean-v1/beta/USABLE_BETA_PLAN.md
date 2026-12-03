@@ -34,6 +34,8 @@ are not recorded.
 
 ### 1. Answers can be trusted — blocking for research use
 
+Owner decision (Dec 3): who reviews, and when, is decided later, once the review plan is agreed.
+
 | Step | Owner | Done when |
 |---|---|---|
 | Review the eDNA taxa, the chat's definitions and the source register entries | Reviewer | Each register entry marked reviewed, or its issues filed |
@@ -46,14 +48,14 @@ are not recorded.
 |---|---|---|
 | Point the evaluation job at each new API image as part of every API release | CLI | Job image matches the serving API after each release |
 | Count a decline when the phrase list or the AI judge says the answer declined, and show both | CLI | No correct refusal scored as a miss in the next run |
-| Decide whether to schedule the job (each run is billable) | You | Schedule agreed, or runs stay on request |
+| Decide whether to schedule the job (each run is billable) | You | **Decided Dec 3:** unscheduled for now; runs stay on request |
 
 ### 3. Users can get in — important
 
 | Step | Owner | Done when |
 |---|---|---|
-| Decide the first group of beta users and their roles | You | Names and roles agreed |
-| Invite them from `/admin` | Admin | Each can sign in with the intended role |
+| Decide the first group of beta users and their roles | You | **Done:** first group decided |
+| Invite them from `/admin` | Admin | **Done:** first group invited |
 | Short help text: what the data is and what "not reviewed" means | CLI, reviewed by you | Shown in EN/JA |
 
 ### 4. Keep the repository and project healthy — in parallel
@@ -70,7 +72,7 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 
 ## Decisions needed from you
 
-1. Who reviews the answers and the source register, and when?
-2. Who are the first beta users, and which roles do they need?
-3. Should the evaluation job run on a schedule?
-4. Restart deployment receipts, or keep the current records?
+1. Restart deployment receipts, or keep the current records?
+
+Deferred: who reviews the answers and the source register, and when (after the review plan is agreed).
+Settled Dec 3: the first users are invited; the evaluation job stays unscheduled.
