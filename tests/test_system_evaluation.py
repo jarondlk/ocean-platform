@@ -72,6 +72,7 @@ def test_abstention_keywords():
     assert abstained_by_keywords("2030年の試料は0件です（データが存在しません）。")
     assert not abstained_by_keywords("There are 213 samples from Hokkaido in 2021.")
     assert abstained_by_keywords("0 eDNA samples were collected in Hokkaido in 2030.")
+    assert abstained_by_keywords("**OCEAN does not track commercial fisheries landing tonnage or catch statistics.**")
     assert abstained_by_keywords("There are **0** eDNA samples from 2015 in the database.")
     assert not abstained_by_keywords("2022年の試料は合計60件です。")
     assert abstained_by_keywords("Microplastic concentration data is not collected or available in this database.")
