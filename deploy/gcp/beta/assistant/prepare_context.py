@@ -64,7 +64,7 @@ def prepare(revision: str, data: Path, output: Path) -> dict:
     added = {name: answers.blob(revision, name) for name in ADDED}
     all_pins = {**pins, **{n: answers.digest(raw) for n, raw in added.items()}}
     base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
-    base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME))
+    base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME, answers.BASE_PUBLIC_ORIGIN))
     manifest = answers.canonical(answers.source_manifest(revision, all_pins))
     host = answers.canonical(answers.host_configuration(revision))
     data_bytes = {name: (data / name).read_bytes() for name in DATA}
