@@ -1,0 +1,119 @@
+"""Saved assistant chats are private to each account and follow it between devices."""
+import uuid
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import text
+
+from db.app_models import AppUser
+from tests.test_v1_host import app, headers, independent  # noqa: F401  (fixture)
+
+BASE = '/research/assistant/chats/'
+
+
+@pytest.fixture
+def client(independent, tmp_path, monkeypatch):  # noqa: F811
+    data = tmp_path / 'assistant'
+    data.mkdir()
+    (data / 'edna_samples.parquet').write_bytes(b'')
+    monkeypatch.setenv('OCEAN_ASSISTANT_DATA', str(data))
+    engine, factory = independent
+    with factory.begin() as session:
+        session.add(AppUser(id=uuid.uuid4(), auth_subject='subject-2', auth_provider='oidc',
+            email='other@beta.invalid', display_name='Other', role='researcher',
+            account_type='internal', status='active'))
+    with TestClient(app(factory), base_url='http://127.0.0.1:8000') as test_client:
+        yield test_client, engine
+
+
+def chat(id='cabc123', updated=10, **changes):
+    return {'id': id, 'title': 'Fish in Miyagi', 'archived': False, 'created': 1, 'updated': updated,
+        'messages': [{'role': 'user', 'text': 'Which fish?'},
+                     {'role': 'assistant', 'text': 'Mostly sardines.', 'status': 'done',
+                      'tools': [{'name': 'edna_species', 'args': {'site': 'Miyagi'}}],
+                      'sources': [{'name': 'ANEMONE', 'url': None}]}], **changes}
+
+
+def post(client, name, body=None, **claims):
+    return client.post(BASE + name, json={} if body is None else body, headers=headers(**claims))
+
+
+def test_a_saved_chat_lists_and_opens_on_another_device(client):
+    client, _ = client
+    assert post(client, 'list').json() == {'chats': []}
+    saved = post(client, 'save', chat())
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == {'saved': True, 'chat': {'id': 'cabc123', 'title': 'Fish in Miyagi',
+        'archived': False, 'created': 1, 'updated': 10}}
+    assert [c['id'] for c in post(client, 'list').json()['chats']] == ['cabc123']
+    opened = post(client, 'get', {'id': 'cabc123'}).json()['chat']
+    assert opened['messages'] == chat()['messages']
+    assert post(client, 'save', chat(updated=20, archived=True, title='Renamed')).json()['saved'] is True
+    assert post(client, 'list').json()['chats'][0] == {'id': 'cabc123', 'title': 'Renamed',
+        'archived': True, 'created': 1, 'updated': 20}
+
+
+def test_an_older_copy_never_overwrites_newer_messages(client):
+    client, _ = client
+    post(client, 'save', chat(updated=50, title='Newer'))
+    stale = post(client, 'save', chat(updated=40, title='Older'))
+    assert stale.status_code == 200 and stale.json()['saved'] is False
+    assert stale.json()['chat']['title'] == 'Newer'
+
+
+def test_chats_are_private_to_each_account(client):
+    client, _ = client
+    post(client, 'save', chat())
+    assert post(client, 'list', sub='subject-2', email='other@beta.invalid').json() == {'chats': []}
+    assert post(client, 'get', {'id': 'cabc123'}, sub='subject-2', email='other@beta.invalid').status_code == 404
+    assert post(client, 'delete', {'id': 'cabc123'}, sub='subject-2', email='other@beta.invalid').json() == {'deleted': False}
+    # The other account's save with the same id makes its own chat, not a change to this one.
+    post(client, 'save', chat(updated=99, title='Theirs'), sub='subject-2', email='other@beta.invalid')
+    assert post(client, 'get', {'id': 'cabc123'}).json()['chat']['title'] == 'Fish in Miyagi'
+    assert post(client, 'delete', {'id': 'cabc123'}).json() == {'deleted': True}
+    assert post(client, 'list').json() == {'chats': []}
+    assert post(client, 'list', sub='subject-2', email='other@beta.invalid').json()['chats'][0]['title'] == 'Theirs'
+
+
+@pytest.mark.parametrize('body', [
+    chat(id='../x'), chat(id='C' * 3), chat(user_id='someone'), chat(messages=[{'role': 'system', 'text': 'x'}]),
+    chat(messages=[{'role': 'user', 'text': 'x', 'status': 'streaming'}]), chat(updated=-1),
+    chat(messages=[{'role': 'user', 'text': 'x'}] * 61), {'id': 'cabc123'},
+])
+def test_malformed_chats_are_refused(client, body):
+    client, _ = client
+    assert post(client, 'save', body).status_code == 422
+
+
+def test_list_accepts_no_fields_and_too_long_chats_are_refused(client):
+    client, _ = client
+    assert post(client, 'list', {'user_id': 'x'}).status_code == 422
+    long = [{'role': 'user', 'text': 'x' * 60000}] * 11
+    assert post(client, 'save', chat(messages=long)).status_code == 413
+
+
+def test_the_number_of_saved_chats_is_bounded(client, monkeypatch):
+    from api import chat_store_routes
+    client, _ = client
+    monkeypatch.setattr(chat_store_routes, 'MAX_CHATS', 2)
+    assert post(client, 'save', chat(id='ca1')).json()['saved']
+    assert post(client, 'save', chat(id='ca2')).json()['saved']
+    assert post(client, 'save', chat(id='ca3')).status_code == 409
+    assert post(client, 'save', chat(id='ca2', updated=11)).json()['saved']
+
+
+def test_missing_table_reports_unavailable_without_failing_the_host(client):
+    client, engine = client
+    with engine.begin() as connection:
+        connection.execute(text('DROP TABLE assistant_chat'))
+    response = post(client, 'list')
+    assert response.status_code == 503 and response.json()['error']['code'] == 'chats_unavailable'
+
+
+def test_viewers_without_chat_permission_cannot_use_saved_chats(client):
+    from sqlalchemy import select
+    client, engine = client
+    from sqlalchemy.orm import Session
+    with Session(engine) as session, session.begin():
+        session.scalar(select(AppUser).where(AppUser.auth_subject == 'subject-1')).role = 'viewer'
+    assert post(client, 'list').status_code == 403

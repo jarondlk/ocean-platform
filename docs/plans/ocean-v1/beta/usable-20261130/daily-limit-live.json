@@ -1,0 +1,104 @@
+{
+  "version": "ocean-beta-daily-limit-live-v1",
+  "project": "ocean-v1-beta-20261101",
+  "region": "asia-northeast1",
+  "baseline_receipt_sha256": "d8e8fcf2874431bbc0d3772172827c7f1daca686ca310c51a4e2fa2597104556",
+  "preceding_run_order_receipt_sha256": "712622409791557d2628211f8db497bdca208b56f50d6ef3d899e0837163c8ab",
+  "image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:5059b589f1c8a9c4379bae2bb10e7e16deea9f41685035e1711313d35de4e179",
+  "runtime_branch": "codex/daily-limit-runtime",
+  "runtime_revision": "35c98c286f960f29505ca04f25ae4e31662c8c78",
+  "frontend_source_revision": "185791df44064cfedd8aa73d95e44fcf9261e97e",
+  "change_summary": [
+    "Rolling 24-hour site-wide limits on new questions and answers, with a limit message",
+    "Guided question builder with readable question text",
+    "eDNA marked as inventory only in the catalogue and answers"
+  ],
+  "authorization": "User chose 20 of each after the stated cost range and deploy sequence (2026-11-30); queue and Scheduler resume not authorized",
+  "api_build": {
+    "id": "a9eb3625-311a-47f7-a387-537082e42cf1",
+    "status": "SUCCESS",
+    "package": {
+      "answers_packager_sha256": "c44f9cfce5760b9328bcd321b2729d38a83078e914f83b0a61555bf367a87662",
+      "base_host_configuration_sha256": "8f5406a2457ff2f8953aeb0f3a53e7c120a259b25f47b1fece88a3f8225bca07",
+      "base_image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:494f80bc483e708b83585b2a860a2e7982836bf6ed9f7c748920a490c9d65a12",
+      "base_runtime_revision": "f6f1c0bed84c5520af940d06de3de5b94cbbb74a",
+      "base_source_manifest_file_sha256": "2afbc389c85ed5daf3dea53366872a362e31d724900a8e3b93b04971bb509630",
+      "host_configuration_sha256": "8b06f09fb4121dac43a81791d1c65ce24a71e6a46baad20ab0c34d70ff2cadc3",
+      "image_tag": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api:daily-limit-35c98c286f96",
+      "overlay": [
+        "api/v1_beta_question_entry.py",
+        "api/v1_beta_question_services.py",
+        "api/v1_host.py",
+        "api/v1_research_controller_host.py",
+        "orchestration/research_answers.py",
+        "orchestration/research_runs.py"
+      ],
+      "packager_sha256": "75ce73653f4ae09f813e639e00b95c0af7792c22ab707404dbf44f4af00f0c8f",
+      "runtime_revision": "35c98c286f960f29505ca04f25ae4e31662c8c78",
+      "source_manifest_file_sha256": "b3311d4b2b55b49bb3e089a9af743ec07649f2ad6ea00364119239cea4a52f87",
+      "version": "ocean-beta-daily-limit-api-package-v1"
+    },
+    "base_image_files_matching_pins": 178,
+    "candidate_image_files_matching_pins": 178,
+    "opt_in_daily_limit_import_verified": true
+  },
+  "frontend_build": {
+    "id": "d438e01e-b818-4560-a303-8eebb9709354",
+    "status": "SUCCESS",
+    "source_manifest_sha256": "9a9cc022526e7e34783da0dea06d15d38c81aec4f5532382e86a092356bcc318",
+    "source_files": 73,
+    "image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:bde61f66cf1e81b145b69f04b514270ebbfc85c199b558de95742081b445f9bf",
+    "offline_source_transport_startup_fonts_and_ui_strings_passed": true
+  },
+  "verification": {
+    "local_frontend_tests_passed": 1112,
+    "runtime_branch_tests_passed": 203,
+    "runtime_controller_fingerprint_supported": true,
+    "hosted_runs": {
+      "runtime_35c98c2": 46404809249,
+      "overhaul_b825065": 46406602068
+    },
+    "hosted_backend_postgresql_and_v1_jobs": "success on both",
+    "legacy_frontend_audit_job": "failure on both (Next.js advisory, logs checked)",
+    "separate_workflow_failures": "B1 shared owner lock, B1 focused and B3 workflows compare with frozen sources and fail; the B1 workflows also failed before this change, and the B3 fix 839a4109 is unmerged"
+  },
+  "research_controller": {
+    "previous_generation": 12,
+    "previous_revision": "ocean-v1-beta-research-controller-order-f6f1c0b",
+    "generation": 13,
+    "revision": "ocean-v1-beta-research-controller-limit-35c98c2",
+    "new_image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:5059b589f1c8a9c4379bae2bb10e7e16deea9f41685035e1711313d35de4e179",
+    "previous_configuration_sha256": "c080510ebb1094a8c28e87e3515ff5dbde85965ddbb51ebb6b10be32e5241e97",
+    "configuration_sha256": "2e83c1529e6be53ed02b3b6d43ca44363297809ef06f95514250a947b2504576",
+    "validation_only_passed": true,
+    "traffic_percent": 100,
+    "only_image_and_revision_changed": true,
+    "daily_limit_set": false,
+    "updated_by": "operator personal credential (user-authorized)"
+  },
+  "serving": {
+    "previous_generation": 81,
+    "previous_revision": "ocean-v1-beta-serving-order-c440655",
+    "generation": 82,
+    "revision": "ocean-v1-beta-serving-limit-185791d",
+    "new_image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:5059b589f1c8a9c4379bae2bb10e7e16deea9f41685035e1711313d35de4e179",
+    "previous_configuration_sha256": "5e273b26d2f80dedf226938b3c3937823de56394db23fa9fecb0219a52bff807",
+    "configuration_sha256": "edd29e115c0f1f3547fb3f28b55f5cb58a746673d6389c815e10f323f5cc0517",
+    "validation_only_passed": true,
+    "traffic_percent": 100,
+    "only_images_revision_and_daily_limit_changed": true,
+    "daily_limit": {
+      "variable": "OCEAN_V1_RESEARCH_DAILY_LIMIT_JSON",
+      "container": "api",
+      "questions": 20,
+      "answers": 20
+    },
+    "frontend_before": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:f4680a046b0bd710cf103d61fab4d4d508e5e8567670491892ab67103cf109c4",
+    "frontend_after": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:bde61f66cf1e81b145b69f04b514270ebbfc85c199b558de95742081b445f9bf",
+    "updated_by": "ocean-v1-beta-cli scoped deployer"
+  },
+  "order": "controller first, then serving api, frontend and limit together; sql-proxy, identities, secrets, ingress, scaling, traffic and all other variables unchanged",
+  "limit_exercised_live": false,
+  "queue_state_before_and_after": "PAUSED",
+  "queue_or_scheduler_modified": false
+}

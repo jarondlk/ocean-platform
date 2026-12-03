@@ -1,7 +1,10 @@
+import json
+
 from fastapi.testclient import TestClient
 
 import api.main as api_main
 import config
+from tests.runtime_fixtures import CompletedGenerationRuntime
 import model_runtime
 from api.main import app
 from retrieval.contract import RetrievalBackendError
@@ -102,7 +105,7 @@ def test_chat_reports_total_backend_failure_without_running_the_model(monkeypatc
     def fail_retrieval(*_args, **_kwargs):
         raise RetrievalBackendError("all enabled branches failed")
 
-    class ForbiddenRuntime:
+    class ForbiddenRuntime(CompletedGenerationRuntime):
         def chat(self, *_args, **_kwargs):
             raise AssertionError("model must not run after retrieval failure")
 
@@ -124,8 +127,13 @@ def test_chat_response_includes_context_ledger(tmp_path, monkeypatch):
         '{"id":"analysis_trends","analysis_type":"trend","title":"Trends","text":"Temperature trend context."}\n',
         encoding="utf-8",
     )
+    from tests.conftest import _reviewed_synthetic_context
+    reliability_document = _reviewed_synthetic_context([
+        {"id": "reliability_sst_ctd", "analysis_type": "cross_source_validation", "title": "SST CTD",
+         "text": "SST validates CTD context."}
+    ], monkeypatch)[0]
     (reliability_dir / "reliability_documents.jsonl").write_text(
-        '{"id":"reliability_sst_ctd","analysis_type":"cross_source_validation","title":"SST CTD","text":"SST validates CTD context."}\n',
+        json.dumps(reliability_document) + "\n",
         encoding="utf-8",
     )
 
@@ -176,6 +184,8 @@ def test_chat_response_includes_context_ledger(tmp_path, monkeypatch):
 
         def json(self):
             return {
+                "done": True,
+                "done_reason": "stop",
                 "message": {
                     "content": (
                         "answer with citations [S1, S2] [S3; S4]"
@@ -255,7 +265,8 @@ def test_chat_can_disable_answer_audit(monkeypatch):
             return None
 
         def json(self):
-            return {"message": {"content": "answer with citations [ctd:2024-01-O-s1]"}}
+            return {"done": True, "done_reason": "stop",
+                    "message": {"content": "answer with citations [ctd:2024-01-O-s1]"}}
 
     monkeypatch.setattr(api_main, "retrieve_with_expansion", fake_retrieve_with_expansion)
     monkeypatch.setattr(
@@ -292,7 +303,7 @@ def test_chat_abstains_before_model_when_no_evidence(monkeypatch):
         },
     )
 
-    class ForbiddenRuntime:
+    class ForbiddenRuntime(CompletedGenerationRuntime):
         def chat(self, *args, **kwargs):
             raise AssertionError("model must not be called without evidence")
 
@@ -337,7 +348,7 @@ def test_chat_reports_empty_analysis_cohort_without_model(monkeypatch):
         },
     )
 
-    class ForbiddenRuntime:
+    class ForbiddenRuntime(CompletedGenerationRuntime):
         def chat(self, *args, **kwargs):
             raise AssertionError("model must not be called for an empty cohort")
 
@@ -371,7 +382,7 @@ def test_chat_reports_pending_edna_publication_without_model(monkeypatch):
         },
     )
 
-    class ForbiddenRuntime:
+    class ForbiddenRuntime(CompletedGenerationRuntime):
         def chat(self, *args, **kwargs):
             raise AssertionError("model must not be called while publication is pending")
 

@@ -1,0 +1,60 @@
+{
+  "version": "ocean-beta-assistant-live-v1",
+  "date": "2026-12-02",
+  "project": "ocean-v1-beta-20261101",
+  "region": "asia-northeast1",
+  "change": "Research page replaced by the chat assistant (read-only tools over ANEMONE eDNA, MUR SST and CTD; Gemini on Vertex)",
+  "sources": {
+    "frontend_and_api": "chat-assistant 16104419",
+    "api_runtime": "codex/assistant-runtime ed4b1f0e (live daily-limit runtime 35c98c2 plus the assistant)"
+  },
+  "builds": {
+    "api": {
+      "id": "20fc5076-d269-43fe-80d6-5f69d10edd2f",
+      "image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:3a1ad0abf7fa23c7943d74f715ec065cf295a400315983cf012303f39154d38d",
+      "checks": "base image matches the live one; every packaged file matches the manifest; assistant loads its data offline (216 coordinates, 3,185 km)"
+    },
+    "frontend": {
+      "id": "b58ed6db-cdf1-48a9-8aac-ee49bf391173",
+      "image": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:5f211cdbe5fa96019adbdbf3b354c7f6f83770076d900614e3476b51e83fb697",
+      "checks": "exact source, transport, startup gate, fonts and UI strings"
+    }
+  },
+  "tests": {
+    "frontend": "1117/1117",
+    "hosting": "68/68",
+    "api_runtime": "95/95 on the live runtime",
+    "local_browser": "streamed answer, follow-up question, phone layout"
+  },
+  "iam": "Owner granted the serving account the existing custom role oceanBetaResearchPredict (aiplatform.endpoints.predict) and Service Usage Consumer",
+  "deployment": {
+    "method": "Cloud Run v2 PATCH updateMask=template, validateOnly first",
+    "previous_generation": 83,
+    "generation": 84,
+    "previous_revision": "ocean-v1-beta-serving-label-c3650fa",
+    "revision": "ocean-v1-beta-serving-assistant-1610441",
+    "changed": [
+      "frontend image",
+      "api image",
+      "api env OCEAN_ASSISTANT_DATA=/opt/ocean/assistant-data",
+      "timeout 60s -> 180s"
+    ],
+    "frontend_before": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/frontend@sha256:911984e2822eb351742eaf654ec069a8d13db6030e2c08c9600f2e6c14723e1a",
+    "api_before": "asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/snapshot-api@sha256:5059b589f1c8a9c4379bae2bb10e7e16deea9f41685035e1711313d35de4e179",
+    "configuration_sha256": "19a7235f134344eb272dde092ebfc4b4224286cffa26e80b9a587009bb183772",
+    "rollback": "route traffic to ocean-v1-beta-serving-label-c3650fa",
+    "controller_queue_scheduler_changed": false
+  },
+  "limits": {
+    "per_person_per_day": 50,
+    "site_per_day": 300,
+    "per_person_per_minute": 6
+  },
+  "live_check": {
+    "signed_in": true,
+    "question": "How does June water temperature relate to Japanese anchovy detection in Miyagi?",
+    "seconds_to_finish": 27,
+    "result": "6 of 6 June Takihama samples detected; no difference between cooler and warmer samples; limits and both sources shown"
+  },
+  "retired": "Exact-question Research page and its manual dispatch path; saved runs stay in the database; the beta_b1_dispatch guard no longer qualifies this generation"
+}

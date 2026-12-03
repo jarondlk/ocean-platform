@@ -1,0 +1,77 @@
+# Plan — open work on the beta
+
+Rewritten 2026-12-03 JST for the chat-assistant beta. Current state:
+[STATUS.md](../STATUS.md). The Nov 27 version of this page planned around the
+research path (controller, queue, guided questions, experiments), which was
+removed on Dec 2; it is kept in Git history (`git show 0c0018e2:docs/plans/ocean-v1/beta/USABLE_BETA_PLAN.md`).
+The B0–B5 gates in [BETA_COMPLETION_PLAN.md](BETA_COMPLETION_PLAN.md) belong to
+that path and no longer track the beta.
+
+## Where the beta stands
+
+An invited researcher can sign in, ask the chat assistant about eDNA, SST and
+CTD in English or Japanese, keep chats on their account, browse the Context
+Catalog with plain source records, and report a problem. Administrators manage
+people and see the system evaluation. The latest cloud evaluation (208
+questions, generation 107) answered every answerable question correctly, with a
+median of about 8 s.
+
+What keeps it from being trustworthy for research use is review, not
+features: nothing has been scientifically reviewed, and several source facts
+are not recorded.
+
+## Who can do what
+
+- **CLI identity (this Mac / Claude):** code, tests, image builds, updates to
+  `ocean-v1-beta-serving`, updating and running the `ocean-v1-beta-evaluation`
+  job, read-only checks.
+- **Operator (you):** SQL, secrets, IAM, new services or jobs, Artifact
+  Registry policies, budget decisions, GitHub repository settings.
+- **Scientific reviewer:** eDNA taxa and definitions, the source register,
+  anything published.
+
+## Work, in order
+
+### 1. Answers can be trusted — blocking for research use
+
+| Step | Owner | Done when |
+|---|---|---|
+| Review the eDNA taxa, the chat's definitions and the source register entries | Reviewer | Each register entry marked reviewed, or its issues filed |
+| Record licences, the ANEMONE citation and the CTD and metagenome creators | You + reviewer (CLI records them) | No "Not recorded" left for these facts; never guessed |
+| Review a sample of evaluation answers with the reviewer, including the hard set | Reviewer + CLI | Disagreements turned into new evaluation questions or fixes |
+
+### 2. Evaluation stays honest — important
+
+| Step | Owner | Done when |
+|---|---|---|
+| Point the evaluation job at each new API image as part of every API release | CLI | Job image matches the serving API after each release |
+| Count a decline when the phrase list or the AI judge says the answer declined, and show both | CLI | No correct refusal scored as a miss in the next run |
+| Decide whether to schedule the job (each run is billable) | You | Schedule agreed, or runs stay on request |
+
+### 3. Users can get in — important
+
+| Step | Owner | Done when |
+|---|---|---|
+| Decide the first group of beta users and their roles | You | Names and roles agreed |
+| Invite them from `/admin` | Admin | Each can sign in with the intended role |
+| Short help text: what the data is and what "not reviewed" means | CLI, reviewed by you | Shown in EN/JA |
+
+### 4. Keep the repository and project healthy — in parallel
+
+See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
+
+| Step | Owner | Done when |
+|---|---|---|
+| Decide the branch of record: make `overhaul` the default branch, or merge it into `main` | You | Dependabot scans the beta's dependencies; PRs #141–#144 merged or closed |
+| Add an Artifact Registry cleanup policy that keeps every image in use or named for rollback | Operator | Policy set; old images age out |
+| Decide whether deployment receipts restart, or STATUS.md plus `docs/assistant/` records are the practice | You | START_HERE.md states one rule |
+| Remove legacy-only modules once the legacy site is retired | CLI, after the branch decision | Legacy code gone, tests green |
+| Upgrade `google-genai` and `pandas` major versions on their own branch | CLI | Evaluation run shows no regression |
+
+## Decisions needed from you
+
+1. Who reviews the answers and the source register, and when?
+2. Who are the first beta users, and which roles do they need?
+3. Which branch is the branch of record?
+4. Should the evaluation job run on a schedule?
+5. Restart deployment receipts, or keep the current records?

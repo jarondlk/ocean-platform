@@ -1,0 +1,305 @@
+"use client";
+import { sourceRecordUrl } from "./source-register";
+import { useEffect, useRef, useState } from "react";
+import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, Square, Trash2 } from "lucide-react";
+import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
+import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
+import { Markdown } from "./markdown";
+import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
+import type { Locale } from "./model";
+import "./assistant-chat.css";
+
+type Tool = { name: string; args?: Record<string, unknown> };
+type Source = { name: string; url: string | null; id?: string };
+export type ChatMessage = { role: "user" | "assistant"; text: string; tools?: Tool[]; sources?: Source[]; status?: "streaming" | "done" | "error" };
+type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
+const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
+const PATH = "/research/assistant/chat";
+const MAX_HISTORY = 20;
+const SYNC_DELAY = 1200, REFRESH_AFTER = 30_000;
+/** How this browser's chats stand with the account: "local" when there is no signed-in service. */
+type SyncState = "local" | "loading" | "saved" | "offline" | "full";
+
+const TOOL_LABELS: Record<string, readonly [string, string]> = {
+  overview: ["Checked what data exists", "データの概要を確認"], find_places: ["Looked up the place", "場所を検索"],
+  list_samples: ["Listed eDNA samples", "eDNA試料を一覧"], sample_taxa: ["Read the taxa in a sample", "試料の分類群を確認"],
+  detection_frequency: ["Counted detection frequency", "検出頻度を集計"], compare_by_sst: ["Compared warmer and cooler samples", "高水温・低水温の試料を比較"],
+  sst_summary: ["Summarized satellite SST at samples", "試料地点の衛星海面水温を集計"], area_sst_series: ["Read the daily SST series", "日別の海面水温を確認"],
+  ctd_profiles: ["Summarized CTD profiles", "CTD観測を集計"], explain_limits: ["Checked the data's limits", "データの限界を確認"],
+};
+export const EXAMPLES: readonly (readonly [string, string])[] = [
+  ["How many sampling locations are recorded in ANEMONE?", "ANEMONEには何か所の採水地点がありますか？"],
+  ["Show one eDNA sample from Mutsu Bay and the fish detected in it.", "陸奥湾で採水された試料を1件示し、検出された魚を教えてください。"],
+  ["Which fish were most often detected along the Miyagi coast from 2020 to 2023?", "2020〜2023年の宮城県沿岸で最も多く検出された魚は？"],
+  ["How does June water temperature relate to Japanese anchovy detection in Miyagi?", "宮城県で6月の水温とカタクチイワシの検出には関係がありますか？"],
+  ["Can eDNA read counts tell us how many fish were present?", "環境DNAのリード数から魚の数はわかりますか？"],
+];
+/** "Looking at the data… · about 6 s left", refreshed every second. */
+function Thinking({ locale, estimate }: { locale: Locale; estimate: Estimate | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!estimate) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [estimate]);
+  return <p className="assistant-thinking">{say(locale, "Looking at the data…", "データを確認しています…")}
+    {estimate && <span className="assistant-eta" title={say(locale, `Usually ${Math.round(estimate.seconds)} s, rarely over ${Math.round(estimate.upper)} s, from OCEAN's latest timing tests.`, `通常${Math.round(estimate.seconds)}秒、長くても${Math.round(estimate.upper)}秒程度（最新の計測による）。`)}>
+      {" · "}{estimateText(estimate, now, locale)}</span>}</p>;
+}
+
+export const toolLabel = (name: string, locale: Locale) => TOOL_LABELS[name]?.[locale === "en" ? 0 : 1] ?? name;
+
+/** Read newline-delimited JSON events from a streamed response. */
+export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<string, unknown>> {
+  const reader = body.getReader(), decoder = new TextDecoder(); let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim(); buffer = buffer.slice(newline + 1);
+      if (line) yield JSON.parse(line);
+    }
+    if (done) { if (buffer.trim()) yield JSON.parse(buffer); return; }
+  }
+}
+
+/** Short date for the chat list. */
+function when(time: number, locale: Locale, now = Date.now()) {
+  if (!time) return "";
+  const date = new Date(time), today = new Date(now);
+  const sameDay = date.toDateString() === today.toDateString();
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ja-JP", sameDay ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" }).format(date);
+}
+
+function ChatRow({ chat, active, locale, editing, confirming, disabled, onOpen, onRename, onStartRename, onCancelRename, onArchive, onAskDelete, onDelete, onCancelDelete }: {
+  chat: Chat; active: boolean; locale: Locale; editing: boolean; confirming: boolean; disabled: boolean;
+  onOpen(): void; onRename(title: string): void; onStartRename(): void; onCancelRename(): void; onArchive(): void; onAskDelete(): void; onDelete(): void; onCancelDelete(): void;
+}) {
+  const title = chat.title || say(locale, "New chat", "新しいチャット");
+  if (confirming) return <li className="chat-row confirming">
+    <span>{say(locale, "Delete this chat? This cannot be undone.", "このチャットを削除しますか？元に戻せません。")}</span>
+    <div><button type="button" className="button chat-delete" onClick={onDelete}>{say(locale, "Delete", "削除")}</button>
+      <button type="button" className="button subtle" onClick={onCancelDelete}>{say(locale, "Cancel", "キャンセル")}</button></div>
+  </li>;
+  if (editing) return <li className="chat-row editing">
+    <input aria-label={say(locale, "Chat name", "チャット名")} defaultValue={chat.title} maxLength={80} autoFocus onFocus={event => event.currentTarget.select()}
+      onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) onRename(event.currentTarget.value); else if (event.key === "Escape") onCancelRename(); }}
+      onBlur={event => onRename(event.currentTarget.value)} />
+  </li>;
+  return <li className={`chat-row${active ? " active" : ""}`}>
+    <button type="button" className="chat-open" aria-current={active ? "true" : undefined} onClick={onOpen} title={title}>
+      <span className="chat-title">{title}</span><span className="chat-when">{when(chat.updated, locale)}</span>
+    </button>
+    <div className="chat-tools">
+      <button type="button" aria-label={say(locale, `Rename “${title}”`, `「${title}」の名前を変更`)} title={say(locale, "Rename", "名前を変更")} onClick={onStartRename}><Pencil size={14} /></button>
+      <button type="button" disabled={disabled} aria-label={chat.archived ? say(locale, `Restore “${title}”`, `「${title}」を戻す`) : say(locale, `Archive “${title}”`, `「${title}」をアーカイブ`)}
+        title={chat.archived ? say(locale, "Restore", "戻す") : say(locale, "Archive", "アーカイブ")} onClick={onArchive}>{chat.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
+      <button type="button" disabled={disabled} aria-label={say(locale, `Delete “${title}”`, `「${title}」を削除`)} title={say(locale, "Delete", "削除")} onClick={onAskDelete}><Trash2 size={14} /></button>
+    </div>
+  </li>;
+}
+
+export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, onStarterUsed }: { locale: Locale; userId: string; fetcher?: Fetcher; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
+  const [store, setStore] = useState<ChatStore>(emptyStore);
+  const [draft, setDraft] = useState(""), [busy, setBusy] = useState<string | null>(null), [notice, setNotice] = useState("");
+  const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
+  const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
+  const latest = useRef(store), uploading = useRef(false), refreshing = useRef(false), lastRefresh = useRef(0), fetching = useRef<string | null>(null);
+  latest.current = store;
+  const storage = () => { try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; } };
+  useEffect(() => { setStore(loadStore(storage(), userId)); setLoaded(true); }, [userId]);
+  useEffect(() => { if (loaded) saveStore(storage(), userId, store); }, [store, loaded, userId]);
+
+  // Bring in chats saved by this account on other devices: on opening, and when the page is shown again.
+  const refresh = async () => {
+    // Never merge a list taken while an upload is under way: a chat just saved could look deleted elsewhere.
+    if (!fetcher || uploading.current || refreshing.current) return;
+    lastRefresh.current = Date.now(); refreshing.current = true;
+    const result = await listChats(fetcher).finally(() => { refreshing.current = false; });
+    if (result.ok) { setStore(current => mergeServer(current, result.chats)); setSync("saved"); }
+    else if (result.reason === "access") onAccessLost?.();
+    else setSync("offline");
+  };
+  useEffect(() => {
+    if (!loaded || !fetcher) return;
+    void refresh();
+    const again = () => { if (document.visibilityState === "visible" && Date.now() - lastRefresh.current > REFRESH_AFTER) void refresh(); };
+    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
+    return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
+  }, [loaded, fetcher, userId]);
+
+  // Send changes to the account shortly after they happen; one upload at a time.
+  useEffect(() => {
+    if (!loaded || !fetcher || sync === "loading" || sync === "offline" || uploading.current || refreshing.current) return;
+    if (!store.deleted?.length && !pendingUploads(store).some(c => c.id !== busy)) return;
+    const timer = window.setTimeout(async () => {
+      if (refreshing.current) return;
+      uploading.current = true;
+      try {
+        for (const id of latest.current.deleted ?? []) {
+          const result = await deleteSaved(fetcher, id);
+          if (!result.ok) { if (result.reason === "access") onAccessLost?.(); else setSync("offline"); return; }
+          setStore(current => confirmDeleted(current, [id]));
+        }
+        for (const chat of pendingUploads(latest.current)) {
+          if (chat.id === busy) continue;
+          const result = await saveChat(fetcher, chat);
+          if (!result.ok) {
+            if (result.reason === "access") { onAccessLost?.(); return; }
+            if (result.reason === "too_many") { setSync("full"); return; }
+            // Too long for the account: keep it in this browser only rather than retrying forever.
+            if (result.reason === "too_large") { setStore(current => markSynced(current, chat.id, chat.updated)); continue; }
+            setSync("offline"); return;
+          }
+          if (result.saved) setStore(current => markSynced(current, chat.id, chat.updated));
+          else {
+            const newer = await getChat(fetcher, chat.id);
+            if (!newer.ok) { setSync("offline"); return; }
+            setStore(current => fillChat(current, newer.chat));
+          }
+        }
+        setSync(state => state === "full" ? state : "saved");
+      } finally { uploading.current = false; setPass(value => value + 1); } // picks up changes made meanwhile
+    }, SYNC_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [store, loaded, fetcher, sync, busy, pass]);
+  // While offline or full, try again now and then.
+  useEffect(() => {
+    if (!fetcher || (sync !== "offline" && sync !== "full")) return;
+    const timer = window.setInterval(() => void refresh(), REFRESH_AFTER);
+    return () => window.clearInterval(timer);
+  }, [sync, fetcher]);
+
+  const active = store.chats.find(c => c.id === store.activeId) ?? null;
+  // A chat saved on another device is fetched when opened.
+  useEffect(() => {
+    if (!fetcher || !active?.partial || fetching.current === active.id) return;
+    const id = active.id; fetching.current = id;
+    void getChat(fetcher, id).then(result => {
+      fetching.current = null;
+      if (result.ok) setStore(current => fillChat(current, result.chat));
+      else if (result.status === 404) setStore(current => ({ ...current, chats: current.chats.filter(c => c.id !== id), activeId: current.activeId === id ? null : current.activeId }));
+      else if (result.reason === "access") onAccessLost?.();
+      else setSync("offline");
+    });
+  }, [active?.id, active?.partial, fetcher]);
+  const messages = active?.messages ?? [];
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, messages[messages.length - 1]?.text, store.activeId]);
+  useEffect(() => () => abort.current?.abort(), []);
+  // A question chosen on the home page starts a new chat once saved chats have loaded.
+  useEffect(() => { if (starter && loaded && fetcher && !busy) { onStarterUsed?.(); void send(starter, true); } }, [starter, loaded]);
+
+  const update = (id: string, change: (last: ChatMessage) => ChatMessage) => setStore(current => {
+    const chat = current.chats.find(c => c.id === id); if (!chat || !chat.messages.length) return current;
+    return setChatMessages(current, id, [...chat.messages.slice(0, -1), change(chat.messages[chat.messages.length - 1])]);
+  });
+  const send = async (text: string, fresh = false) => {
+    const question = text.trim();
+    if (!question || busy || !fetcher || (!fresh && active?.partial)) return;
+    let id = fresh ? null : store.activeId, base = store;
+    const prior = (fresh || !active ? [] : active.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
+    if (!id) { const [next, chat] = createChat(store); base = next; id = chat.id; }
+    const chatId = id, existing = base.chats.find(c => c.id === chatId)!.messages;
+    setDraft(""); setNotice(""); setBusy(chatId); setListOpen(false); setEstimate(null);
+    setStore(setChatMessages({ ...base, activeId: chatId }, chatId, [...existing, { role: "user", text: question }, { role: "assistant", text: "", tools: [], status: "streaming" }]));
+    const controller = new AbortController(); abort.current = controller;
+    try {
+      const response = await fetcher(PATH, { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: [...prior, { role: "user", text: question.slice(0, 8000) }], locale }) });
+      if (response.status === 401 || response.status === 403) { onAccessLost?.(); throw new Error("access"); }
+      if (response.status === 429) {
+        update(chatId, last => ({ ...last, status: "error", text: say(locale, "The daily question limit has been reached. Please try again tomorrow.", "本日の質問数の上限に達しました。明日もう一度お試しください。") }));
+        return;
+      }
+      if (!response.ok || !response.body) throw new Error("unavailable");
+      for await (const event of readEvents(response.body)) {
+        if (event.type === "estimate") setEstimate(parseEstimate(event, Date.now()));
+        else if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
+        else if (event.type === "text") update(chatId, last => ({ ...last, text: last.text + String(event.delta) }));
+        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], status: "done" }));
+        else if (event.type === "error") throw new Error("stream");
+      }
+      update(chatId, last => last.status === "streaming" ? { ...last, status: last.text ? "done" : "error" } : last);
+    } catch (error) {
+      const stopped = (error as Error)?.name === "AbortError";
+      update(chatId, last => ({ ...last, status: stopped && last.text ? "done" : "error",
+        text: stopped ? last.text || say(locale, "Stopped.", "停止しました。") : say(locale, "The assistant could not answer just now. Please try again.", "現在回答できませんでした。もう一度お試しください。") }));
+    } finally { setBusy(null); setEstimate(null); abort.current = null; }
+  };
+  const open = (id: string | null) => { setStore(current => ({ ...current, activeId: id })); setConfirming(null); setEditing(null); setListOpen(false); setNotice(""); };
+  const visible = sorted(store.chats.filter(c => !c.archived && (c.messages.length || c.partial))), archived = sorted(store.chats.filter(c => c.archived));
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} active={chat.id === store.activeId} locale={locale} disabled={busy === chat.id}
+    editing={editing === chat.id} confirming={confirming === chat.id} onOpen={() => open(chat.id)}
+    onStartRename={() => { setEditing(chat.id); setConfirming(null); }} onCancelRename={() => setEditing(null)}
+    onRename={title => { if (editing !== chat.id) return; setStore(current => renameChat(current, chat.id, title)); setEditing(null); }}
+    onArchive={() => { setStore(current => archiveChat(current, chat.id, !chat.archived)); setNotice(chat.archived ? say(locale, "Chat restored.", "チャットを戻しました。") : say(locale, "Chat archived.", "チャットをアーカイブしました。")); }}
+    onAskDelete={() => { setConfirming(chat.id); setEditing(null); }} onCancelDelete={() => setConfirming(null)}
+    onDelete={() => { setStore(current => deleteChat(current, chat.id)); setConfirming(null); setNotice(say(locale, "Chat deleted.", "チャットを削除しました。")); }} />;
+
+  return <div className={`assistant-shell${listOpen ? " list-open" : ""}`}>
+    <aside className="chat-list" aria-label={say(locale, "Your chats", "チャット一覧")}>
+      <button type="button" className="button secondary chat-new" onClick={() => open(null)} disabled={!fetcher}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
+      {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{sync === "local"
+        ? say(locale, "Your chats appear here. They are saved in this browser only.", "チャットはここに表示されます。このブラウザにのみ保存されます。")
+        : say(locale, "Your chats appear here and are saved to your account.", "チャットはここに表示され、アカウントに保存されます。")}</p>}
+      {!!archived.length && <div className="chat-archived">
+        <button type="button" className="chat-archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived(value => !value)}>
+          {showArchived ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{say(locale, `Archived (${archived.length})`, `アーカイブ（${archived.length}）`)}</button>
+        {showArchived && <ul>{archived.map(row)}</ul>}
+      </div>}
+      <p className={`chat-list-note sync-${sync}`} role="status">{{
+        local: say(locale, "Saved in this browser only.", "このブラウザにのみ保存されます。"),
+        loading: say(locale, "Loading your saved chats…", "保存したチャットを読み込み中…"),
+        saved: say(locale, "Saved to your account.", "アカウントに保存されています。"),
+        offline: say(locale, "Saved in this browser for now; your account will update when the connection returns.", "現在はこのブラウザに保存しています。接続が戻るとアカウントに保存されます。"),
+        full: say(locale, "Your account holds the most chats it can. Delete some to save new ones.", "アカウントに保存できるチャット数の上限です。新しいチャットを保存するには削除してください。"),
+      }[sync]}</p>
+    </aside>
+    {listOpen && <button type="button" className="chat-list-backdrop" aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
+    <section className="assistant" aria-label={say(locale, "Ask OCEAN", "OCEANに質問")}>
+    <div className="assistant-bar">
+      <button type="button" className="button subtle chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(value => !value)}><PanelLeft size={15} />{say(locale, "Chats", "チャット")}</button>
+      {active?.archived && <span className="chat-archived-note">{say(locale, "Archived chat", "アーカイブ済みのチャット")}</span>}
+    </div>
+    <div className="assistant-log" aria-live="polite">
+      {active?.partial && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
+      {!messages.length && !active?.partial && <div className="assistant-empty">
+        <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
+        <p>{say(locale, "Answers use ANEMONE eDNA samples (2017–2023), satellite sea-surface temperature and CTD profiles, with their sources and limits.", "ANEMONEの環境DNA試料（2017〜2023年）、衛星海面水温、CTD観測をもとに、出典と限界を示して回答します。")}</p>
+        <div className="assistant-examples">{EXAMPLES.map(example => <button key={example[0]} type="button" disabled={!fetcher || !!busy} onClick={() => void send(example[locale === "en" ? 0 : 1])}>{example[locale === "en" ? 0 : 1]}</button>)}</div>
+      </div>}
+      {messages.map((message, index) => message.role === "user"
+        ? <div key={index} className="assistant-user"><p>{message.text}</p></div>
+        : <article key={index} className={`assistant-answer ${message.status ?? ""}`}>
+          {!!message.tools?.length && <details className="assistant-steps" open={message.status === "streaming"}>
+            <summary>{say(locale, `Steps (${message.tools.length})`, `処理手順（${message.tools.length}）`)}</summary>
+            <ol>{message.tools.map((tool, j) => <li key={j}>{toolLabel(tool.name, locale)}</li>)}</ol>
+          </details>}
+          {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}
+          {message.status === "error" && <p className="assistant-error" role="alert">{message.text}</p>}
+          {!!message.sources?.length && <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
+            {message.sources.map(source => <span key={source.name} className="assistant-source">{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}
+              {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>)}</footer>}
+        </article>)}
+      <div ref={end} />
+    </div>
+    <form className="assistant-composer" onSubmit={event => { event.preventDefault(); void send(draft); }}>
+      <textarea aria-label={say(locale, "Your question", "質問")} value={draft} maxLength={8000} rows={2} disabled={!fetcher || !!active?.partial}
+        placeholder={fetcher ? say(locale, "Ask a question about the data…", "データについて質問…") : say(locale, "The assistant is available on the signed-in beta.", "アシスタントはサインインしたベータ版で利用できます。")}
+        onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }} />
+      <div className="assistant-actions">
+        <button type="button" className="button subtle" onClick={() => open(null)} disabled={!messages.length}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
+        {busy ? <button type="button" className="button secondary" onClick={() => abort.current?.abort()}><Square size={14} />{say(locale, "Stop", "停止")}</button>
+          : <button type="submit" className="button primary" disabled={!draft.trim() || !fetcher}><ArrowUp size={15} />{say(locale, "Ask", "質問する")}</button>}
+      </div>
+      <p className="assistant-note">{notice || say(locale, "Answers are drawn from the data by an AI model and are not scientifically reviewed. Check the sources.", "回答はAIモデルがデータから作成したもので、科学的なレビューは受けていません。出典を確認してください。")}</p>
+    </form>
+    </section>
+  </div>;
+}

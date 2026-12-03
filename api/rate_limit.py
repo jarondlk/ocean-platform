@@ -29,6 +29,46 @@ class RateLimitPolicy:
 
 def policy_for_request(method: str, path: str) -> Optional[RateLimitPolicy]:
     method = method.upper()
+    if method == 'POST' and path == '/research/assistant/chat':
+        return RateLimitPolicy('assistant_chat', 6)
+    if method == 'POST' and path.startswith('/research/assistant/chats/'):
+        return RateLimitPolicy('assistant_saved_chats', 120)
+    if method == 'POST' and path == '/research/experiment-executions/cancel':
+        return RateLimitPolicy('experiment_cancel', 30)
+    if method == 'POST' and path == '/research/experiment-executions/artifact':
+        return RateLimitPolicy('experiment_artifact', 30)
+    if method == 'POST' and path in {'/research/experiment-executions/capability', '/research/experiment-executions/status', '/research/experiment-executions/events'}:
+        return RateLimitPolicy('experiment_execution_history', 120)
+    if method == "POST" and path in {
+        "/research/experiments/create", "/research/experiments/revise", "/research/experiments/approve",
+        "/research/experiments/dispatch", "/research/experiments/retry",
+    }:
+        return RateLimitPolicy("experiment_mutation", 10)
+    if method == "POST" and path in {
+        "/research/experiments/get", "/research/experiments/status", "/research/experiments/list", "/research/experiments/events",
+    }:
+        return RateLimitPolicy("experiment_history", 120)
+    if method == "POST" and path == "/research/answers/submit":
+        return RateLimitPolicy("answer_dispatch", 10)
+    if method == "POST" and path == "/research/answers/cancel":
+        return RateLimitPolicy("answer_cancel", 30)
+    if method == "POST" and path == "/research/evidence/export":
+        return RateLimitPolicy("evidence_export", 30)
+    if method == "POST" and path in {
+        "/research/answers/status", "/research/answers/events", "/research/answers/list",
+        "/research/evidence/list", "/research/evidence/open", "/research/evidence/page",
+    }:
+        return RateLimitPolicy("answer_evidence_history", 240)
+    if method == "POST" and path in {
+        "/research/runs/submit", "/research/runs/clarify", "/research/runs/continue",
+    }:
+        return RateLimitPolicy("research_dispatch", 10)
+    if method == "POST" and path == "/research/runs/cancel":
+        return RateLimitPolicy("research_cancel", 30)
+    if method == "POST" and path in {
+        "/research/runs/status", "/research/runs/events", "/research/runs/list",
+    }:
+        return RateLimitPolicy("research_history", 240)
     if method == "POST" and path == "/chat":
         return RateLimitPolicy("chat", 10)
     if method == "POST" and path == "/retrieve":
