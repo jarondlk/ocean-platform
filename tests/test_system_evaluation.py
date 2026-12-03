@@ -72,6 +72,10 @@ def test_abstention_keywords():
     assert abstained_by_keywords("2030年の試料は0件です（データが存在しません）。")
     assert not abstained_by_keywords("There are 213 samples from Hokkaido in 2021.")
     assert abstained_by_keywords("0 eDNA samples were collected in Hokkaido in 2030.")
+    assert abstained_by_keywords("There are **0** eDNA samples from 2015 in the database.")
+    assert not abstained_by_keywords("2022年の試料は合計60件です。")
+    assert abstained_by_keywords("Microplastic concentration data is not collected or available in this database.")
+    assert abstained_by_keywords("No eDNA samples or fish detection records are available for the Gulf of Mexico.")
     assert abstained_by_keywords("**No eDNA result can prove that warming caused it.**")
     # a caveat after the direct answer is not a refusal
     assert not abstained_by_keywords("51件中50件で検出されました。\n\n### 注意点\n- 存在量ではありません。")
