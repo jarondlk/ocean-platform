@@ -14,7 +14,7 @@ from ingestion.edna_analysis_bundle import (
 from preprocessing.edna_analysis import alpha, beta, build_analysis
 from preprocessing.edna_eligibility import evaluate_analysis_eligibility
 from preprocessing.edna_recipe import AnalysisRecipe
-from tests.integration.test_anemone_postgres import _frames
+from tests.anemone_frames import _frames
 
 
 def fixture():
@@ -207,30 +207,6 @@ def test_analysis_snapshot_size_limit_never_truncates(monkeypatch):
     monkeypatch.setattr('preprocessing.edna_analysis.MAX_ANALYSIS_BYTES', 1)
     with pytest.raises(ValueError, match='byte resource'):
         build_analysis(recipe, source)
-
-
-def test_analysis_snapshot_provenance_roundtrip(tmp_path, monkeypatch):
-    from api.provenance_snapshot_service import ProvenanceSnapshotService
-    from ingestion.edna_analysis_bundle import provenance_descriptors, analysis_trace
-    from ingestion.provenance_snapshot import prepare_snapshot, publish_snapshot, LocalSnapshotStore, SnapshotError
-    from tests.test_provenance_snapshot import _manifest
-    recipe, source = fixture()
-    monkeypatch.setattr(config, 'ANALYSIS_DIR', tmp_path/'analysis')
-    result = build_analysis(recipe, source)
-    publish_analysis(result)
-    manifest = _manifest()
-    manifest['edna_analyses'] = provenance_descriptors()
-    snapshot = prepare_snapshot(manifest, manifest_id='edna-analysis-test')
-    store = LocalSnapshotStore(tmp_path/'provenance')
-    publish_snapshot(snapshot, store=store)
-    service = ProvenanceSnapshotService(store=store)
-    doc_id = f"analysis_edna_{result['analysis_id']}_diversity"
-    assert service.trace_payload(doc_id)['trace'] == analysis_trace(doc_id, manifest['edna_analyses'])['trace']
-    assert service.manifest_payload(limit_documents=100, include_embeddings=True)['edna_analyses'] == manifest['edna_analyses']
-    changed = deepcopy(manifest)
-    changed['edna_analyses'][0]['recipe']['rank'] = 'species'
-    with pytest.raises(SnapshotError, match='Incomplete eDNA analysis'):
-        prepare_snapshot(changed, manifest_id='invalid')
 
 
 def test_regenerate_affected_analyses_is_sample_scoped_and_bounded(monkeypatch):

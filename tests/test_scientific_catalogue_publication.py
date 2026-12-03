@@ -12,7 +12,31 @@ from schema.context_catalogue import OperationRequest
 from schema.edna_catalogue_fixtures import edna_fixture, edna_scope, seal_edna_fixture
 from schema.scientific_catalogue import ScientificRegistry
 from schema.scientific_catalogue_fixtures import scientific_fixture, seal_scientific_fixture
-from tests.test_conference_demo import miyagi_choices
+
+
+def miyagi_choices():
+    """Two published Miyagi analyses as the retired conference demo listed them."""
+    from orchestration.research_intents import QUESTIONS
+    first = {'analysis_id': 'a' * 64, 'publication_id': 'd' * 64,
+             'status': 'current', 'analysis_kind': 'regional_frequency', 'label': 'Miyagi QCauto',
+             'time_from': '2020-01-01', 'time_to': '2023-12-31',
+             'recipe_scope': {'region_id': 'miyagi-regional-demo', 'rank': 'species', 'fish_classes': ['Actinopterygii'],
+                              'calendar': 'Asia/Tokyo', 'sst_panel_id': 'f' * 64, 'spatial_taxon_key': 'd' * 64,
+                              'spatial_year': 2023, 'endpoint_from': 2020, 'endpoint_to': 2023,
+                              'time_from': '2020-01-01', 'time_to': '2023-12-31'},
+             'spatial_taxon': 'Sardinops melanostictus', 'assignment_methods': ['qcauto_target'], 'sst_available': True,
+             'sst_dataset_id': 'mur-miyagi-2020-2023',
+             'protocol_ids': ['b' * 64, 'c' * 64],
+             'protocols': {'b' * 64: {'sequencing_method': 'NextSeq', 'library_layout': 'single', 'target_gene': '12S rRNA'},
+                           'c' * 64: {'sequencing_method': 'MiSeq', 'library_layout': 'paired', 'target_gene': '12S rRNA'}},
+             'protocol_labels': {'b' * 64: '12S · NextSeq single', 'c' * 64: '12S · MiSeq paired'},
+             'workflows': [{'kind': kind} for kind in QUESTIONS]}
+    second = {**deepcopy(first), 'analysis_id': 'e' * 64, 'label': 'Miyagi 95% 3NN',
+              'assignment_methods': ['qcauto_95pct_3nn_target']}
+    choices = [first, second]
+    for choice in choices:
+        choice['workflows'].append({'kind': 'monthly_spatial'})
+    return choices
 
 
 @pytest.mark.parametrize("valid", [True, False])

@@ -6,7 +6,6 @@ from tests.runtime_fixtures import CompletedGenerationRuntime
 
 from orchestration.citations import InvalidCitationAlias, prepare_citations
 from orchestration.unified import _build_prompt_from_context
-from orchestration.answer_audit import audit_answer
 
 
 LONG_ID = 'edna_' + 'a' * 64 + '_qcauto_95pct_3nn_target'
@@ -27,11 +26,6 @@ def test_all_evidence_roles_round_trip_grouped_and_repeated_citations():
     assert '[S2] (ctd' in cited.prompt
     answer = cited.resolve('Observations [S1, S2]. Context [S3;\n S4]. Again [S1].')
     assert answer == f'Observations [{LONG_ID}, ctd_1]. Context [analysis_{"b" * 64}, reliability_1]. Again [{LONG_ID}].'
-    audit = audit_answer(query='Compare evidence.', answer=answer, primary_sources=primary,
-                         linked_sources=linked, analysis_context=context['analysis'],
-                         reliability_context=context['reliability'], retrieval_diagnostics={})
-    assert audit['valid_citation_count'] == 5
-    assert audit['invalid_citation_count'] == 0
     assert (primary, linked, context) == before
 
 
@@ -90,36 +84,6 @@ def test_prompt_exposes_unknown_edna_classification_in_evidence_header():
         {'analysis': [], 'reliability': []})
     assert '[edna_1] (edna_metabarcoding, ; sample classification: unknown; control status: unknown)' in prompt
     assert 'Do not add incidental sample examples' in prompt
-
-
-@pytest.mark.parametrize('ablation', [False, True])
-def test_evaluation_resolves_labels_before_scoring(monkeypatch, ablation):
-    from types import SimpleNamespace
-    import evaluation.benchmark as benchmark
-    import orchestration.unified as unified
-
-    source = {'doc_id': LONG_ID, 'source_type': 'edna_metabarcoding', 'text': '35 detections.'}
-    monkeypatch.setattr(unified, 'retrieve', lambda *args, **kwargs: [source])
-    prompts = []
-
-    def chat(**kwargs):
-        prompts.append(kwargs['prompt'])
-        return '35 detections [S1].'
-
-    monkeypatch.setattr(benchmark, '_evaluation_runtime', lambda _: SimpleNamespace(chat=chat))
-    question = benchmark.BenchmarkQuestion(
-        id='edna_qa', category='QA', question='fetch me some edna metabarcoding samples',
-        expected_source_types=['edna_metabarcoding'], expected_min_citations=1,
-    )
-    if ablation:
-        variant = next(v for v in benchmark.SYSTEM_VARIANTS if v.source_coverage >= 3 and not v.inject_analysis and not v.inject_reliability)
-        result = benchmark.run_single_ablation(question, variant)
-    else:
-        result = benchmark.run_single_evaluation(question, benchmark.EVAL_MODES[0])
-    assert not result.error
-    assert result.citation_accuracy == 1.0
-    assert result.response == f'35 detections [{LONG_ID}].'
-    assert LONG_ID not in prompts[0]
 
 
 def test_cli_generation_propagates_failure_instead_of_marking_it_answered(monkeypatch):

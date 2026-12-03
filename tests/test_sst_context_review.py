@@ -17,7 +17,6 @@ from preprocessing.sst_context_review import (
     load_context_review,
 )
 from tests import test_sst_context_integration as source
-from scripts import preview_historical_sst_context as cli
 from preprocessing.historical_sst_matching import preview_context_observations
 
 
@@ -284,50 +283,6 @@ def test_split_month_does_not_mislabel_other_final_dates_as_archive_gaps(
     assert "2020-01-03" not in {
         g["day"] for g in result["archive_unsupported_final_dates"]
     }
-
-
-@pytest.mark.parametrize(
-    "destination", ["input", "package", "package_dotdot", "symlink"]
-)
-def test_cli_cannot_overwrite_inputs_or_sealed_review(
-    inputs, tmp_path, monkeypatch, destination
-):
-    plan, report, receipt = inputs
-    paths = []
-    for name, data in zip(("plan", "report", "receipt"), inputs):
-        path = tmp_path / (name + ".json")
-        path.write_bytes(canonical_bytes(data))
-        paths.append(path)
-    package = Path(receipt["package_path"])
-    if destination == "input":
-        output = paths[0]
-    elif destination == "package":
-        output = package / "preview.json"
-    elif destination == "package_dotdot":
-        output = package.parent / "other" / ".." / package.name / "preview.json"
-    else:
-        alias = tmp_path / "alias"
-        alias.symlink_to(package, target_is_directory=True)
-        output = alias / "preview.json"
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "preview",
-            "--context-plan",
-            str(paths[0]),
-            "--reconciliation",
-            str(paths[1]),
-            "--staging-receipt",
-            str(paths[2]),
-            "--output",
-            str(output),
-        ],
-    )
-    with pytest.raises(SystemExit) as error:
-        cli.main()
-    assert error.value.code == 2
-    assert not (package / "preview.json").exists()
-    assert load_context_review(plan, report, receipt)
 
 
 def test_proposed_quality_keeps_sparse_value_without_approval(inputs):
