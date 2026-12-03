@@ -1,0 +1,61 @@
+/* eDNA charts and pages. Colours match the catalogue's eDNA and SST source colours in both themes. */
+.ec-figure, .ep-page { --ec-edna: #0e7c72; --ec-sst: #b4531a; --ec-water: #2c63b0; }
+:root[data-theme="dark"] .ec-figure, :root[data-theme="dark"] .ep-page { --ec-edna: #4fcfbf; --ec-sst: #f0a06a; --ec-water: #8bb6f0; }
+.ec-figure { margin: 0; min-width: 0; }
+.ec-figure figcaption { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+
+.ec-columns { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
+.ec-column { flex: 1 0 34px; min-width: 34px; display: grid; grid-template-rows: auto 120px auto auto; justify-items: center; gap: 3px; }
+.ec-value { font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text); min-height: 13px; }
+.ec-track { width: 70%; height: 120px; display: flex; align-items: flex-end; background: color-mix(in srgb, var(--ec-edna) 8%, transparent); }
+.ec-fill { width: 100%; background: var(--ec-edna); }
+.ec-label { font-size: 10px; color: var(--text); white-space: nowrap; }
+.ec-n { font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.ec-counts { position: relative; display: flex; align-items: flex-end; gap: 1px; height: 140px; padding-top: 16px; border-bottom: 1px solid var(--control-line); }
+.ec-count { flex: 1 1 0; min-width: 1px; background: var(--ec-edna); }
+.ec-peak { position: absolute; top: 0; left: 0; font-size: 10px; color: var(--muted); }
+.ec-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; color: var(--muted); }
+
+.ec-svg { width: 100%; height: auto; display: block; }
+.ec-gridline { stroke: var(--line); stroke-width: 1; }
+.ec-tick { font-size: 11px; fill: var(--muted); }
+.ec-dot-water { fill: var(--ec-water); fill-opacity: 0.75; }
+.ec-line-sst { fill: none; stroke: var(--ec-sst); stroke-width: 1.25; stroke-opacity: 0.6; }
+.ec-dot-sst { fill: none; stroke: var(--ec-sst); stroke-width: 1.5; }
+.ec-key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 6px; }
+.ec-key:first-child { margin-left: 0; }
+.ec-key-water { background: var(--ec-water); }
+.ec-key-sst { border: 1.5px solid var(--ec-sst); }
+
+/* Pages */
+.ep-note { margin: 0; padding: 10px 14px; border-left: 3px solid var(--line); background: var(--surface); font-size: 12px; color: var(--muted); line-height: 1.55; }
+.ep-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 44px; border: 1px solid var(--control-line); background: var(--surface); flex: 1 1 320px; max-width: 420px; }
+.ep-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; outline: none; }
+.ep-search:focus-within { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
+.ep-table-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+.ep-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ep-table th, .ep-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ep-table thead th { font-size: 11px; font-weight: 550; color: var(--muted); background: var(--canvas); position: sticky; top: 0; }
+.ep-table td.num, .ep-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ep-table tbody tr:last-child td { border-bottom: 0; }
+.ep-table a { color: var(--blue-ink); text-decoration: none; font-weight: 550; }
+.ep-table a:hover, .ep-table a:focus-visible { text-decoration: underline; }
+.ep-sci { font-style: italic; }
+.ep-rank { margin-left: 6px; font-size: 10px; color: var(--muted); font-style: normal; text-transform: uppercase; letter-spacing: 0.04em; }
+.ep-more { margin: 0; font-size: 12px; color: var(--muted); }
+.ep-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.ep-entry { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.ep-entry a { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; min-height: 44px; }
+.ep-entry a:hover, .ep-entry a:focus-visible { border-color: var(--blue-ink); }
+.ep-entry strong { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 550; color: var(--blue-ink); }
+.ep-entry span { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.ep-limits { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+/* Release notes (About page) */
+.release-notes { display: grid; gap: 12px; }
+.release-note { padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 6px; }
+.release-note h3 { margin: 0; font-size: 14px; font-weight: 550; }
+.release-note p { margin: 0; font-size: 13px; line-height: 1.55; }
+.release-note .release-meta { font-size: 12px; color: var(--muted); }
+.release-note ul { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }

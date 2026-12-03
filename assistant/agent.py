@@ -19,6 +19,7 @@ import time
 from google import genai
 from google.genai import types
 
+from assistant import figures as charts
 from assistant.tools import TOOL_NAMES, OceanData, Tools
 
 PROJECT = os.environ.get("OCEAN_ASSISTANT_PROJECT", "ocean-v1-beta-20261101")
@@ -95,6 +96,7 @@ class Assistant:
         """Yield events while answering: tool calls as they run, answer text as it arrives, then done."""
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
         calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
+        figures = []
         while True:
             parts, calls, text, last_usage = [], [], [], None
             for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=self._config()):
@@ -128,6 +130,9 @@ class Assistant:
                     result = self.functions[call.name](**args) if call.name in self.functions else {"error": "unknown tool"}
                 except Exception as error:  # a bad argument is reported back, not raised
                     result = {"error": f"{type(error).__name__}: {error}"}
+                figure = charts.build(call.name, args, result, self.tools.data)
+                if figure:
+                    figures.append(figure)
                 text_result = json.dumps(result, ensure_ascii=False, default=str)
                 if len(text_result) > MAX_RESULT_CHARS:
                     text_result = text_result[:MAX_RESULT_CHARS] + '..."[truncated]"'
@@ -137,7 +142,7 @@ class Assistant:
                 results.append(types.Part.from_function_response(name=call.name, response={"result": text_result}))
             contents.append(types.Content(role="user", parts=results))
         sources = list({s["name"]: s for c in calls_made for s in c.pop("sources")}.values())
-        yield {"type": "done", "answer": answer, "tool_calls": calls_made, "sources": sources,
+        yield {"type": "done", "answer": answer, "tool_calls": calls_made, "sources": sources, "figures": charts.keep(figures),
                "model_calls": model_calls, "seconds": round(time.perf_counter() - started, 2), "usage": usage}
 
     def reply(self, history: list[types.Content], message: str) -> tuple[Turn, list[types.Content]]:

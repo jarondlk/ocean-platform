@@ -10,9 +10,11 @@
  * revision>`; that key changed whenever the revision did, so those chats are
  * imported once as separate saved chats.
  */
+import type { AnswerFigure } from "./answer-figures";
+
 export type StoredTool = { name: string; args?: Record<string, unknown> };
 export type StoredSource = { name: string; url: string | null; id?: string };
-export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; status?: "streaming" | "done" | "error" };
+export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; figures?: AnswerFigure[]; status?: "streaming" | "done" | "error" };
 export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[]; synced?: number; partial?: boolean };
 /** `deleted` holds chats deleted here that the server has not yet confirmed. */
 export type ChatStore = { version: 2; activeId: string | null; chats: Chat[]; deleted?: string[] };

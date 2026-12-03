@@ -5,6 +5,7 @@ import { ArrowRight, ChevronRight, Database, FolderTree, Info, RotateCcw, Search
 import type { CatalogueClient } from "./catalogue-service";
 import { FAMILIES, distinctNames, datasetUrl, familyDescription, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, reviewLabel, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
+import { EdnaEntry } from "./edna-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { sourceRecordUrl, type SourceRegister } from "./source-register";
 import type { Locale } from "./model";
@@ -115,6 +116,7 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
       <Stat label={say(locale, "Years covered", "対象期間")} value={span ? `${span[0]}–${span[1]}` : "—"} detail={say(locale, "earliest to latest record", "最初から最後の記録まで")} />
       <Stat label={say(locale, "Scientifically reviewed", "科学的レビュー済み")} value={say(locale, `${reviewed} of ${all.length}`, `${all.length} 件中 ${reviewed}`)} detail={reviewed === 0 ? say(locale, "everything here is unreviewed beta data", "すべて未レビューのベータデータです") : ""} tone={reviewed === 0 ? "warn" : undefined} />
     </dl>
+    <EdnaEntry locale={locale} go={go} />
 
     <div className="ch-visuals">
       <section className="ch-panel" aria-labelledby="ch-when"><h2 id="ch-when">{say(locale, "When the data was collected", "データを集めた時期")}</h2>

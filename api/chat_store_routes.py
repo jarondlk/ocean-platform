@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional, Union
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
@@ -51,11 +51,57 @@ class StoredSource(_Strict):
     id: Optional[str] = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,63}$")  # source register entry
 
 
+class ShareColumn(_Strict):
+    key: str = Field(max_length=40)
+    samples: int = Field(ge=0)
+    detected: int = Field(ge=0)
+
+
+class ShareFigure(_Strict):
+    kind: Literal["share"]
+    by: Literal["year", "month", "season", "sst"]
+    taxon: str = Field(max_length=160)
+    split_at_c: Optional[float] = None
+    columns: list[ShareColumn] = Field(max_length=60)
+
+
+class MapPoint(_Strict):
+    label: str = Field(max_length=120)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    samples: int = Field(ge=0)
+    detected: Optional[int] = Field(default=None, ge=0)
+
+
+class MapFigure(_Strict):
+    kind: Literal["map"]
+    taxon: Optional[str] = Field(default=None, max_length=160)
+    points: list[MapPoint] = Field(max_length=150)
+
+
+class SstPoint(_Strict):
+    period: str = Field(pattern=r"^\d{4}(-\d{2})?$")
+    mean_c: float
+    min_c: Optional[float] = None
+    max_c: Optional[float] = None
+
+
+class SstFigure(_Strict):
+    kind: Literal["sst"]
+    area: str = Field(max_length=80)
+    by: Literal["month", "year"]
+    points: list[SstPoint] = Field(max_length=120)
+
+
+StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure], Field(discriminator="kind")]
+
+
 class StoredMessage(_Strict):
     role: Literal["user", "assistant"]
     text: str = Field(max_length=60_000)
     tools: Optional[list[StoredTool]] = Field(default=None, max_length=40)
     sources: Optional[list[StoredSource]] = Field(default=None, max_length=80)
+    figures: Optional[list[StoredFigure]] = Field(default=None, max_length=3)  # charts and maps built from tool results
     status: Optional[Literal["done", "error"]] = None
 
 

@@ -5,13 +5,15 @@ import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft,
 import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
 import { Markdown } from "./markdown";
+import { parseFigures, type AnswerFigure } from "./answer-figures";
+import { AnswerFigures } from "./answer-figures-view";
 import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
 import type { Locale } from "./model";
 import "./assistant-chat.css";
 
 type Tool = { name: string; args?: Record<string, unknown> };
 type Source = { name: string; url: string | null; id?: string };
-export type ChatMessage = { role: "user" | "assistant"; text: string; tools?: Tool[]; sources?: Source[]; status?: "streaming" | "done" | "error" };
+export type ChatMessage = { role: "user" | "assistant"; text: string; tools?: Tool[]; sources?: Source[]; figures?: AnswerFigure[]; status?: "streaming" | "done" | "error" };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 const PATH = "/research/assistant/chat";
@@ -223,7 +225,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
         if (event.type === "estimate") setEstimate(parseEstimate(event, Date.now()));
         else if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
         else if (event.type === "text") update(chatId, last => ({ ...last, text: last.text + String(event.delta) }));
-        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], status: "done" }));
+        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], figures: parseFigures(event.figures), status: "done" }));
         else if (event.type === "error") throw new Error("stream");
       }
       update(chatId, last => last.status === "streaming" ? { ...last, status: last.text ? "done" : "error" } : last);
@@ -293,6 +295,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
           {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}
           {message.status === "error" && <div className="assistant-error" role="alert"><p>{message.text}</p>
             {index === messages.length - 1 && messages[index - 1]?.role === "user" && !busy && !active?.archived && !LIMIT_REACHED.includes(message.text as never) && <button type="button" className="button secondary" onClick={() => retry(index)}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Try again", "もう一度試す")}</button>}</div>}
+          {message.status !== "error" && <AnswerFigures figures={parseFigures(message.figures)} locale={locale} />}
           {!!message.sources?.length && <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
             {message.sources.map(source => <span key={source.name} className="assistant-source">{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}
               {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>)}</footer>}

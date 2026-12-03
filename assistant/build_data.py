@@ -5,6 +5,10 @@
 Reads the ANEMONE MiFish download (sample, experiment and 3NN community files)
 and the CTD station files, and writes small Parquet tables. SST is added
 separately by ``assistant.fetch_sst`` because it needs the network.
+
+When new ANEMONE files arrive, add them to the raw folder and rebuild with
+``--released YYYY-MM-DD``: the release note (what the release added compared
+with the tables being replaced) is appended to catalogue_sources/data_releases.json.
 """
 from __future__ import annotations
 
@@ -113,9 +117,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=Path("data/assistant"))
+    parser.add_argument("--released", help="Date of the ANEMONE data release being added (YYYY-MM-DD); writes a release note")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     samples, detections = build_edna(args.raw / ANEMONE)
+    previous = None
+    if args.released and (args.out / "edna_samples.parquet").is_file():
+        previous = (pd.read_parquet(args.out / "edna_samples.parquet"), pd.read_parquet(args.out / "edna_detections.parquet"))
     casts, profiles = build_ctd(args.raw)
     for name, frame in {"edna_samples": samples, "edna_detections": detections,
                         "ctd_casts": casts, "ctd_profiles": profiles}.items():
@@ -127,6 +135,11 @@ def main():
                "ctd_dates": [str(casts.date.min().date()), str(casts.date.max().date())]}
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
+    if args.released:
+        from assistant import releases
+        note = releases.record(samples, detections, args.released, previous)
+        releases.append(note)
+        print(json.dumps({"release_note": note["id"], "added": note["added"]}, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
