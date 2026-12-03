@@ -98,10 +98,12 @@ def test_empty_host_auth_and_unavailable_catalogue_do_not_use_legacy_database(in
     {'iss': 'ocean-platform-frontend'}, {'aud': 'ocean-platform-api'},
     {'aud': ['ocean-v1-api', 'ocean-platform-api']},
     {'provider': 'mock-credentials'}, {'email_verified': False}, {'email': None},
-    {'sub': ''}, {'iat': True}, {'exp': 1}, {'exp': int(time.time()) + 500},
+    {'sub': ''}, {'iat': True}, {'exp': 1}, {'exp': 'now+500'},
 ])
 def test_identity_claims_fail_closed(independent, claims):
     _, factory = independent
+    if claims.get('exp') == 'now+500':  # resolved at run time: a long CI run must not age it into validity
+        claims = {'exp': int(time.time()) + 500}
     with TestClient(app(factory), base_url='http://127.0.0.1:8000') as client:
         assert client.get('/me', headers=headers(**claims)).status_code == 401
 
