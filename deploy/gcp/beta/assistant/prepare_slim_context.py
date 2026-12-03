@@ -85,7 +85,38 @@ def base_inventory() -> dict[str, str]:
     return answers.pins_at(BASE_RUNTIME, paths)
 
 
-def proof(manifest_sha: str, revision: str, removed: list[str]) -> str:
+LOCK = "requirements/runtime.txt"
+
+
+def lock_blocks(raw: str) -> dict[str, tuple[str, str]]:
+    """Package name -> (version, its lock entry with hashes, comments dropped)."""
+    blocks: dict[str, tuple[str, str]] = {}
+    name = None
+    for line in raw.splitlines():
+        match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^ ]+) \\", line)
+        if match:
+            name = match.group(1).lower()
+            blocks[name] = (match.group(2), line + "\n")
+        elif name and line.startswith("    --hash="):
+            blocks[name] = (blocks[name][0], blocks[name][1] + line + "\n")
+        else:
+            name = None
+    return blocks
+
+
+def package_updates(revision: str) -> dict[str, str]:
+    """Locked packages whose version changed since the base image (name -> lock entry).
+
+    The base image installed the base revision's lock; the overlay can upgrade existing
+    packages but not add or remove them, which needs a new base image."""
+    before = lock_blocks(answers.git("show", f"{BASE_RUNTIME}:{LOCK}").decode())
+    after = lock_blocks(answers.git("show", f"{revision}:{LOCK}").decode())
+    if set(before) != set(after):
+        raise ValueError(f"Packages added or removed since the base image: {sorted(set(before) ^ set(after))}")
+    return {n: after[n][1] for n in sorted(after) if after[n][0] != before[n][0]}
+
+
+def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[str, str] | None = None) -> str:
     return ("import hashlib, json, os, sys\n"
             "sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else None\n"
             f"assert sha('/opt/ocean/source-manifest.json') == {manifest_sha!r}\n"
@@ -96,6 +127,9 @@ def proof(manifest_sha: str, revision: str, removed: list[str]) -> str:
             f"left = [n for n in {removed!r} if os.path.exists('/opt/ocean/' + n)]\n"
             "assert not left, left\n"
             "assert os.getuid() == 10001\n"
+            "from importlib.metadata import version\n"
+            f"wrong = {{n: version(n) for n, v in {versions or {}!r}.items() if version(n) != v}}\n"
+            "assert not wrong, wrong\n"
             "sys.path.insert(0, '/opt/ocean')\n"
             "from pathlib import Path\n"
             "from assistant.tools import OceanData, Tools\n"
@@ -118,9 +152,11 @@ def prepare(revision: str, output: Path) -> dict:
     added = sorted((reachable(revision, ENTRY_MODULES) | migrations(revision)) - set(base_pins))
     pins = {**answers.pins_at(revision, kept), **answers.pins_at(revision, added)}
     changed = sorted(n for n in kept if pins[n] != base_pins[n])
-    if any(n in answers.NOT_IN_IMAGE for n in changed):
+    updates = package_updates(revision)
+    versions = {n: lock_blocks(answers.git("show", f"{revision}:{LOCK}").decode())[n][0] for n in updates}
+    if any(n in answers.NOT_IN_IMAGE and n != LOCK for n in changed):
         raise ValueError(f"Build inputs changed; this overlay cannot carry them: {changed}")
-    copied = changed + added
+    copied = [n for n in changed if n != LOCK] + added
     base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
     base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME))
     manifest = answers.canonical(answers.source_manifest(revision, pins))
@@ -130,9 +166,15 @@ def prepare(revision: str, output: Path) -> dict:
                "base_runtime_revision": BASE_RUNTIME, "base_image": BASE_IMAGE, "changed": changed,
                "added": added, "removed": removed, "source_manifest_file_sha256": answers.digest(manifest),
                "host_configuration_sha256": answers.digest(host),
-               "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image}
+               "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image,
+               "package_updates": versions}
     folders = sorted({str(Path("/opt/ocean", n).parent) for n in added} - {"/opt/ocean"})
     lines = ["FROM " + BASE_IMAGE, "USER 0:0"]
+    if updates:
+        # Hash-pinned upgrades of packages already in the base image; --no-deps keeps every other package as built.
+        lines += ["COPY package-updates.txt /tmp/package-updates.txt",
+                  "RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes --no-deps "
+                  "-r /tmp/package-updates.txt && rm /tmp/package-updates.txt && python -m pip check"]
     if removed:
         lines.append("RUN rm -f " + " ".join("/opt/ocean/" + n for n in removed)
                      )
@@ -161,10 +203,11 @@ def prepare(revision: str, output: Path) -> dict:
                  {"name": answers.BUILDER, "id": "build-slim-api", "env": ["DOCKER_BUILDKIT=1"],
                   "args": ["build", "--platform=linux/amd64", "--tag=" + image, "--label=org.opencontainers.image.revision=" + revision, "."]},
                  {"name": answers.BUILDER, "id": "verify-slim-api-offline",
-                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed)]}],
+                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed, versions)]}],
              "images": [image]}
     files = {"Dockerfile": "\n".join(lines).encode(), "source-manifest.json": manifest, "beta-host-config.json": host,
              "slim-api-package.json": answers.canonical(package), "cloudbuild.json": answers.canonical(build),
+             **({"package-updates.txt": "".join(updates.values()).encode()} if updates else {}),
              **{"application/" + n: answers.blob(revision, n) for n in copied}}
     output = output.absolute()
     if output.exists() or output.is_relative_to(ROOT) or not output.parent.is_dir():
