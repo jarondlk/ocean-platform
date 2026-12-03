@@ -65,7 +65,7 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 | Decide the branch of record: make `overhaul` the default branch, or merge it into `main` | You | Dependabot scans the beta's dependencies; PRs #141–#144 merged or closed |
 | Add an Artifact Registry cleanup policy that keeps every image in use or named for rollback | Operator | Policy set; old images age out |
 | Decide whether deployment receipts restart, or STATUS.md plus `docs/assistant/` records are the practice | You | START_HERE.md states one rule |
-| Remove legacy-only modules once the legacy site is retired | CLI | **Done Dec 3:** the legacy frontend, `api/main.py` and every Python module that nothing in v1 imports (found by an import graph from the v1 entry points), their tests and the legacy deploy templates are gone; the legacy site builds from tag `v0.7.8-legacy`. Tests green |
+| Remove legacy-only modules once the legacy site is retired | CLI | **Done Dec 3** ([PR #155](https://github.com/jarondlk/ocean-platform/pull/155)): the legacy frontend, `api/main.py` and every Python module that nothing in v1 imports (found by an import graph from the v1 entry points), their tests and the legacy deploy templates are gone; the legacy site builds from tag `v0.7.8-legacy`. Tests green |
 | Upgrade `google-genai` and `pandas` major versions on their own branch | CLI | Evaluation run shows no regression |
 
 ## Decisions needed from you
