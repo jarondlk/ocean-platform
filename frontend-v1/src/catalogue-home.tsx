@@ -1,7 +1,7 @@
 "use client";
 /** The Context Catalog front page: every collection in one list, with when and where it was collected. */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, ChevronRight, Database, FolderTree, Info, Search, X } from "lucide-react";
+import { ArrowRight, ChevronRight, Database, FolderTree, Info, RotateCcw, Search, X } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
 import { FAMILIES, distinctNames, datasetUrl, familyDescription, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, reviewLabel, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
@@ -19,9 +19,11 @@ type Load = { status: "loading" } | { status: "building" } | { status: "ready"; 
 const remembered = new WeakMap<CatalogueClient, CatalogueSummary>();
 
 /** Loads the summary, asking again while the server is still reading the catalogue. */
-export function useCatalogueSummary(client: CatalogueClient): Load {
+export function useCatalogueSummary(client: CatalogueClient): Load & { retry: () => void } {
   const [state, setState] = useState<Load>(() => { const known = remembered.get(client); return known ? { status: "ready", summary: known } : { status: "loading" }; });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (attempt) setState({ status: "loading" });
     if (remembered.has(client) || !client.summary) { if (!client.summary) setState({ status: "error", code: "unsupported" }); return; }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -34,8 +36,8 @@ export function useCatalogueSummary(client: CatalogueClient): Load {
     });
     void ask();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [client]);
-  return state;
+  }, [client, attempt]);
+  return { ...state, retry: () => setAttempt((n) => n + 1) };
 }
 
 export function useRegister(client: CatalogueClient): SourceRegister | null {
@@ -80,7 +82,11 @@ export function CatalogueHome({ client, locale, go }: { client: CatalogueClient;
       <a className="text-button ch-advanced" href="/?view=catalogue&tree=1" onClick={(event) => { event.preventDefault(); go("/?view=catalogue&tree=1"); }}><FolderTree size={15} />{say(locale, "Advanced: browse the raw catalogue tree", "詳細：カタログのツリーを閲覧")}</a>
     </header>
     {state.status === "ready" ? <Overview summary={state.summary} register={register} locale={locale} go={go} family={family} setFamily={setFamily} query={query} setQuery={setQuery} project={project} setProject={setProject} />
-      : state.status === "error" ? <div className="ch-notice" role="alert"><strong>{say(locale, "The catalogue overview is unavailable", "カタログの概要を表示できません")}</strong><p>{say(locale, "You can still browse the catalogue tree.", "カタログのツリーは引き続き閲覧できます。")} <code>{state.code}</code></p><button className="button secondary" onClick={() => go("/?view=catalogue&tree=1")}>{say(locale, "Browse the catalogue tree", "カタログのツリーを閲覧")}<ArrowRight size={15} /></button></div>
+      : state.status === "error" ? <div className="ch-notice ch-notice-error" role="alert"><div><strong>{say(locale, "The catalogue overview couldn't be loaded", "カタログの概要を読み込めませんでした")}</strong>
+        <p>{say(locale, "Try again in a moment. Meanwhile you can browse the catalogue tree.", "少し待ってから再試行してください。その間もカタログのツリーは閲覧できます。")}</p>
+        <p className="ch-error-code">{say(locale, "Error code", "エラーコード")}: <code>{state.code}</code></p></div>
+        <div className="ch-notice-actions"><button className="button primary" onClick={state.retry}><RotateCcw size={15} aria-hidden="true" />{say(locale, "Try again", "再試行")}</button>
+          <button className="button secondary" onClick={() => go("/?view=catalogue&tree=1")}>{say(locale, "Browse the catalogue tree", "カタログのツリーを閲覧")}<ArrowRight size={15} /></button></div></div>
       : <div className="ch-notice" role="status" aria-live="polite"><span className="ch-spinner" aria-hidden="true" /><div><strong>{state.status === "building" ? say(locale, "Reading every collection…", "すべてのコレクションを読み込み中…") : say(locale, "Loading the catalogue…", "カタログを読み込み中…")}</strong>
         {state.status === "building" && <p>{say(locale, "The first visit after an update reads each dataset once. This can take a few minutes; the page will fill in by itself.", "更新後の最初の表示では各データセットを一度読み込みます。数分かかることがあります。完了すると自動で表示されます。")}</p>}</div></div>}
   </section>;

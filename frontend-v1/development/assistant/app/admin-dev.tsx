@@ -7,9 +7,8 @@ import type { Locale } from "../../../src/model";
 
 const day = 86400000, now = Date.now(), iso = (ms: number) => new Date(ms).toISOString();
 
-export function AdminDevelopment() {
-  const [locale, setLocale] = useState<Locale>("en");
-  const fetcher = useMemo(() => {
+/** An in-memory stand-in for the admin API (also used by the local shell check). */
+export function createAdminStub() {
     const users = [
       { id: "me", email: "operator@example.org", display_name: "Beta operator", role: "admin", account_type: "internal", status: "active", created_at: iso(now - 30 * day), last_login_at: iso(now - 3 * 60000) },
       { id: "u2", email: "researcher@example.org", display_name: "Field researcher", role: "researcher", account_type: "internal", status: "active", created_at: iso(now - 9 * day), last_login_at: iso(now - 2 * day) },
@@ -54,7 +53,11 @@ export function AdminDevelopment() {
       }
       return json({ error: { code: "route_unavailable", message: "" } }, 404);
     };
-  }, []);
+}
+
+export function AdminDevelopment() {
+  const [locale, setLocale] = useState<Locale>("en");
+  const fetcher = useMemo(createAdminStub, []);
   return <div style={{ height: "100vh", overflow: "auto", background: "var(--canvas)" }}>
     <aside style={{ padding: 8, fontSize: 12, borderBottom: "1px solid var(--line)" }}>Local admin check · sample data ·{" "}
       <button onClick={() => setLocale(locale === "en" ? "ja" : "en")}>{locale === "en" ? "日本語" : "English"}</button>{" "}

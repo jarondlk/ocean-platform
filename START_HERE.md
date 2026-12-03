@@ -78,7 +78,10 @@ npx --prefix frontend-v1 next dev frontend-v1/development/assistant --port 3112
 ```
 
 The API listens on 127.0.0.1:3111 and keeps saved chats in a throwaway SQLite
-file. The assistant needs Vertex AI credentials.
+file. The assistant needs Vertex AI credentials. On port 3112, `/?shell=1` shows
+the whole signed-in app (top bar, Home, Ask OCEAN, Context Catalog, `/admin`)
+over a fixed admin test identity, and `/login` shows the sign-in page; see
+`frontend-v1/development/assistant/app/shell-dev.tsx` for the options.
 
 To run the evaluation set locally (billable model calls):
 

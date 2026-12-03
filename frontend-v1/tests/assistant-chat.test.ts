@@ -13,7 +13,7 @@ function load(file: string, deps: Record<string, unknown> = {}) {
   new Function("require", "module", "exports", code)((name: string) => name.endsWith(".css") ? {} : deps[name] ?? require(name), module, module.exports);
   return module.exports;
 }
-const markdown = load("markdown.tsx");
+const markdown = load("markdown.tsx", { "./markdown-inline": load("markdown-inline.ts") });
 const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts"), "./chat-sync": load("chat-sync.ts"), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts") });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
@@ -22,6 +22,11 @@ test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
   assert.match(out, /<strong>216<\/strong>/); assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.doesNotMatch(out, /<img/);
   assert.match(out, /<table>.*<th scope="col">Taxon<\/th>.*<em>Sebastes<\/em>.*106 of 120/s);
   assert.match(out, /<ul><li>one<\/li><li>two<\/li><\/ul>/); assert.match(out, /<ol><li>first<\/li><\/ol>/);
+});
+test("bold-italic species names render without stray markers", () => {
+  const out = html("is ***Mugil cephalus*** (mullet). *(Note: the genus *Acanthopagrus* too.)*");
+  assert.match(out, /<strong><em>Mugil cephalus<\/em><\/strong>/); assert.match(out, /<em>\(Note: the genus <em>Acanthopagrus<\/em> too.\)<\/em>/);
+  assert.doesNotMatch(out, /\*/);
 });
 test("links open only http(s) addresses", () => {
   assert.match(html("[ANEMONE](https://db.anemone.bio/)"), /<a href="https:\/\/db.anemone.bio\/" target="_blank" rel="noreferrer noopener">ANEMONE<\/a>/);

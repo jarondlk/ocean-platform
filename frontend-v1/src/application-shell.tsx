@@ -17,6 +17,7 @@ export function ShellWordmark({ onHome, href = "/" }: { onHome?: () => void; hre
 export function ShellNavigation({ links, current, locale, onNavigate }: {
   links: readonly ShellLink[]; current: string; locale: Locale; onNavigate?: (link: ShellLink) => void;
 }) {
+  if (!links.length) return null;
   return <nav className="primary-nav" aria-label={locale === "en" ? "Primary navigation" : "メインナビゲーション"}>
     {links.map((link) => <a key={link.id} href={link.href} aria-current={current === link.id ? "page" : undefined} onClick={(event) => {
       if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

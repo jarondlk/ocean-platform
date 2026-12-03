@@ -5,11 +5,19 @@ import { AssistantChat } from "../../../src/assistant-chat";
 import type { Locale } from "../../../src/model";
 import { CatalogueDevelopment } from "./catalogue-dev";
 import { AdminDevelopment } from "./admin-dev";
+import { ShellDevelopment } from "./shell-dev";
 
 export default function AssistantDevelopmentPage() {
   const [locale, setLocale] = useState<Locale>("en");
   const [view, setView] = useState<string | null>(null);
-  useEffect(() => setView(new URLSearchParams(window.location.search).get("view")), []);
+  useEffect(() => {
+    // ?shell=1 switches this tab to the whole signed-in app (kept for the tab); ?shell=0 returns to the single views.
+    const query = new URLSearchParams(window.location.search), shell = query.get("shell");
+    if (shell === "1") sessionStorage.setItem("ocean-dev-shell", "1");
+    if (shell === "0") sessionStorage.removeItem("ocean-dev-shell");
+    setView(sessionStorage.getItem("ocean-dev-shell") ? "shell" : query.get("view"));
+  }, []);
+  if (view === "shell") return <ShellDevelopment />;
   if (view === "catalogue") return <CatalogueDevelopment />;
   if (view === "admin") return <AdminDevelopment />;
   return <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "var(--canvas)" }}>

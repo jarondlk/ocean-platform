@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, Database, Globe2, House, Info, Layers3, LockKeyhole, LogOut, Mail, MessageSquare, Moon, RefreshCw, Settings2, ShieldCheck, Sun, UserRound, Wrench } from "lucide-react";
 import { ApplicationShell, ShellDialog, type ShellLink } from "./application-shell";
 import { ShellSplitPanels } from "./shell-panels";
@@ -147,7 +147,6 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
     {account && <button className="runtime-account" onClick={() => setAccountOpen(true)} aria-label={`${accessibilityLabel}: ${accountType}, ${accountRole}`}><UserRound size={15} /><span><strong>{accountType}</strong>{accountRole}</span><ChevronDown size={12} /></button>}
     <button className="icon-button language-button" aria-label={language(locale, "Switch language", "言語を切り替え")} onClick={() => setPreferences((current) => ({ ...current, locale: current.locale === "en" ? "ja" : "en" }))}><Globe2 size={16} /><span>{locale === "en" ? "EN" : "JA"}</span></button>
     <button className="icon-button" aria-label={language(locale, preferences.theme === "light" ? "Dark theme" : "Light theme", preferences.theme === "light" ? "ダークテーマ" : "ライトテーマ")} onClick={() => setPreferences((current) => ({ ...current, theme: current.theme === "light" ? "dark" : "light" }))}>{preferences.theme === "light" ? <Moon size={17} /> : <Sun size={17} />}</button>
-    <button className="icon-button" aria-label={language(locale, "Refresh access", "アクセス権を再確認")} title={language(locale, "Refresh access", "アクセス権を再確認")} onClick={reload}><RefreshCw size={16} className={runtime.status === "loading" ? "runtime-refreshing" : undefined} /></button>
     {signOutAction && <form className="runtime-sign-out" action={signOutAction}>
       <button type="submit" className="icon-button" aria-label={language(locale, "Sign out", "ログアウト")} title={language(locale, "Sign out", "ログアウト")}>
         <LogOut size={16} /><span>{language(locale, "Sign out", "ログアウト")}</span>
@@ -164,7 +163,8 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
   </nav>;
   const permitted = bootstrap && (destination === "home" || routeAccessible(bootstrap, destination));
   const content = !bootstrap ? <RuntimeBoundary state={runtime} locale={locale} retry={reload} />
-    : !permitted ? <RuntimeMessage kind="denied" locale={locale} title={language(locale, "Access is restricted", "アクセスが制限されています")} />
+    : !permitted ? <RuntimeMessage kind="denied" locale={locale} title={language(locale, "Access is restricted", "アクセスが制限されています")}
+      detail={language(locale, "Your role doesn't include this page. Ask an administrator if you need it.", "このページはあなたのロールでは利用できません。必要な場合は管理者に依頼してください。")} />
     : destination === "home" ? <HomeView locale={locale} onAsk={ask} onBrowse={() => navigate({ id: "catalogue", href: destinationPath("catalogue"), label: label("catalogue", locale) })} canAsk={capabilityReady(bootstrap, "research")} canBrowse={capabilityReady(bootstrap, "catalogue")} />
     : destination === "research" && capabilityReady(bootstrap, destination) ? <section className="runtime-destination assistant-page"><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} userId={bootstrap.identity.id} locale={locale} fetcher={fetcher} onAccessLost={reload} starter={starter} onStarterUsed={() => setStarter(undefined)} /></section>
     : destination === "catalogue" && capabilityReady(bootstrap, destination) ? <ContextCatalog key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} client={hostCatalogue} onAccessLost={reload} />
@@ -195,15 +195,19 @@ function PendingDestination({ destination, locale, status }: { destination: Runt
 
 function RuntimeBoundary({ state, locale, retry }: { state: RuntimeState; locale: Locale; retry: () => void }) {
   if (state.status === "ready") return null;
-  const copy = state.status === "loading" ? ["Loading…", "読み込み中…"]
-    : state.status === "unauthorized" ? ["Sign in required", "ログインが必要です"]
-    : state.status === "forbidden" ? ["Access restricted", "アクセスが制限されています"]
-    : state.status === "unavailable" ? ["OCEAN unavailable", "OCEANを利用できません"]
-    : ["Connection failed", "接続できませんでした"];
-  return <RuntimeMessage kind={state.status === "loading" ? "loading" : state.status === "unauthorized" || state.status === "forbidden" ? "denied" : "error"} locale={locale} title={language(locale, copy[0], copy[1])} retry={state.status === "loading" ? undefined : retry} />;
+  if (state.status === "loading") return <RuntimeMessage kind="loading" locale={locale} title={language(locale, "Loading…", "読み込み中…")} />;
+  if (state.status === "unauthorized") return <RuntimeMessage kind="denied" locale={locale} title={language(locale, "Sign in required", "ログインが必要です")}
+    detail={language(locale, "Your session has ended. Sign in again to continue.", "セッションが終了しました。続けるにはもう一度ログインしてください。")}
+    action={<a className="button primary" href="/login">{language(locale, "Sign in", "ログイン")}<ArrowRight size={15} /></a>} />;
+  if (state.status === "forbidden") return <RuntimeMessage kind="denied" locale={locale} title={language(locale, "Access restricted", "アクセスが制限されています")} retry={retry}
+    detail={<>{language(locale, "This account can't use OCEAN right now: it may not be invited yet, or its access was paused. Ask for access at", "このアカウントでは現在OCEANを利用できません。招待されていないか、アクセスが停止されている可能性があります。アクセスの依頼先：")} <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></>} />;
+  return <RuntimeMessage kind="error" locale={locale} retry={retry}
+    title={state.status === "unavailable" ? language(locale, "OCEAN unavailable", "OCEANを利用できません") : language(locale, "Connection failed", "接続できませんでした")}
+    detail={state.status === "unavailable" ? language(locale, "OCEAN is temporarily unavailable. Please try again in a few minutes.", "OCEANは一時的に利用できません。数分後にもう一度お試しください。")
+      : language(locale, "OCEAN couldn't be reached. Check your connection and try again.", "OCEANに接続できませんでした。接続を確認して、もう一度お試しください。")} />;
 }
 
-function RuntimeMessage({ kind, title, locale, retry, status }: { kind: "loading" | "denied" | "error" | "unavailable" | "empty"; title: string; locale: Locale; retry?: () => void; status?: string }) {
+function RuntimeMessage({ kind, title, locale, retry, status, detail, action }: { kind: "loading" | "denied" | "error" | "unavailable" | "empty"; title: string; locale: Locale; retry?: () => void; status?: string; detail?: ReactNode; action?: ReactNode }) {
   const Icon = kind === "denied" ? LockKeyhole : kind === "empty" ? Layers3 : kind === "error" ? Info : Database;
-  return <div className={`runtime-state runtime-state-${kind}`} role={kind === "error" ? "alert" : "status"} aria-busy={kind === "loading"}><Icon size={29} strokeWidth={1.4} /><h2>{title}</h2>{status && <span className="small-badge">{language(locale, "Service status", "サービスの状態")}: {status}</span>}{retry && <button className="button secondary" onClick={retry}>{language(locale, "Try again", "再試行")}<ArrowRight size={15} /></button>}</div>;
+  return <div className={`runtime-state runtime-state-${kind}`} role={kind === "error" ? "alert" : "status"} aria-busy={kind === "loading"}><Icon size={29} strokeWidth={1.4} aria-hidden="true" /><h2>{title}</h2>{detail && <p className="runtime-state-detail">{detail}</p>}{status && <span className="small-badge">{language(locale, "Service status", "サービスの状態")}: {status}</span>}{(action || retry) && <div className="runtime-state-actions">{action}{retry && <button className="button secondary" onClick={retry}>{language(locale, "Try again", "再試行")}<ArrowRight size={15} /></button>}</div>}</div>;
 }
