@@ -1,7 +1,7 @@
 "use client";
 import { sourceRecordUrl } from "./source-register";
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, Square, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, RotateCcw, Square, Trash2 } from "lucide-react";
 import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
 import { Markdown } from "./markdown";
@@ -34,6 +34,7 @@ export const EXAMPLES: readonly (readonly [string, string])[] = [
   ["How does June water temperature relate to Japanese anchovy detection in Miyagi?", "宮城県で6月の水温とカタクチイワシの検出には関係がありますか？"],
   ["Can eDNA read counts tell us how many fish were present?", "環境DNAのリード数から魚の数はわかりますか？"],
 ];
+const LIMIT_REACHED = ["The daily question limit has been reached. Please try again tomorrow.", "本日の質問数の上限に達しました。明日もう一度お試しください。"] as const;
 /** "Looking at the data… · about 6 s left", refreshed every second. */
 function Thinking({ locale, estimate }: { locale: Locale; estimate: Estimate | null }) {
   const [now, setNow] = useState(() => Date.now());
@@ -198,12 +199,13 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     const chat = current.chats.find(c => c.id === id); if (!chat || !chat.messages.length) return current;
     return setChatMessages(current, id, [...chat.messages.slice(0, -1), change(chat.messages[chat.messages.length - 1])]);
   });
-  const send = async (text: string, fresh = false) => {
+  const send = async (text: string, fresh = false, from: ChatStore = store) => {
     const question = text.trim();
-    if (!question || busy || !fetcher || (!fresh && active?.partial)) return;
-    let id = fresh ? null : store.activeId, base = store;
-    const prior = (fresh || !active ? [] : active.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
-    if (!id) { const [next, chat] = createChat(store); base = next; id = chat.id; }
+    const current = from.chats.find(c => c.id === from.activeId) ?? null;
+    if (!question || busy || !fetcher || (!fresh && current?.partial)) return;
+    let id = fresh ? null : from.activeId, base = from;
+    const prior = (fresh || !current ? [] : current.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
+    if (!id) { const [next, chat] = createChat(from); base = next; id = chat.id; }
     const chatId = id, existing = base.chats.find(c => c.id === chatId)!.messages;
     setDraft(""); setNotice(""); setBusy(chatId); setListOpen(false); setEstimate(null);
     setStore(setChatMessages({ ...base, activeId: chatId }, chatId, [...existing, { role: "user", text: question }, { role: "assistant", text: "", tools: [], status: "streaming" }]));
@@ -213,7 +215,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
         body: JSON.stringify({ messages: [...prior, { role: "user", text: question.slice(0, 8000) }], locale }) });
       if (response.status === 401 || response.status === 403) { onAccessLost?.(); throw new Error("access"); }
       if (response.status === 429) {
-        update(chatId, last => ({ ...last, status: "error", text: say(locale, "The daily question limit has been reached. Please try again tomorrow.", "本日の質問数の上限に達しました。明日もう一度お試しください。") }));
+        update(chatId, last => ({ ...last, status: "error", text: say(locale, LIMIT_REACHED[0], LIMIT_REACHED[1]) }));
         return;
       }
       if (!response.ok || !response.body) throw new Error("unavailable");
@@ -230,6 +232,12 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
       update(chatId, last => ({ ...last, status: stopped && last.text ? "done" : "error",
         text: stopped ? last.text || say(locale, "Stopped.", "停止しました。") : say(locale, "The assistant could not answer just now. Please try again.", "現在回答できませんでした。もう一度お試しください。") }));
     } finally { setBusy(null); setEstimate(null); abort.current = null; }
+  };
+  /** Asks a failed question again in place: the failed question and reply are replaced by the new attempt. */
+  const retry = (index: number) => {
+    const chatId = store.activeId, question = messages[index - 1];
+    if (!chatId || question?.role !== "user") return;
+    void send(question.text, false, setChatMessages(store, chatId, messages.slice(0, index - 1)));
   };
   const open = (id: string | null) => { setStore(current => ({ ...current, activeId: id })); setConfirming(null); setEditing(null); setListOpen(false); setNotice(""); };
   const visible = sorted(store.chats.filter(c => !c.archived && (c.messages.length || c.partial))), archived = sorted(store.chats.filter(c => c.archived));
@@ -261,12 +269,14 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
       }[sync]}</p>
     </aside>
     {listOpen && <button type="button" className="chat-list-backdrop" aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
-    <section className="assistant" aria-label={say(locale, "Ask OCEAN", "OCEANに質問")}>
+    <section className="assistant" aria-labelledby="assistant-title">
+    <h1 id="assistant-title" className="sr-only">{say(locale, "Ask OCEAN", "OCEANに質問")}</h1>
     <div className="assistant-bar">
       <button type="button" className="button subtle chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(value => !value)}><PanelLeft size={15} />{say(locale, "Chats", "チャット")}</button>
       {active?.archived && <span className="chat-archived-note">{say(locale, "Archived chat", "アーカイブ済みのチャット")}</span>}
     </div>
-    <div className="assistant-log" aria-live="polite">
+    {/* Busy while an answer streams, so screen readers read the finished answer once instead of every word and every tick of the time estimate. */}
+    <div className="assistant-log" aria-live="polite" aria-busy={!!busy && busy === store.activeId}>
       {active?.partial && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
       {!messages.length && !active?.partial && <div className="assistant-empty">
         <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
@@ -281,7 +291,8 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
             <ol>{message.tools.map((tool, j) => <li key={j}>{toolLabel(tool.name, locale)}</li>)}</ol>
           </details>}
           {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}
-          {message.status === "error" && <p className="assistant-error" role="alert">{message.text}</p>}
+          {message.status === "error" && <div className="assistant-error" role="alert"><p>{message.text}</p>
+            {index === messages.length - 1 && messages[index - 1]?.role === "user" && !busy && !active?.archived && !LIMIT_REACHED.includes(message.text as never) && <button type="button" className="button secondary" onClick={() => retry(index)}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Try again", "もう一度試す")}</button>}</div>}
           {!!message.sources?.length && <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
             {message.sources.map(source => <span key={source.name} className="assistant-source">{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}
               {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>)}</footer>}

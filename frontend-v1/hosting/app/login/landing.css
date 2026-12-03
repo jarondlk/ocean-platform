@@ -1,7 +1,10 @@
-.landing { min-height: 100vh; background: var(--canvas); color: var(--text); max-width: 1040px; margin: 0 auto; padding: 0 24px 40px; display: grid; gap: 48px; align-content: start; }
-.landing-top { display: flex; justify-content: space-between; align-items: center; padding: 22px 0 0; }
+.landing-page { height: 100vh; height: 100dvh; overflow-y: auto; background: var(--canvas); }
+.landing { color: var(--text); max-width: 1040px; margin: 0 auto; padding: 0 24px 40px; display: grid; gap: 48px; align-content: start; }
+.landing-top { display: flex; justify-content: space-between; align-items: center; padding: 12px 0 0; }
 .landing-mark { font-weight: 700; letter-spacing: 0.08em; color: var(--blue-ink); }
-.landing-lang { font-size: 13px; color: var(--blue-ink); }
+.landing-lang { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; margin-right: -10px; font-size: 14px; color: var(--blue-ink); text-decoration: underline; text-underline-offset: 3px; }
+.landing-problem { margin: 0; padding: 12px 14px; border-left: 3px solid var(--danger); background: var(--surface); color: var(--text); font-size: 14px; line-height: 1.6; }
+.landing-problem a { color: var(--blue-ink); text-decoration: underline; overflow-wrap: anywhere; }
 .landing-hero { display: grid; gap: 16px; max-width: 720px; padding-top: 4vh; }
 .landing-kicker { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue-ink); }
 .landing-hero h1 { margin: 0; font-size: clamp(32px, 5vw, 52px); line-height: 1.08; font-weight: 650; letter-spacing: -0.02em; }
