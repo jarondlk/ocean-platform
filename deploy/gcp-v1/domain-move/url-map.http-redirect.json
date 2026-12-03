@@ -1,6 +1,7 @@
 {
  "name": "ocean-v1-beta-http-redirect",
  "defaultUrlRedirect": {
+  "hostRedirect": "oceaninfobio.com",
   "httpsRedirect": true,
   "redirectResponseCode": "MOVED_PERMANENTLY_DEFAULT",
   "stripQuery": false
