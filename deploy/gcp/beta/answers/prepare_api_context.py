@@ -75,9 +75,15 @@ def source_manifest(revision: str, pins: dict[str, str]) -> dict:
             "source_manifest_sha256": digest(json.dumps(pins, sort_keys=True, separators=(",", ":")).encode())}
 
 
-def host_configuration(revision: str) -> dict:
+PUBLIC_ORIGIN = "https://oceaninfobio.com"
+# Base images were built before the Dec 3 move to oceaninfobio.com and still carry the old
+# packaged default. The live address comes from V1_PUBLIC_ORIGIN; this file only proves the base.
+BASE_PUBLIC_ORIGIN = "https://beta.oceaninfobio.com"
+
+
+def host_configuration(revision: str, origin: str = PUBLIC_ORIGIN) -> dict:
     return {"version": "ocean-v1-api-host-v1", "project_id": PROJECT, "site_id": "v1:" + PROJECT,
-            "public_origin": "https://oceaninfobio.com", "database_name": "ocean_v1_beta",
+            "public_origin": origin, "database_name": "ocean_v1_beta",
             "backend_hosts": ["127.0.0.1:8000"], "allowed_providers": ["google"],
             "internal_issuer": "ocean-v1-frontend", "internal_audience": "ocean-v1-api", "revision": revision}
 
@@ -125,7 +131,7 @@ def prepare(revision: str, output: Path) -> dict:
     changed = sorted(name for name in paths if base_pins[name] != pins[name])
     if changed != [CHANGED]:
         raise ValueError(f"Runtime must differ from the live B2 runtime only in {CHANGED}: {changed}")
-    base_manifest, base_host = canonical(source_manifest(BASE_RUNTIME, base_pins)), canonical(host_configuration(BASE_RUNTIME))
+    base_manifest, base_host = canonical(source_manifest(BASE_RUNTIME, base_pins)), canonical(host_configuration(BASE_RUNTIME, BASE_PUBLIC_ORIGIN))
     manifest, host = canonical(source_manifest(revision, pins)), canonical(host_configuration(revision))
     image = REGISTRY + ":answers-" + revision[:12]
     package = {"version": "ocean-beta-answers-api-package-v1", "runtime_revision": revision,
