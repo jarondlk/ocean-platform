@@ -12,7 +12,14 @@ down_revision = "20261202_0022"
 branch_labels = None
 depends_on = None
 
-SERVING = "ocean_v1_serving"
+# The serving role of the database being migrated: dev has its own, and never grants to the live one.
+SERVING = "CASE current_database() WHEN 'ocean_v1_dev' THEN 'ocean_v1_dev_serving' ELSE 'ocean_v1_serving' END"
+
+
+def _grant_if_role(statement):
+    """Run `statement` (a format() template with %I for the role) when the serving role exists."""
+    return ("DO $$ DECLARE r text := " + SERVING + "; BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN "
+            "EXECUTE format('" + statement + "', r); END IF; END $$")
 GRANTS = {
     "app_user": "SELECT, INSERT, UPDATE",
     "user_invitation": "SELECT, INSERT, UPDATE",
@@ -24,10 +31,7 @@ def _each(statement):
     if op.get_bind().dialect.name != "postgresql":
         return
     for table, rights in GRANTS.items():
-        op.execute(
-            "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + SERVING + "') THEN "
-            + statement.format(rights=rights, table=table, role=SERVING) + "; END IF; END $$"
-        )
+        op.execute(_grant_if_role(statement.format(rights=rights, table=table, role="%I")))
 
 
 def upgrade():
@@ -37,7 +41,4 @@ def upgrade():
 def downgrade():
     _each("REVOKE INSERT, UPDATE ON TABLE {table} FROM {role}")
     if op.get_bind().dialect.name == "postgresql":
-        op.execute(
-            "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + SERVING + "') THEN "
-            "REVOKE SELECT ON TABLE user_invitation, audit_event FROM " + SERVING + "; END IF; END $$"
-        )
+        op.execute(_grant_if_role("REVOKE SELECT ON TABLE user_invitation, audit_event FROM %I"))

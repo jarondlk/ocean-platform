@@ -22,11 +22,15 @@ ROOT = Path(__file__).resolve().parent
 PROJECT = "ocean-v1-beta-20261101"
 DATABASE = "ocean_v1_beta"
 CONNECTION = PROJECT + ":asia-northeast1:ocean-v1-beta-sql"
-MIGRATOR = "ocean_v1_migrator"
-SERVING = "ocean_v1_serving"
+# One instance, two databases. Each has its own roles; neither may reach the other.
+TARGETS = {
+    "ocean_v1_beta": ("ocean_v1_migrator", "ocean_v1_serving", "ocean_v1_beta_setup_probe"),
+    "ocean_v1_dev": ("ocean_v1_dev_migrator", "ocean_v1_dev_serving", "ocean_v1_dev_setup_probe"),
+}
+MIGRATOR, SERVING, PROBE_ROLE = TARGETS[DATABASE]
 HEAD = "20261203_0023"
 ROLES = (MIGRATOR, SERVING)
-PROBE_ROLE = "ocean_v1_beta_setup_probe"
+INVITE_DAYS = 7
 FLAGS = (
     "ENABLE_V1_RESEARCH_CONTROLLER",
     "ENABLE_V1_RESEARCH_DISPATCH",
@@ -50,6 +54,16 @@ PASSWORD_LOGGING_POLICY = {
     "log_statement_stats": "off",
     "password_encryption": "scram-sha-256",
 }
+
+
+def select_target(database):
+    """Point every stage at one database and its own roles, chosen by --confirm-database."""
+    global DATABASE, MIGRATOR, SERVING, PROBE_ROLE, ROLES
+    if database not in TARGETS:
+        raise OperatorError("Explicit independent beta operator configuration required")
+    DATABASE = database
+    MIGRATOR, SERVING, PROBE_ROLE = TARGETS[database]
+    ROLES = (MIGRATOR, SERVING)
 
 
 def attest_password_logging(connection):
@@ -183,6 +197,7 @@ def validate(
             "readback",
             "qualify",
             "normalize-owner",
+            "invite-owner",
         }
         or confirm_project != PROJECT
         or confirm_database != DATABASE
@@ -223,7 +238,7 @@ def validate(
             raise ValueError()
         dsn = env["OCEAN_V1_OPERATOR_DATABASE_URL"]
         url = make_url(dsn)
-        expected_user = MIGRATOR if stage in {"migrate", "finalize"} else "postgres"
+        expected_user = MIGRATOR if stage in {"migrate", "finalize", "invite-owner"} else "postgres"
         if (
             url.drivername != "postgresql+psycopg2"
             or url.database != DATABASE
@@ -347,6 +362,18 @@ def assert_restricted_roles(connection):
         {"role": SERVING},
     ):
         raise OperatorError("Serving role must not own application objects")
+    # Separation between the databases on this instance: this database's roles connect
+    # to no other OCEAN database, and no other OCEAN role connects to this one.
+    if connection.scalar(
+        text(
+            "SELECT EXISTS(SELECT 1 FROM pg_database d CROSS JOIN pg_roles r "
+            "WHERE d.datname LIKE 'ocean\\_v1\\_%' ESCAPE '\\' AND r.rolname LIKE 'ocean\\_v1\\_%' ESCAPE '\\' "
+            "AND (d.datname=current_database()) <> (r.rolname=ANY(:names)) "
+            "AND has_database_privilege(r.oid,d.oid,'CONNECT'))"
+        ),
+        {"names": list(ROLES)},
+    ):
+        raise OperatorError("Roles of one OCEAN database can connect to another")
     return roles
 
 
@@ -370,9 +397,8 @@ def fresh_database(connection):
         )
     )
     if connection.scalar(
-        text(
-            "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname LIKE 'ocean\\_v1\\_%' ESCAPE '\\')"
-        )
+        text("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=ANY(:names))"),
+        {"names": [*ROLES, PROBE_ROLE]},
     ):
         raise OperatorError("Fresh bootstrap refuses existing independent roles")
     if connection.scalar(
@@ -475,9 +501,8 @@ def normalize_owner(connection):
         )
     )
     if connection.scalar(
-        text(
-            "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname LIKE 'ocean\\_v1\\_%' ESCAPE '\\')"
-        )
+        text("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=ANY(:names))"),
+        {"names": [*ROLES, PROBE_ROLE]},
     ):
         raise OperatorError("Owner normalization refuses existing independent roles")
     if connection.scalar(
@@ -974,6 +999,36 @@ def finalize(connection):
     }
 
 
+def invite_owner(connection, env):
+    """Dev only: the first admin is a pending invitation, accepted by signing in with Google.
+
+    The site itself verifies the Google identity on sign-in, so no token is handled here.
+    Refuses unless the account and invitation tables are both empty.
+    """
+    if DATABASE != "ocean_v1_dev":
+        raise OperatorError("Owner invitation is only for the dev database")
+    identity(connection, MIGRATOR)
+    if connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all() != [HEAD]:
+        raise OperatorError("Exact reviewed migration head required before the owner invitation")
+    email = env.get("OCEAN_V1_OWNER_EMAIL", "").strip().lower()
+    if len(email) > 320 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or email.endswith(".gserviceaccount.com"):
+        raise OperatorError("Explicit owner email required")
+    connection.exec_driver_sql("LOCK TABLE public.app_user, public.user_invitation IN ACCESS EXCLUSIVE MODE")
+    if connection.scalar(text("SELECT (SELECT count(*) FROM public.app_user) + (SELECT count(*) FROM public.user_invitation)")):
+        raise OperatorError("Owner invitation refuses existing accounts or invitations")
+    connection.execute(
+        text(
+            "INSERT INTO public.user_invitation (id,email,role,account_type,status,invited_by_user_id,expires_at) "
+            "VALUES (gen_random_uuid(),:email,'admin','internal','pending',NULL,now() + make_interval(days => :days))"
+        ),
+        {"email": email, "days": INVITE_DAYS},
+    )
+    if connection.scalar(text("SELECT count(*) FROM public.user_invitation WHERE status='pending' AND role='admin'")) != 1:
+        raise OperatorError("Exactly one owner invitation was not established")
+    return {"stage": "invite-owner", "invitations": 1, "role": "admin", "expires_in_days": INVITE_DAYS,
+            "email_exported": False}
+
+
 def run_stage(stage, validated, env):
     if stage == "qualify":
         engine = connect(validated["dsn"])
@@ -1039,6 +1094,8 @@ def run_stage(stage, validated, env):
                     result = normalize_owner(connection)
                 elif stage == "finalize":
                     result = finalize(connection)
+                elif stage == "invite-owner":
+                    result = invite_owner(connection, env)
                 else:
                     result = {"stage": "readback"}
         finally:
@@ -1094,6 +1151,7 @@ def main(argv=None):
             "readback",
             "qualify",
             "normalize-owner",
+            "invite-owner",
         ),
     )
     for name in ("project", "database", "source", "operator"):
@@ -1109,6 +1167,8 @@ def main(argv=None):
     try:
         args = parser.parse_args(argv)
         report["stage"] = args.stage
+        select_target(args.confirm_database)
+        report["database"] = DATABASE
         validated = validate(
             os.environ,
             stage=args.stage,
