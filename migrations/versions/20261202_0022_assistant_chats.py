@@ -10,7 +10,14 @@ down_revision = "20261027_0021"
 branch_labels = None
 depends_on = None
 
-SERVING = "ocean_v1_serving"
+# The serving role of the database being migrated: dev has its own, and never grants to the live one.
+SERVING = "CASE current_database() WHEN 'ocean_v1_dev' THEN 'ocean_v1_dev_serving' ELSE 'ocean_v1_serving' END"
+
+
+def _grant_if_role(statement):
+    """Run `statement` (a format() template with %I for the role) when the serving role exists."""
+    return ("DO $$ DECLARE r text := " + SERVING + "; BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN "
+            "EXECUTE format('" + statement + "', r); END IF; END $$")
 
 
 def upgrade():
@@ -34,8 +41,7 @@ def upgrade():
     op.execute("CREATE INDEX ix_assistant_chat_user_updated ON assistant_chat (user_id, updated_ms)")
     if op.get_bind().dialect.name == "postgresql":
         op.execute(
-            "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + SERVING + "') THEN "
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE assistant_chat TO " + SERVING + "; END IF; END $$"
+            _grant_if_role("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE assistant_chat TO %I")
         )
 
 
