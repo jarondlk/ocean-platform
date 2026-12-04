@@ -161,7 +161,7 @@ images in step 1 were built from:
 ```
 
 Create each job from its file (Cloud Run v2 API), then run them one at a time **in this
-order**, and check each run succeeded before starting the next:
+order**, and check each stage's result before starting the next (see below):
 
 ```bash
 for s in normalize-owner bootstrap migrate finalize invite-owner; do curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" "https://run.googleapis.com/v2/projects/$P/locations/$R/jobs?jobId=ocean-v1-dev-db-$s" -d @/tmp/ocean-dev-jobs/ocean-v1-dev-db-$s.json -o /dev/null -w "$s %{http_code}\n"; done
@@ -171,7 +171,19 @@ for s in normalize-owner bootstrap migrate finalize invite-owner; do curl -sS -X
 gcloud run jobs execute ocean-v1-dev-db-normalize-owner --region=$R --project=$P --wait
 ```
 
-Then `bootstrap`, `migrate`, `finalize` and `invite-owner` the same way. What
+Then `bootstrap`, `migrate`, `finalize` and `invite-owner` the same way.
+
+**Check the stage's own result, not the job status.** Cloud Run can report a run as
+succeeded when the stage failed: the setup tool exits with an error, but the database proxy
+running beside it then shuts down normally, and Cloud Run takes the proxy's exit as the
+task's result (this happened to the `readback` stage on Dec 4). Each stage logs one JSON
+result line; continue only if its `state` is `stage_completed`:
+
+```bash
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="ocean-v1-dev-db-normalize-owner" AND jsonPayload.version="ocean-v1-beta-operator-result-v1"' --project=$P --freshness=1h --limit=1 --format='value(labels."run.googleapis.com/execution_name",jsonPayload.stage,jsonPayload.state,jsonPayload.error)'
+```
+
+A failed stage shows `failed` and an error message instead. What
 each stage does:
 
 | Stage | Logs in as | Does |
@@ -340,9 +352,10 @@ Done with the operator's login, from `main` at `9bf4b57` (PRs #169 and #170):
   client limited to the beta instance, read-only on the evaluation and snapshot buckets), and
   database `ocean_v1_dev` on the beta instance with seven `ocean-v1-dev-*` secrets.
 - Setup jobs: `normalize-owner`, `bootstrap`, `migrate` (66 tables, head `20261203_0023`),
-  `finalize` (same six table grants as live) and `invite-owner` succeeded; `readback`
-  failed and is removed from the stages. The dev bootstrap secret's version 1 is disabled.
-  The `ocean-v1-dev-db-*` jobs are kept for reruns.
+  `finalize` (same six table grants as live) and `invite-owner` logged `stage_completed`;
+  `readback` logged `failed` (Cloud Run still showed its run as succeeded, see step 4) and
+  is removed from the stages. The dev bootstrap secret's version 1 is disabled. The five
+  `ocean-v1-dev-db-*` jobs are kept for reruns; the `readback` job was deleted on Dec 4.
 - Service `ocean-v1-dev-serving`, revision `ocean-v1-dev-serving-00001-c82`, created through
   the Cloud Run API. The CLI identity can update it (step 6).
 - Backend `ocean-v1-dev-serving-backend`, certificate `ocean-v1-dev-cert` (active), map
