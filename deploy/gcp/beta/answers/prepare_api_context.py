@@ -79,11 +79,13 @@ PUBLIC_ORIGIN = "https://oceaninfobio.com"
 # Base images were built before the Dec 3 move to oceaninfobio.com and still carry the old
 # packaged default. The live address comes from V1_PUBLIC_ORIGIN; this file only proves the base.
 BASE_PUBLIC_ORIGIN = "https://beta.oceaninfobio.com"
+# The dev service runs the same image with OCEAN_V1_HOST_CONFIG pointing at its own file.
+DEV_PUBLIC_ORIGIN, DEV_DATABASE = "https://dev.oceaninfobio.com", "ocean_v1_dev"
 
 
-def host_configuration(revision: str, origin: str = PUBLIC_ORIGIN) -> dict:
+def host_configuration(revision: str, origin: str = PUBLIC_ORIGIN, database: str = "ocean_v1_beta") -> dict:
     return {"version": "ocean-v1-api-host-v1", "project_id": PROJECT, "site_id": "v1:" + PROJECT,
-            "public_origin": origin, "database_name": "ocean_v1_beta",
+            "public_origin": origin, "database_name": database,
             "backend_hosts": ["127.0.0.1:8000"], "allowed_providers": ["google"],
             "internal_issuer": "ocean-v1-frontend", "internal_audience": "ocean-v1-api", "revision": revision}
 

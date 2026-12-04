@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master, gcp, overhaul, 'codex/**']
+    branches: [main, dev, master, gcp, overhaul, 'codex/**']
   pull_request:
-    branches: [main, master, overhaul]
+    branches: [main, dev, master, overhaul]
 
 permissions:
   contents: read
