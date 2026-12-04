@@ -60,9 +60,20 @@ P=ocean-v1-beta-20261101; R=asia-northeast1
 
 ### 1. CLI: build images that know about dev
 
-Only images built from a commit that includes this page carry `dev-host-config.json`. Build
-the API and frontend from `main` after this change merges, as for any release. The live
-service does not need to change.
+Only images built from a commit that includes this page know about dev: the API image carries
+`dev-host-config.json` and a start-up check and migrations that understand `ocean_v1_dev`.
+Build the API and frontend from `main` after these changes merge, as for any release. The
+live service does not need to change. Then build the database setup image on top of that API
+image:
+
+```bash
+.venv/bin/python deploy/gcp/beta/operator/prepare_context.py --output /tmp/ocean-operator --revision MAIN_COMMIT --api-image API_DIGEST --api-revision MAIN_COMMIT
+```
+
+Submit it with the usual Cloud Build settings (AGENTS.md) and a `docker build
+--build-arg API_IMAGE=API_DIGEST` step, tagging
+`asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta/operator`. Note the
+digest.
 
 ### 2. Operator: service account
 
@@ -97,35 +108,95 @@ gcloud storage buckets add-iam-policy-binding gs://BUCKET --member=serviceAccoun
 
 Do not give dev write access to any bucket the live site writes to.
 
-### 3. Operator: secrets
+### 3. Operator: dev database and its secrets
 
-New signing secrets. The values go straight from the generator into Secret Manager and are
-never shown:
-
-```bash
-for s in ocean-v1-dev-auth ocean-v1-dev-internal; do gcloud secrets create $s --replication-policy=user-managed --locations=$R --project=$P && python3 -c 'import secrets,sys; sys.stdout.write(secrets.token_urlsafe(48))' | gcloud secrets versions add $s --data-file=- --project=$P; done
-```
-
-Check how the live secrets are replicated first (`gcloud secrets describe ocean-v1-beta-auth
---project=$P`) and use the same policy.
-
-Let the dev account read its own secrets and the shared Google sign-in secret:
+Create the empty database. It has no tables and no roles yet, and nobody can sign in to it:
 
 ```bash
-for s in ocean-v1-dev-auth ocean-v1-dev-internal ocean-v1-beta-oauth; do gcloud secrets add-iam-policy-binding $s --member=serviceAccount:ocean-v1-dev-serving@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor --project=$P; done
+gcloud sql databases create ocean_v1_dev --instance=ocean-v1-beta-sql --project=$P
 ```
 
-The database login secret `ocean-v1-dev-serving-database` is created in step 4.
+Do not create its roles with `gcloud sql users create`: on PostgreSQL that makes them
+Cloud SQL superusers, with access to the live database. The setup jobs in step 4 create
+them with only the rights they need.
 
-### 4. Operator: dev database
+Install the seven dev secrets: signing secrets, role passwords and database logins. Look at
+the plan first, then apply. New values go straight from the script into Secret Manager and
+are never printed. The receipt holds only version names:
 
-**Not ready yet.** The database setup jobs (`deploy/gcp/beta/operator/operator.py`) only
-target `ocean_v1_beta` and its roles. A follow-up change lets them target `ocean_v1_dev` with
-its own roles (`ocean_v1_dev_migrator`, `ocean_v1_dev_serving`) and adds the exact steps
-here: create the database, the role passwords and the login secrets; run bootstrap, migrate,
-finalize and readback; then enroll you as the first admin. Do not create the database roles
-with `gcloud sql users create`: on PostgreSQL that makes them Cloud SQL superusers, with
-access to the live database.
+```bash
+.venv/bin/python deploy/gcp-v1/dev-environment/prepare_dev_credentials.py
+```
+
+```bash
+.venv/bin/python deploy/gcp-v1/dev-environment/prepare_dev_credentials.py --apply --confirm-database ocean_v1_dev --receipt /tmp/ocean-dev-credentials.json
+```
+
+Unlike the live setup, the script does not change the instance's `postgres` password. It
+reads the current one from `ocean-v1-beta-bootstrap-database` and copies it into dev's own
+bootstrap secret, changing only the database name. The script stops if any dev secret
+already has a value, and it never overwrites.
+
+Who reads which secret:
+
+```bash
+for s in ocean-v1-dev-auth ocean-v1-dev-internal ocean-v1-dev-serving-database ocean-v1-beta-oauth; do gcloud secrets add-iam-policy-binding $s --member=serviceAccount:ocean-v1-dev-serving@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor --project=$P; done
+```
+
+```bash
+for s in ocean-v1-dev-bootstrap-database ocean-v1-dev-migrator-password ocean-v1-dev-serving-password; do gcloud secrets add-iam-policy-binding $s --member=serviceAccount:ocean-v1-beta-db-bootstrap@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor --project=$P; done
+```
+
+```bash
+gcloud secrets add-iam-policy-binding ocean-v1-dev-migrator-database --member=serviceAccount:ocean-v1-beta-db-migrator@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor --project=$P
+```
+
+### 4. Operator: set up the dev database and invite yourself
+
+Render the six setup jobs from the credentials receipt. `MAIN_COMMIT` is the commit the
+images in step 1 were built from:
+
+```bash
+.venv/bin/python deploy/gcp-v1/dev-environment/render_dev_jobs.py --operator-image OPERATOR_DIGEST --source-revision MAIN_COMMIT --operator-revision MAIN_COMMIT --credentials-receipt /tmp/ocean-dev-credentials.json --owner-email YOUR_GOOGLE_EMAIL --output /tmp/ocean-dev-jobs
+```
+
+Create each job from its file (Cloud Run v2 API), then run them one at a time **in this
+order**, and check each run succeeded before starting the next:
+
+```bash
+for s in normalize-owner bootstrap migrate finalize invite-owner readback; do curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" "https://run.googleapis.com/v2/projects/$P/locations/$R/jobs?jobId=ocean-v1-dev-db-$s" -d @/tmp/ocean-dev-jobs/ocean-v1-dev-db-$s.json -o /dev/null -w "$s %{http_code}\n"; done
+```
+
+```bash
+gcloud run jobs execute ocean-v1-dev-db-normalize-owner --region=$R --project=$P --wait
+```
+
+Then `bootstrap`, `migrate`, `finalize`, `invite-owner` and `readback` the same way. What
+each stage does:
+
+| Stage | Logs in as | Does |
+|---|---|---|
+| normalize-owner | `postgres` | Makes `postgres` the owner of the empty database (Cloud SQL creates it owned by `cloudsqlsuperuser`) |
+| bootstrap | `postgres` | Creates `ocean_v1_dev_migrator` and `ocean_v1_dev_serving` with no special rights, lets only them connect, and adds pgvector |
+| migrate | dev migrator | Builds the schema to the current head |
+| finalize | dev migrator | Gives the dev serving role exactly the table rights the live serving role has, and checks nothing else is reachable |
+| invite-owner | dev migrator | Adds one pending **admin** invitation for your email, valid 7 days. It refuses if any account or invitation already exists, and refuses on the live database |
+| readback | `postgres` | Reports roles, tables and migration head |
+
+Every stage also checks that the two databases are kept apart: dev's roles cannot connect to
+`ocean_v1_beta`, and the live roles cannot connect to `ocean_v1_dev`. A side effect: between
+creating the database in step 3 and the bootstrap stage, the live setup jobs (if anyone ran
+them) would refuse, because the new database still lets everyone connect.
+
+When `readback` succeeds, disable the dev bootstrap secret's version, since it holds the
+`postgres` password. Enable it again only to run another `postgres` stage:
+
+```bash
+gcloud secrets versions disable 1 --secret=ocean-v1-dev-bootstrap-database --project=$P
+```
+
+You become admin on dev the first time you sign in there with that Google account (step 10).
+The site checks your Google identity itself, so no token is handled during setup.
 
 ### 5. Operator: create the dev service
 
@@ -238,8 +309,9 @@ required, CI must pass).
 - `https://dev.oceaninfobio.com/login` answers 200 and Google sign-in starts with the dev
   callback.
 - `https://oceaninfobio.com` is unchanged.
-- After the database step, sign in on dev as admin and check chat, saved chats, the
-  catalogue, the eDNA pages and `/admin`.
+- Sign in on dev with the invited Google account within 7 days: you become admin. Check
+  chat, saved chats, the catalogue, the eDNA pages and `/admin`, and invite anyone else
+  from there.
 - A dev session cookie is not accepted on the live site.
 
 ## Undo
@@ -249,6 +321,7 @@ required, CI must pass).
 - Delete the certificate map entry, certificate, DNS authorization, backend service,
   serverless NEG, `ocean-v1-dev-serving`, its secrets and its service account.
 - Remove the dev redirect URI from the sign-in client.
-- Drop `ocean_v1_dev` and its two roles.
+- Delete the `ocean-v1-dev-db-*` jobs and the dev secrets, then drop `ocean_v1_dev` and
+  its two roles.
 
 The live site uses none of these.
