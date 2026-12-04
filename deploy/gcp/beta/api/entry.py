@@ -14,6 +14,8 @@ import sys
 
 PROJECT = 'ocean-v1-beta-20261101'
 DATABASE = 'ocean_v1_beta'
+# Each database has its own migration role; the dev site never shares credentials with the live one.
+MIGRATORS = {DATABASE: 'ocean_v1_migrator', 'ocean_v1_dev': 'ocean_v1_dev_migrator'}
 HEAD = '20261203_0023'
 ROOT = Path(__file__).resolve().parent
 EXECUTION_FLAGS = (
@@ -44,13 +46,13 @@ def validate_environment(env, *, migration=False):
         connection_name = env['OCEAN_V1_SQL_CONNECTION_NAME']
         if not re.fullmatch(re.escape(PROJECT) + r':asia-northeast1:ocean-v1-beta-[a-z0-9-]+', connection_name):
             raise ValueError()
-        if url.drivername != 'postgresql+psycopg2' or url.database != DATABASE:
+        if url.drivername != 'postgresql+psycopg2' or url.database not in MIGRATORS:
             raise ValueError()
         expected_user = env['OCEAN_V1_DATABASE_USER']
         if (not re.fullmatch(r'ocean_v1_[a-z0-9_]+', expected_user)
                 or url.username != expected_user or not url.password):
             raise ValueError()
-        if migration and expected_user != 'ocean_v1_migrator':
+        if migration and expected_user != MIGRATORS[url.database]:
             raise ValueError()
         if not set(url.query) <= {'host', 'sslmode'}:
             raise ValueError()
@@ -72,21 +74,26 @@ def validate_serving_source(env):
             raise ValueError()
         configuration = json.loads(path.read_text())
         manifest = json.loads((ROOT / 'source-manifest.json').read_text())
+        from sqlalchemy.engine import make_url
+        database = make_url(env['OCEAN_V1_DATABASE_URL']).database
         if (manifest['version'] != 'ocean-v1-beta-api-context-v1'
                 or manifest['project_id'] != PROJECT
                 or not re.fullmatch(r'[a-f0-9]{40}', manifest['revision'])
                 or configuration['revision'] != manifest['revision']
                 or configuration['project_id'] != PROJECT
-                or configuration['database_name'] != DATABASE):
+                or configuration['database_name'] not in MIGRATORS
+                or configuration['database_name'] != database):
             raise ValueError()
     except Exception:
         raise EntryError('Host configuration must match the packaged beta source identity') from None
 
 
 def migrate(env, *, confirm_project, confirm_database, check_only=False):
-    if confirm_project != PROJECT or confirm_database != DATABASE:
+    if confirm_project != PROJECT or confirm_database not in MIGRATORS:
         raise EntryError('Exact beta migration confirmations required')
     dsn, expected_user = validate_environment(env, migration=True)
+    if expected_user != MIGRATORS[confirm_database]:
+        raise EntryError('Exact beta migration confirmations required')
     if check_only:
         print('Beta migration configuration validated; no database connection or migration attempted')
         return
@@ -96,7 +103,7 @@ def migrate(env, *, confirm_project, confirm_database, check_only=False):
     try:
         with engine.connect() as connection:
             actual = connection.execute(text('SELECT current_database(), current_user')).one()
-            if tuple(actual) != (DATABASE, expected_user):
+            if tuple(actual) != (confirm_database, expected_user):
                 raise EntryError('Live migration database identity mismatch')
     except EntryError:
         raise

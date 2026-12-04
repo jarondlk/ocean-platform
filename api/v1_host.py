@@ -69,7 +69,7 @@ class V1HostSettings(BaseModel):
     project_id: str = Field(pattern=r'^ocean-v1-beta-[a-z0-9-]{1,20}$')
     site_id: str
     revision: str = Field(pattern=r'^[a-f0-9]{40}$')
-    public_origin: Literal['https://oceaninfobio.com', 'https://beta.oceaninfobio.com']
+    public_origin: Literal['https://oceaninfobio.com', 'https://beta.oceaninfobio.com', 'https://dev.oceaninfobio.com']
     database_name: str = Field(pattern=r'^ocean_v1_[a-z0-9_]+$')
     backend_hosts: tuple[str, ...]
     allowed_providers: tuple[Literal['google', 'oidc'], ...]
