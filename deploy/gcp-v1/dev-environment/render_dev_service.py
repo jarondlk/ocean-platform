@@ -83,7 +83,8 @@ def render(live: dict, *, api_image: str, frontend_image: str) -> dict:
     _swap(containers["api"]["env"], "name", "value", API_ENV, "API setting")
     # The dev settings file exists only in API images built after the dev environment was added.
     containers["api"]["image"], containers["frontend"]["image"] = api_image, frontend_image
-    labels = {k: v for k, v in live["metadata"].get("labels", {}).items() if not k.startswith("cloud.googleapis.com/")}
+    # Drop labels Cloud Run sets itself (prefix "cloud.googleapis.com"); keep the project's own.
+    labels = {k: v for k, v in live["metadata"].get("labels", {}).items() if k.partition("/")[0] != "cloud.googleapis.com"}
     labels["environment"] = "dev"
     return {"apiVersion": live["apiVersion"], "kind": "Service",
             "metadata": {"name": DEV, "namespace": live["metadata"]["namespace"], "labels": labels,
