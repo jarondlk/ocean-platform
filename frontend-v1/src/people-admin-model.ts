@@ -14,7 +14,7 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: AdminFailur
 
 export const ROLES: Role[] = ["researcher", "viewer", "admin"];
 export const EXPIRY_DAYS = [7, 14, 30] as const;
-const SITE_URLS = ["https://oceaninfobio.com", "https://beta.oceaninfobio.com"];
+const SITE_URLS = ["https://oceaninfobio.com", "https://beta.oceaninfobio.com", "https://dev.oceaninfobio.com"];
 /** The address invitations point to: the one this page is served from. */
 export function siteUrl(): string {
   const here = typeof location === "undefined" ? "" : location.origin;

@@ -8,7 +8,7 @@ export class HostConfigurationError extends Error {
 }
 const invalid = (): never => { throw new HostConfigurationError(); };
 /** The only public addresses the site may serve from; the deployment chooses one. */
-export const PUBLIC_ORIGINS: readonly string[] = Object.freeze(["https://oceaninfobio.com", "https://beta.oceaninfobio.com"]);
+export const PUBLIC_ORIGINS: readonly string[] = Object.freeze(["https://oceaninfobio.com", "https://beta.oceaninfobio.com", "https://dev.oceaninfobio.com"]);
 
 export function hostSettings(env: Record<string, string | undefined>): HostSettings {
   if (!["production", "staging"].includes(env.DEPLOYMENT_ENV ?? "") || env.AUTH_MODE !== "required"

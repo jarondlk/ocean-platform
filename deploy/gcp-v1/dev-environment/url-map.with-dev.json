@@ -1,0 +1,84 @@
+{
+ "name": "ocean-v1-beta-serving-url-map",
+ "defaultService": "https://www.googleapis.com/compute/v1/projects/ocean-v1-beta-20261101/global/backendServices/ocean-v1-beta-serving-backend",
+ "headerAction": {
+  "requestHeadersToAdd": [
+   {
+    "headerName": "X-Forwarded-Proto",
+    "headerValue": "https",
+    "replace": true
+   },
+   {
+    "headerName": "X-Forwarded-Port",
+    "headerValue": "443",
+    "replace": true
+   }
+  ],
+  "requestHeadersToRemove": [
+   "Forwarded"
+  ]
+ },
+ "hostRules": [
+  {
+   "hosts": [
+    "oceaninfobio.com"
+   ],
+   "pathMatcher": "apex"
+  },
+  {
+   "hosts": [
+    "www.oceaninfobio.com"
+   ],
+   "pathMatcher": "to-apex"
+  },
+  {
+   "hosts": [
+    "beta.oceaninfobio.com"
+   ],
+   "pathMatcher": "to-apex"
+  },
+  {
+   "hosts": [
+    "dev.oceaninfobio.com"
+   ],
+   "pathMatcher": "dev"
+  }
+ ],
+ "pathMatchers": [
+  {
+   "name": "apex",
+   "defaultService": "https://www.googleapis.com/compute/v1/projects/ocean-v1-beta-20261101/global/backendServices/ocean-v1-beta-serving-backend",
+   "headerAction": {
+    "requestHeadersToAdd": [
+     {
+      "headerName": "X-Forwarded-Host",
+      "headerValue": "oceaninfobio.com",
+      "replace": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "to-apex",
+   "defaultUrlRedirect": {
+    "hostRedirect": "oceaninfobio.com",
+    "httpsRedirect": false,
+    "redirectResponseCode": "MOVED_PERMANENTLY_DEFAULT",
+    "stripQuery": false
+   }
+  },
+  {
+   "name": "dev",
+   "defaultService": "https://www.googleapis.com/compute/v1/projects/ocean-v1-beta-20261101/global/backendServices/ocean-v1-dev-serving-backend",
+   "headerAction": {
+    "requestHeadersToAdd": [
+     {
+      "headerName": "X-Forwarded-Host",
+      "headerValue": "dev.oceaninfobio.com",
+      "replace": true
+     }
+    ]
+   }
+  }
+ ]
+}

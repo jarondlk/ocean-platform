@@ -4,9 +4,14 @@
 // accepted Next/auth code unchanged; remove only that redundant transport field.
 const http = require("node:http");
 const context = process.env;
-if (context.K_SERVICE !== "ocean-v1-beta-serving"
+// Each service may serve only its own addresses: the live site never answers as dev, and dev never as live.
+const ORIGINS = Object.freeze({
+  "ocean-v1-beta-serving": ["https://oceaninfobio.com", "https://beta.oceaninfobio.com"],
+  "ocean-v1-dev-serving": ["https://dev.oceaninfobio.com"],
+});
+if (!Object.prototype.hasOwnProperty.call(ORIGINS, context.K_SERVICE)
     || context.DEPLOYMENT_ENV !== "production" || context.AUTH_MODE !== "required"
-    || !["https://oceaninfobio.com", "https://beta.oceaninfobio.com"].includes(context.V1_PUBLIC_ORIGIN)) {
+    || !ORIGINS[context.K_SERVICE].includes(context.V1_PUBLIC_ORIGIN)) {
   throw new Error("Independent beta transport configuration rejected");
 }
 

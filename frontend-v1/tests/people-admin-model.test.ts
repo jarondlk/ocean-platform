@@ -53,7 +53,7 @@ test("invitations point to the address the admin page is served from", () => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "location");
   try {
     for (const [origin, expected] of [["https://beta.oceaninfobio.com", "https://beta.oceaninfobio.com"],
-      ["https://oceaninfobio.com", "https://oceaninfobio.com"], ["https://evil.invalid", "https://oceaninfobio.com"]]) {
+      ["https://oceaninfobio.com", "https://oceaninfobio.com"], ["https://dev.oceaninfobio.com", "https://dev.oceaninfobio.com"], ["https://evil.invalid", "https://oceaninfobio.com"]]) {
       Object.defineProperty(globalThis, "location", { value: { origin }, configurable: true });
       assert.equal(siteUrl(), expected);
     }
