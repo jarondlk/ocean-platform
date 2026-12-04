@@ -124,6 +124,8 @@ def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[s
             "manifest = json.load(open('/opt/ocean/source-manifest.json'))\n"
             "bad = [n for n, p in manifest['sources'].items() if n not in skip and sha('/opt/ocean/' + renamed.get(n, n)) != p]\n"
             f"assert not bad and manifest['revision'] == json.load(open('/opt/ocean/beta-host-config.json'))['revision'] == {revision!r}, bad\n"
+            "dev = json.load(open('/opt/ocean/dev-host-config.json'))\n"
+            f"assert (dev['revision'], dev['public_origin'], dev['database_name']) == ({revision!r}, {answers.DEV_PUBLIC_ORIGIN!r}, {answers.DEV_DATABASE!r})\n"
             f"left = [n for n in {removed!r} if os.path.exists('/opt/ocean/' + n)]\n"
             "assert not left, left\n"
             "assert os.getuid() == 10001\n"
@@ -161,11 +163,12 @@ def prepare(revision: str, output: Path) -> dict:
     base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME, answers.BASE_PUBLIC_ORIGIN))
     manifest = answers.canonical(answers.source_manifest(revision, pins))
     host = answers.canonical(answers.host_configuration(revision))
+    dev_host = answers.canonical(answers.host_configuration(revision, answers.DEV_PUBLIC_ORIGIN, answers.DEV_DATABASE))
     image = answers.REGISTRY + ":slim-" + revision[:12]
     package = {"version": "ocean-beta-slim-api-package-v1", "runtime_revision": revision,
                "base_runtime_revision": BASE_RUNTIME, "base_image": BASE_IMAGE, "changed": changed,
                "added": added, "removed": removed, "source_manifest_file_sha256": answers.digest(manifest),
-               "host_configuration_sha256": answers.digest(host),
+               "host_configuration_sha256": answers.digest(host), "dev_host_configuration_sha256": answers.digest(dev_host),
                "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image,
                "package_updates": versions}
     folders = sorted({str(Path("/opt/ocean", n).parent) for n in added} - {"/opt/ocean"})
@@ -190,7 +193,7 @@ def prepare(revision: str, output: Path) -> dict:
         else:
             by_folder.setdefault(str(Path("/opt/ocean", target).parent) + "/", []).append("application/" + n)
     lines += [f"COPY --chown=0:0 --chmod=0444 {' '.join(sources)} {folder}" for folder, sources in sorted(by_folder.items())]
-    lines.append("COPY --chown=0:0 --chmod=0444 source-manifest.json beta-host-config.json slim-api-package.json /opt/ocean/")
+    lines.append("COPY --chown=0:0 --chmod=0444 source-manifest.json beta-host-config.json dev-host-config.json slim-api-package.json /opt/ocean/")
     lines += ["USER 10001:10001", ""]
     run = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=python"]
     build = {"serviceAccount": answers.BUILD_ACCOUNT, "timeout": "900s",
@@ -205,7 +208,7 @@ def prepare(revision: str, output: Path) -> dict:
                  {"name": answers.BUILDER, "id": "verify-slim-api-offline",
                   "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed, versions)]}],
              "images": [image]}
-    files = {"Dockerfile": "\n".join(lines).encode(), "source-manifest.json": manifest, "beta-host-config.json": host,
+    files = {"Dockerfile": "\n".join(lines).encode(), "source-manifest.json": manifest, "beta-host-config.json": host, "dev-host-config.json": dev_host,
              "slim-api-package.json": answers.canonical(package), "cloudbuild.json": answers.canonical(build),
              **({"package-updates.txt": "".join(updates.values()).encode()} if updates else {}),
              **{"application/" + n: answers.blob(revision, n) for n in copied}}

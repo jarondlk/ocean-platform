@@ -190,6 +190,11 @@ def test_configuration_rejects_legacy_implicit_or_mock_targets(changes):
         settings(**changes)
 
 
+def test_dev_site_configuration_is_accepted():
+    dev = settings(public_origin='https://dev.oceaninfobio.com', database_name='ocean_v1_dev')
+    assert (dev.public_origin, dev.database_name) == ('https://dev.oceaninfobio.com', 'ocean_v1_dev')
+
+
 def test_production_factory_requires_only_explicit_prefixed_inputs(tmp_path, monkeypatch):
     monkeypatch.delenv('OCEAN_V1_HOST_CONFIG', raising=False)
     monkeypatch.setenv('DATABASE_URL', 'postgresql://legacy:credentialSentinel@localhost/ocean_platform')

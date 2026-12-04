@@ -143,6 +143,8 @@ evaluation.system.run`) makes billable model calls, so run it on purpose.
 - [START_HERE.md](START_HERE.md): the short guide for anyone picking up the work.
 - [docs/plans/ocean-v1/STATUS.md](docs/plans/ocean-v1/STATUS.md): what is
   deployed now, with every deployment's revision, images and rollback.
+- [deploy/gcp-v1/dev-environment/README.md](deploy/gcp-v1/dev-environment/README.md):
+  how changes go through `dev` and dev.oceaninfobio.com before the live release.
 - [AGENTS.md](AGENTS.md) and
   [deploy/gcp-v1/CLI_AUTOMATION.md](deploy/gcp-v1/CLI_AUTOMATION.md): cloud
   access from the operator's Mac.

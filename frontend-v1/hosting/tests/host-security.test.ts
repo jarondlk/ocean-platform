@@ -98,3 +98,12 @@ test("the apex address is accepted when configured, and then only the apex host 
   assert.equal(requestAllowed(at("oceaninfobio.com", { method: "POST", headers: { origin: "https://beta.oceaninfobio.com" } }), apex), false);
   assert.throws(() => hostSettings({ ...ENV, V1_PUBLIC_ORIGIN: "https://legacy.oceaninfobio.com", AUTH_URL: "https://legacy.oceaninfobio.com" }), HostConfigurationError);
 });
+
+test("the dev address serves only the dev host", () => {
+  const dev = hostSettings({ ...ENV, V1_PUBLIC_ORIGIN: "https://dev.oceaninfobio.com", AUTH_URL: "https://dev.oceaninfobio.com" });
+  const at = (host: string, origin?: string) => new Request("https://dev.oceaninfobio.com/", { method: origin ? "POST" : "GET", headers: { host, ...(origin ? { origin } : {}) } });
+  assert(requestAllowed(at("dev.oceaninfobio.com"), dev));
+  assert(requestAllowed(at("dev.oceaninfobio.com", "https://dev.oceaninfobio.com"), dev));
+  assert.equal(requestAllowed(at("oceaninfobio.com"), dev), false);
+  assert.equal(requestAllowed(at("dev.oceaninfobio.com", "https://oceaninfobio.com"), dev), false);
+});
