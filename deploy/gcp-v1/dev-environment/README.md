@@ -153,7 +153,7 @@ gcloud secrets add-iam-policy-binding ocean-v1-dev-migrator-database --member=se
 
 ### 4. Operator: set up the dev database and invite yourself
 
-Render the six setup jobs from the credentials receipt. `MAIN_COMMIT` is the commit the
+Render the five setup jobs from the credentials receipt. `MAIN_COMMIT` is the commit the
 images in step 1 were built from:
 
 ```bash
@@ -164,14 +164,14 @@ Create each job from its file (Cloud Run v2 API), then run them one at a time **
 order**, and check each run succeeded before starting the next:
 
 ```bash
-for s in normalize-owner bootstrap migrate finalize invite-owner readback; do curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" "https://run.googleapis.com/v2/projects/$P/locations/$R/jobs?jobId=ocean-v1-dev-db-$s" -d @/tmp/ocean-dev-jobs/ocean-v1-dev-db-$s.json -o /dev/null -w "$s %{http_code}\n"; done
+for s in normalize-owner bootstrap migrate finalize invite-owner; do curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" "https://run.googleapis.com/v2/projects/$P/locations/$R/jobs?jobId=ocean-v1-dev-db-$s" -d @/tmp/ocean-dev-jobs/ocean-v1-dev-db-$s.json -o /dev/null -w "$s %{http_code}\n"; done
 ```
 
 ```bash
 gcloud run jobs execute ocean-v1-dev-db-normalize-owner --region=$R --project=$P --wait
 ```
 
-Then `bootstrap`, `migrate`, `finalize`, `invite-owner` and `readback` the same way. What
+Then `bootstrap`, `migrate`, `finalize` and `invite-owner` the same way. What
 each stage does:
 
 | Stage | Logs in as | Does |
@@ -181,14 +181,17 @@ each stage does:
 | migrate | dev migrator | Builds the schema to the current head |
 | finalize | dev migrator | Gives the dev serving role exactly the table rights the live serving role has, and checks nothing else is reachable |
 | invite-owner | dev migrator | Adds one pending **admin** invitation for your email, valid 7 days. It refuses if any account or invitation already exists, and refuses on the live database |
-| readback | `postgres` | Reports roles, tables and migration head |
 
 Every stage also checks that the two databases are kept apart: dev's roles cannot connect to
 `ocean_v1_beta`, and the live roles cannot connect to `ocean_v1_dev`. A side effect: between
 creating the database in step 3 and the bootstrap stage, the live setup jobs (if anyone ran
 them) would refuse, because the new database still lets everyone connect.
 
-When `readback` succeeds, disable the dev bootstrap secret's version, since it holds the
+There is no separate readback stage: `migrate`, `finalize` and `invite-owner` each report
+what they found. (A `postgres` readback was tried on Dec 4 and failed, most likely because
+`postgres` cannot read tables the dev migrator owns.)
+
+When `invite-owner` succeeds, disable the dev bootstrap secret's version, since it holds the
 `postgres` password. Enable it again only to run another `postgres` stage:
 
 ```bash
@@ -216,8 +219,11 @@ name, service account, address, startup probe host, secrets, database login, API
 file and images. Everything else is kept, including load-balancer-only ingress, no public
 `run.app` address, 0 to 1 instances, the network and the Cloud SQL proxy.
 
+`gcloud run services replace` needs the Cloud Resource Manager API, which is off in this
+project. Create the service through the Cloud Run API instead:
+
 ```bash
-gcloud run services replace /tmp/ocean-dev.json --region=$R --project=$P
+curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" "https://$R-run.googleapis.com/apis/serving.knative.dev/v1/namespaces/$P/services" -d @/tmp/ocean-dev.json -o /dev/null -w "%{http_code}\n"
 ```
 
 ### 6. Operator: let the CLI deploy to dev
@@ -291,13 +297,22 @@ gcloud compute url-maps import ocean-v1-beta-serving-url-map --global --project=
 
 DNS: add `dev.oceaninfobio.com. A 136.81.62.56` (TTL 300) to zone `oceaninfobio-com`.
 
+HTTP: the redirect map `ocean-v1-beta-http-redirect` sends every `http://` request to
+`https://oceaninfobio.com`. [`http-redirect.with-dev.json`](http-redirect.with-dev.json) keeps
+that and adds a rule sending `http://dev.oceaninfobio.com` to the same path on
+`https://dev.oceaninfobio.com`:
+
+```bash
+gcloud compute url-maps import ocean-v1-beta-http-redirect --global --project=$P --source=deploy/gcp-v1/dev-environment/http-redirect.with-dev.json
+```
+
 The live site is not affected by this step: its host rules and backend are unchanged.
 
 ### 8. Operator: Google sign-in
 
-In the beta project's OAuth client (APIs & Services → Credentials), add the authorized
-JavaScript origin `https://dev.oceaninfobio.com` and the redirect URI
-`https://dev.oceaninfobio.com/api/auth/callback/google`.
+In the beta project's OAuth client (APIs & Services → Credentials), add the redirect URI
+`https://dev.oceaninfobio.com/api/auth/callback/google`. No JavaScript origin is needed:
+sign-in runs on the server, and the client has none for the live site either.
 
 ### 9. Git: the dev branch
 
@@ -314,9 +329,35 @@ required, CI must pass).
   from there.
 - A dev session cookie is not accepted on the live site.
 
+## Setup record (2026-12-04)
+
+Done with the operator's login, from `main` at `9bf4b57` (PRs #169 and #170):
+
+- Images: API `snapshot-api@sha256:04137236…` (build `9b500001`), frontend
+  `frontend@sha256:6d7b7967…` (build `e9f56f44`), operator `operator@sha256:8fd5753a…`
+  (build `d5da61f5`).
+- Service account `ocean-v1-dev-serving` (Vertex AI predict role, service usage, Cloud SQL
+  client limited to the beta instance, read-only on the evaluation and snapshot buckets), and
+  database `ocean_v1_dev` on the beta instance with seven `ocean-v1-dev-*` secrets.
+- Setup jobs: `normalize-owner`, `bootstrap`, `migrate` (66 tables, head `20261203_0023`),
+  `finalize` (same six table grants as live) and `invite-owner` succeeded; `readback`
+  failed and is removed from the stages. The dev bootstrap secret's version 1 is disabled.
+  The `ocean-v1-dev-db-*` jobs are kept for reruns.
+- Service `ocean-v1-dev-serving`, revision `ocean-v1-dev-serving-00001-c82`, created through
+  the Cloud Run API. The CLI identity can update it (step 6).
+- Backend `ocean-v1-dev-serving-backend`, certificate `ocean-v1-dev-cert` (active), map
+  entry `ocean-v1-dev-entry`, the `dev` host rule on the URL map and on the HTTP redirect map,
+  DNS `A` and the certificate's CNAME, and the sign-in redirect URI.
+- Checked: dev `/login` 200, `/v1/runtime` 401 signed out; the invited Tohoku account became
+  the only admin on sign-in (dev shows 1 person, live 3); eDNA site pages load; a dev
+  session is not accepted on `oceaninfobio.com`; `http://dev.oceaninfobio.com` redirects to
+  `https://dev.oceaninfobio.com`; apex, `beta.` and `www.` behave as before. Chat was not
+  tried (each question is a billed model call).
+
 ## Undo
 
-- Import `../domain-move/url-map.step4-beta-redirects.json`.
+- Import `../domain-move/url-map.step4-beta-redirects.json`, and re-import the HTTP redirect
+  map without the `dev` rule.
 - Remove the `dev` DNS records.
 - Delete the certificate map entry, certificate, DNS authorization, backend service,
   serverless NEG, `ocean-v1-dev-serving`, its secrets and its service account.
