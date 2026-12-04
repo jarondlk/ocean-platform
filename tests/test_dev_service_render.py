@@ -14,8 +14,11 @@ SECRETS = ','.join(f'secret-alias-{i}:projects/1/secrets/{name}' for i, name in 
     ['ocean-v1-beta-auth', 'ocean-v1-beta-internal', 'ocean-v1-beta-oauth', 'ocean-v1-beta-serving-database'], 1))
 
 
+def env(**values):
+    return [{'name': k, 'value': v} for k, v in values.items()]
+
+
 def live():
-    env = lambda **values: [{'name': k, 'value': v} for k, v in values.items()]
     return {'apiVersion': 'serving.knative.dev/v1', 'kind': 'Service',
             'metadata': {'name': 'ocean-v1-beta-serving', 'namespace': '1', 'labels': {'system': 'ocean-v1', 'cloud.googleapis.com/location': 'x'},
                          'annotations': {'run.googleapis.com/ingress': 'internal-and-cloud-load-balancing',
