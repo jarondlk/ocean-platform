@@ -2,8 +2,10 @@
 
 Host-owned discovery policy is evaluated afresh on every request. Its revision
 must change with its permission decisions; use a per-user revision callback for
-mutable policies. C14 independently rechecks registration, current source policy,
-lifecycle and sealed bytes for every descriptor the discovery predicate permits.
+mutable policies. C14 independently rechecks registration, current source policy
+and lifecycle for every descriptor the discovery predicate permits. Discovery does
+not read sealed bytes: a snapshot whose bytes fail verification is listed, and
+every call that opens it fails closed (503) until the bytes are repaired.
 An explicitly injected test resolver remains a trusted C14 dependency, not a
 runtime fixture fallback. No store, database, model or application paths are found.
 Multi-process hosts should explicitly share a stable cursor_key; the generated
@@ -27,7 +29,7 @@ from orchestration.catalogue_service import (
 from schema.catalogue_browser import (
     CatalogueSnapshotDescriptor, CatalogueSnapshotsRequest, CatalogueSnapshotsResponse,
 )
-from schema.context_catalogue import CatalogueListing, Identifier, canonical_json
+from schema.context_catalogue import Identifier, canonical_json
 
 MAX_CONFIGURED_SNAPSHOTS = 128
 _identifier = TypeAdapter(Identifier)
@@ -116,17 +118,15 @@ class CatalogueBrowser:
                 # Recreate after policy evaluation; the predicate sees detached
                 # values and cannot change configured response metadata.
                 descriptor = CatalogueSnapshotDescriptor.model_validate_json(encoded)
+                # Access only: listing a snapshot never reads or decodes its data.
                 try:
-                    overview = CatalogueListing.model_validate(self.service.overview({
-                        "snapshot_id": descriptor.snapshot_id,
-                        "scope": request.scope.model_dump(mode="json"),
-                    }, user))
+                    access_revision = self.service.access_revision(descriptor.snapshot_id, user)
                 except CatalogueServiceError as exc:
                     if exc.code == "not_found":
                         continue
                     raise _error() from None
                 visible.append(descriptor)
-                revisions.append([descriptor.snapshot_id, overview.request.access_revision])
+                revisions.append([descriptor.snapshot_id, access_revision])
             access_revision = "c16:" + hashlib.sha256(canonical_json({
                 "binding": binding, "discovery_policy": revision,
                 "configured_order": self._registry_digest, "visible_revisions": revisions,

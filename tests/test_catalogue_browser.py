@@ -71,16 +71,16 @@ def test_denied_labels_counts_and_corrupt_bytes_are_not_probed(tmp_path, monkeyp
     _, service, browser, descriptors, state, _ = configured(tmp_path)
     denied = descriptors[0].snapshot_id
     state["denied"].add(denied)
-    original = service.overview
+    original = service.access_revision
     calls = []
 
-    def overview(body, user):
-        calls.append(body["snapshot_id"])
-        if body["snapshot_id"] == denied:
+    def access_revision(snapshot_id, user):
+        calls.append(snapshot_id)
+        if snapshot_id == denied:
             raise OSError("Private denied metadata must never be examined")
-        return original(body, user)
+        return original(snapshot_id, user)
 
-    monkeypatch.setattr(service, "overview", overview)
+    monkeypatch.setattr(service, "access_revision", access_revision)
     response = browser.discover(payload(), fixture_user())
     assert response["total"] == 2 and response["latest_snapshot_id"] == descriptors[1].snapshot_id
     assert denied not in calls and denied not in str(response)
@@ -116,14 +116,28 @@ def test_missing_registration_is_not_exposed(tmp_path):
     assert browser.discover(payload(), fixture_user())["total"] == 2
 
 
-def test_allowed_tail_snapshot_integrity_is_checked_before_any_page_returns(tmp_path):
-    store, _, browser, descriptors, _, _ = configured(tmp_path)
-    manifest, _ = store.read(descriptors[-1].snapshot_id)
+def test_discovery_reads_no_data_and_corrupt_bytes_fail_when_opened(tmp_path, monkeypatch):
+    store, service, browser, descriptors, _, _ = configured(tmp_path)
+    corrupt = descriptors[-1].snapshot_id
+    manifest, _ = store.read(corrupt)
     obj = manifest.objects[0]
     (tmp_path / "v1/catalogue/objects" / obj.sha256).write_bytes(b"synthetic corruption")
+    reads = []
+    original = type(store).read
+    monkeypatch.setattr(type(store), "read", lambda self, *args, **kwargs: reads.append(args) or original(self, *args, **kwargs))
+    response = browser.discover(payload(), fixture_user())
+    assert response["total"] == 3 and reads == []
     with pytest.raises(CatalogueServiceError) as failure:
-        browser.discover(payload(limit=1), fixture_user())
+        service.overview({"snapshot_id": corrupt, "scope": payload()["scope"]}, fixture_user())
     assert failure.value.code == "catalogue_unavailable" and failure.value.status_code == 503
+
+
+def test_discovery_revision_is_the_revision_an_overview_carries(tmp_path):
+    _, service, browser, descriptors, _, _ = configured(tmp_path)
+    user = fixture_user()
+    for descriptor in descriptors:
+        overview = service.overview({"snapshot_id": descriptor.snapshot_id, "scope": payload()["scope"]}, user)
+        assert service.access_revision(descriptor.snapshot_id, user) == overview["request"]["access_revision"]
 
 
 def test_current_callback_failure_is_sanitized_without_previous_results(tmp_path):

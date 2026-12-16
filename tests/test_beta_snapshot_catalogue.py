@@ -145,7 +145,8 @@ def test_discovery_closing_control_conflict_has_a_safe_retry_response(sealed, mo
     def changing(store, key, **kwargs):
         nonlocal changed
         result = original(store, key, **kwargs)
-        if '/objects/' in key and not changed:
+        # Discovery reads no data objects; change control after its first control read.
+        if key.endswith('/control.json') and not changed:
             changed = True
             path = sealed[1] / 'store/v1/catalogue/control.json'
             info = path.stat()
