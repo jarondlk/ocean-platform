@@ -1,0 +1,53 @@
+{
+  "schema_version": "ocean-assistant-data-v1",
+  "release": "anemone-2026-12-02",
+  "data_version": "36eb202545b02fb95b291e2314fae7a10d04da15b184c4e0613449bba844305e",
+  "files": {
+    "edna_samples.parquet": {
+      "sha256": "d7ac0252197b68348f285712969b5a0c28994f9acdb01e84e22e205e91db7915",
+      "bytes": 207445
+    },
+    "edna_detections.parquet": {
+      "sha256": "b4a93d2523cd1df70daf4a334fa7eed9c2a8d192b871a754168be2d1e1d42829",
+      "bytes": 1873104
+    },
+    "edna_sst.parquet": {
+      "sha256": "f1c848d15fc0b8d6ec1905003a9bb328b0c0bc04e3334600bbce9c554785a39c",
+      "bytes": 79276
+    },
+    "area_sst.parquet": {
+      "sha256": "6f17b8c8026c8efcce886195c15ebb1f6dbccb33fb17b8fbe464f73e41d1b24d",
+      "bytes": 223276
+    },
+    "ctd_casts.parquet": {
+      "sha256": "3d4e39ca505c51f3a8302e395615af46ec17d872c9b2f1be902e12a17521f04f",
+      "bytes": 10397
+    },
+    "ctd_profiles.parquet": {
+      "sha256": "19a30fa06aa1add7a4a04464c5417c935fc000e1b5d035b10738032cf73d86fb",
+      "bytes": 1409495
+    },
+    "summary.json": {
+      "sha256": "bd54536a4e8d53593307f330db25f4e2dd748696986e1a39b6a5149bc51c918b",
+      "bytes": 285
+    }
+  },
+  "expect": {
+    "edna_samples": 3498,
+    "edna_controls": 343,
+    "edna_samples_with_coordinates": 3174,
+    "edna_detections": 102860,
+    "edna_dates": [
+      "2017-12-18",
+      "2023-12-16"
+    ],
+    "ctd_casts": 534,
+    "ctd_observations": 98284,
+    "ctd_dates": [
+      "2024-01-18",
+      "2026-11-17"
+    ],
+    "distinct_coordinates": 216,
+    "north_south_distance_km": 3185
+  }
+}
