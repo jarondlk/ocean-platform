@@ -1,6 +1,7 @@
 # Assistant data versioned apart from code
 
-Drafted 2026-12-17. Status: **proposal, not started.** Do this before the next ANEMONE
+Drafted 2026-12-17. Status: **step 1 done** (`catalogue_sources/assistant_data.json`,
+`python -m assistant.data_manifest`); steps 2–3 not started. Do step 2 before the next ANEMONE
 data delivery reaches the assistant.
 
 ## Where the data lives today
@@ -46,11 +47,12 @@ Add `catalogue_sources/assistant_data.json`:
 }
 ```
 
-- `python -m assistant.build_data` writes it next to the tables and its `--released` note.
+- `python -m assistant.data_manifest --data data/assistant --write` writes it after all tables
+  (including the SST step) are built; without `--write` it checks a folder against it.
 - A test checks that `data/assistant/` (when present) matches the manifest, and that the
   release notes in `catalogue_sources/data_releases.json` name the same delivery.
-- The slim packager's check reads the expected numbers and hashes from the manifest instead
-  of `216`/`3185`. For the current image this changes nothing.
+- The slim packager's check reads the file hashes and the two derived counts from the manifest
+  instead of `216`. For the current image this changes nothing (data version `36eb2025…`).
 
 ### Step 2: the packager copies the data (still in the image)
 
