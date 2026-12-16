@@ -9,11 +9,17 @@ the verified identity, never from the request.
 - /research/assistant/chats/save   {chat}                  -> {"saved": bool, "chat": summary}
 - /research/assistant/chats/delete {"id"}                  -> {"deleted": bool}
 
-A save is ignored (saved=false) when the stored copy was changed more recently,
-so an older device cannot overwrite newer messages.
+Every summary carries `version`, a hash of the stored copy. A save that sends
+`base` (the version its copy came from) is applied only if the stored copy is
+still that version; otherwise it is ignored with saved=false, conflict=true, and
+the browser keeps its own copy as a new chat. Device clocks play no part.
+A save without `base` (from an older page) is ignored (saved=false) when the
+stored copy was changed more recently, so an older device cannot overwrite
+newer messages.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from typing import Annotated, Any, Literal, Optional, Union
@@ -34,6 +40,7 @@ MAX_CHATS = 200
 MAX_MESSAGES = 60
 MAX_MESSAGES_JSON = 600_000
 CHAT_ID = r"^[a-z0-9][a-z0-9-]{1,47}$"
+VERSION = r"^[0-9a-f]{16}$"
 
 
 class _Strict(BaseModel):
@@ -116,6 +123,7 @@ class ChatBody(_Strict):
     created: int = Field(ge=0, le=2**53)
     updated: int = Field(ge=0, le=2**53)
     messages: list[StoredMessage] = Field(max_length=MAX_MESSAGES)
+    base: Optional[str] = Field(default=None, pattern=VERSION)  # version this copy was based on
 
 
 class Empty(_Strict):
@@ -126,9 +134,16 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
+def _version(row: AssistantChat) -> str:
+    """A hash of everything stored for the chat: it changes whenever a save changes it."""
+    stored = json.dumps([row.title, row.archived, row.created_ms, row.updated_ms, row.messages_json],
+                        ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(stored.encode()).hexdigest()[:16]
+
+
 def _summary(row: AssistantChat) -> dict:
     return {"id": row.chat_id, "title": row.title, "archived": row.archived,
-            "created": row.created_ms, "updated": row.updated_ms}
+            "created": row.created_ms, "updated": row.updated_ms, "version": _version(row)}
 
 
 async def _parse(request: Request, model):
@@ -196,6 +211,9 @@ async def save_chat(request: Request):
                 return _error(409, "too_many_chats", f"Up to {MAX_CHATS} chats can be saved; delete some first")
             row = AssistantChat(user_id=user_id, chat_id=body.id)
             session.add(row)
+        elif body.base is not None:
+            if _version(row) != body.base:
+                return {"saved": False, "conflict": True, "chat": _summary(row)}
         elif row.updated_ms > body.updated:
             return {"saved": False, "chat": _summary(row)}
         row.title, row.archived, row.messages_json = body.title.strip(), body.archived, messages_json

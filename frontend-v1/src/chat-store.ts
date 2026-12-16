@@ -3,7 +3,10 @@
  * The account keeps every chat on the server; this browser keeps a copy so the
  * list opens instantly and survives a lost connection. `synced` is the
  * `updated` time the server last confirmed; a chat with `partial` has only its
- * name in this browser and its messages are fetched when opened.
+ * name in this browser and its messages are fetched when opened. `version` is
+ * the server's hash of the copy this browser's chat is based on; a save sends it
+ * so the server applies the save only if nobody changed the chat since. When
+ * both changed, this browser's copy is kept as a new chat: nothing is lost.
  *
  * Pure functions over a plain store so they can be tested without a browser.
  * Earlier builds saved one chat under `ocean.assistant.v1.<user>:<permission
@@ -15,10 +18,11 @@ import type { AnswerFigure } from "./answer-figures";
 export type StoredTool = { name: string; args?: Record<string, unknown> };
 export type StoredSource = { name: string; url: string | null; id?: string };
 export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; figures?: AnswerFigure[]; status?: "streaming" | "done" | "error" };
-export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[]; synced?: number; partial?: boolean };
+export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[]; synced?: number; partial?: boolean; version?: string };
 /** `deleted` holds chats deleted here that the server has not yet confirmed. */
 export type ChatStore = { version: 2; activeId: string | null; chats: Chat[]; deleted?: string[] };
-export type ChatSummary = { id: string; title: string; created: number; updated: number; archived: boolean };
+export type ChatSummary = { id: string; title: string; created: number; updated: number; archived: boolean; version?: string };
+export const VERSION = /^[0-9a-f]{16}$/;
 export type KeyValueStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void; readonly length: number; key(index: number): string | null };
 
 export const MAX_CHATS = 200, MAX_MESSAGES = 60, MAX_TITLE = 80;
@@ -51,9 +55,10 @@ function chatFrom(value: unknown): Chat | null {
   if (typeof c.id !== "string" || !c.id) return null;
   const messages = messagesFrom(c.messages), created = Number(c.created) || 0;
   const synced = Number(c.synced), partial = c.partial === true && !messages.length;
+  const version = typeof c.version === "string" && VERSION.test(c.version) ? c.version : undefined;
   return { id: c.id, title: typeof c.title === "string" ? c.title.slice(0, MAX_TITLE) : titleFrom(messages), created,
     updated: Number(c.updated) || created, archived: c.archived === true, messages,
-    ...(Number.isFinite(synced) && synced > 0 ? { synced } : {}), ...(partial ? { partial } : {}) };
+    ...(Number.isFinite(synced) && synced > 0 ? { synced } : {}), ...(partial ? { partial } : {}), ...(version ? { version } : {}) };
 }
 
 /** Chats for the list: newest activity first. */
@@ -164,25 +169,51 @@ export const pendingUploads = (store: ChatStore) =>
  * - A chat the account had but no longer lists was deleted on another device and
  *   is removed here, unless it was changed here since.
  * - A chat deleted here and not yet confirmed is not brought back.
+ * - A chat changed both here (not yet uploaded) and later elsewhere keeps this
+ *   browser's copy as a new chat named with `copyLabel`, and takes the account's copy.
  */
-export function mergeServer(store: ChatStore, server: ChatSummary[]): ChatStore {
+export function mergeServer(store: ChatStore, server: ChatSummary[], copyLabel = "copy", now = Date.now()): ChatStore {
   const deleted = new Set(store.deleted ?? []), listed = new Map(server.map(s => [s.id, s]));
   const chats: Chat[] = [];
   for (const local of store.chats) {
     const remote = listed.get(local.id);
     if (!remote) { if (local.synced === undefined || local.updated > local.synced) chats.push(local); continue; }
     listed.delete(local.id);
-    if (remote.updated > local.updated) chats.push({ ...local, ...remote, messages: [], partial: true, synced: remote.updated });
-    else if (remote.updated === local.updated) chats.push({ ...local, synced: remote.updated });
+    if (remote.updated > local.updated) {
+      if (changedHere(local)) chats.push(copyOf(local, copyLabel, now));
+      chats.push({ ...local, ...remote, messages: [], partial: true, synced: remote.updated });
+    } else if (remote.updated === local.updated) chats.push({ ...local, synced: remote.updated, ...(remote.version ? { version: remote.version } : {}) });
     else chats.push(local);
   }
   for (const remote of listed.values()) if (!deleted.has(remote.id)) chats.push({ ...remote, messages: [], partial: true, synced: remote.updated });
   return { ...store, chats, activeId: chats.some(c => c.id === store.activeId) ? store.activeId : null };
 }
 
-/** The account confirmed a save: remember it unless the chat changed again meanwhile. */
-export const markSynced = (store: ChatStore, id: string, updated: number): ChatStore =>
-  updateChat(store, id, c => ({ ...c, synced: Math.max(c.synced ?? 0, updated) }));
+/** The account confirmed a save: remember it unless the chat changed again meanwhile.
+ * `version` is the account's copy after this save; later changes here build on it. */
+export const markSynced = (store: ChatStore, id: string, updated: number, version?: string): ChatStore =>
+  updateChat(store, id, c => ({ ...c, synced: Math.max(c.synced ?? 0, updated), ...(version ? { version } : {}) }));
+
+/** Changes made here that the account does not have yet. */
+const changedHere = (c: Chat) => !c.partial && c.messages.length > 0 && !isSynced(c);
+
+/** This browser's copy as a new, unsaved chat. */
+function copyOf(c: Chat, label: string, now: number): Chat {
+  const base = c.title || titleFrom(c.messages), suffix = ` (${label})`;
+  const { synced: _s, version: _v, partial: _p, ...rest } = c;
+  return { ...rest, id: newId(now), title: base.slice(0, MAX_TITLE - suffix.length) + suffix, updated: Math.max(now, c.updated) };
+}
+
+/** The account refused a save because the chat changed elsewhere since this copy was taken.
+ * Keep this browser's copy as a new chat (opened if it was open) and take the account's copy,
+ * whose messages are fetched when opened. */
+export function keepBoth(store: ChatStore, id: string, remote: ChatSummary, copyLabel: string, now = Date.now()): ChatStore {
+  const local = store.chats.find(c => c.id === id);
+  if (!local) return store;
+  const copy = copyOf(local, copyLabel, now);
+  const chats = store.chats.flatMap(c => c.id !== id ? [c] : [copy, { ...c, ...remote, messages: [], partial: true, synced: remote.updated }]);
+  return { ...store, chats, activeId: store.activeId === id ? copy.id : store.activeId };
+}
 
 /** Messages fetched from the account for a chat listed here; ignored if this browser changed it since. */
 export function fillChat(store: ChatStore, chat: ChatSummary & { messages: StoredMessage[] }): ChatStore {

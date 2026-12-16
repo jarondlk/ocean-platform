@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, isSynced, loadStore, markSynced, MAX_CHATS, mergeServer,
+  archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, isSynced, keepBoth, loadStore, markSynced, MAX_CHATS, mergeServer,
   pendingUploads, renameChat, saveStore, setMessages, sorted, storeKey, titleFrom,
   type ChatStore, type KeyValueStorage, type StoredMessage,
 } from "../src/chat-store.ts";
@@ -204,4 +204,42 @@ test("when the browser store is full, copies the account already holds are forgo
   assert.equal(loaded.chats.length, 3);
   assert.equal(loaded.chats.find(c => c.id === ids[0])!.partial, true);
   assert.ok(loaded.chats.find(c => c.id === ids[1])!.messages.length);
+});
+
+test("a chat changed here and later elsewhere keeps both copies when the list arrives", () => {
+  let [store, id] = withChat(emptyStore(), 10, "first");
+  store = markSynced(store, id, 10, "aaaaaaaaaaaaaaaa");
+  store = setMessages(store, id, ask("added here"), 15);
+  store = { ...store, activeId: id };
+  const merged = mergeServer(store, [{ ...summary(id, 20, "Changed elsewhere"), version: "bbbbbbbbbbbbbbbb" }], "this device", 40);
+  const account = merged.chats.find(c => c.id === id)!, copy = merged.chats.find(c => c.id !== id)!;
+  assert.equal(account.partial, true); assert.equal(account.version, "bbbbbbbbbbbbbbbb"); assert.equal(account.title, "Changed elsewhere");
+  assert.equal(copy.messages[0].text, "added here"); assert.match(copy.title, / \(this device\)$/);
+  assert.equal(copy.version, undefined); assert.equal(copy.synced, undefined);
+  assert.deepEqual(pendingUploads(merged).map(c => c.id), [copy.id]);
+});
+
+test("a refused save keeps this browser's copy as a new chat and takes the account's copy", () => {
+  let [store, id] = withChat(emptyStore(), 10, "mine");
+  store = { ...markSynced(store, id, 10, "aaaaaaaaaaaaaaaa"), activeId: id };
+  store = setMessages(store, id, ask("mine, later"), 30);
+  const after = keepBoth(store, id, { ...summary(id, 20, "Theirs"), version: "cccccccccccccccc" }, "this device", 50);
+  assert.equal(after.chats.length, 2);
+  const copy = after.chats.find(c => c.id !== id)!, theirs = after.chats.find(c => c.id === id)!;
+  assert.equal(after.activeId, copy.id);
+  assert.equal(copy.messages[0].text, "mine, later"); assert.ok(copy.title.length <= 80 && copy.title.endsWith("(this device)"));
+  assert.equal(theirs.partial, true); assert.equal(theirs.version, "cccccccccccccccc"); assert.deepEqual(theirs.messages, []);
+  assert.deepEqual(pendingUploads(after).map(c => c.id), [copy.id]);
+  assert.equal(keepBoth(store, "cmissing", summary("cmissing", 1), "x"), store);
+});
+
+test("the account's version is remembered with the chat and survives a reload", () => {
+  let [store, id] = withChat(emptyStore(), 10);
+  store = markSynced(store, id, 10, "0123456789abcdef");
+  const storage = memory();
+  saveStore(storage, "user-1", store);
+  assert.equal(loadStore(storage, "user-1").chats[0].version, "0123456789abcdef");
+  const bad = { ...store, chats: [{ ...store.chats[0], version: "not-a-version" }] };
+  saveStore(storage, "user-1", bad);
+  assert.equal(loadStore(storage, "user-1").chats[0].version, undefined);
 });

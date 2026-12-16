@@ -2,7 +2,7 @@
 import { sourceRecordUrl } from "./source-register";
 import { useEffect, useRef, useState } from "react";
 import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, RotateCcw, Square, Trash2 } from "lucide-react";
-import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
+import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, keepBoth, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
 import { Markdown } from "./markdown";
 import { parseFigures, type AnswerFigure } from "./answer-figures";
@@ -114,6 +114,8 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
   const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
   const latest = useRef(store), uploading = useRef(false), refreshing = useRef(false), lastRefresh = useRef(0), fetching = useRef<string | null>(null);
   latest.current = store;
+  // Name for this browser's copy of a chat that was also changed on another device.
+  const copyLabel = say(locale, "this device", "この端末");
   const storage = () => { try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; } };
   useEffect(() => { setStore(loadStore(storage(), userId)); setLoaded(true); }, [userId]);
   useEffect(() => { if (loaded) saveStore(storage(), userId, store); }, [store, loaded, userId]);
@@ -124,7 +126,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     if (!fetcher || uploading.current || refreshing.current) return;
     lastRefresh.current = Date.now(); refreshing.current = true;
     const result = await listChats(fetcher).finally(() => { refreshing.current = false; });
-    if (result.ok) { setStore(current => mergeServer(current, result.chats)); setSync("saved"); }
+    if (result.ok) { setStore(current => mergeServer(current, result.chats, copyLabel)); setSync("saved"); }
     else if (result.reason === "access") onAccessLost?.();
     else setSync("offline");
   };
@@ -159,7 +161,8 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
             if (result.reason === "too_large") { setStore(current => markSynced(current, chat.id, chat.updated)); continue; }
             setSync("offline"); return;
           }
-          if (result.saved) setStore(current => markSynced(current, chat.id, chat.updated));
+          if (result.saved) setStore(current => markSynced(current, chat.id, chat.updated, result.chat?.version));
+          else if (result.conflict && result.chat) { const remote = result.chat; setStore(current => keepBoth(current, chat.id, remote, copyLabel)); }
           else {
             const newer = await getChat(fetcher, chat.id);
             if (!newer.ok) { setSync("offline"); return; }
