@@ -1,0 +1,27 @@
+{
+ "name": "ocean-v1-beta-http-redirect",
+ "defaultUrlRedirect": {
+  "hostRedirect": "oceaninfobio.com",
+  "httpsRedirect": true,
+  "redirectResponseCode": "MOVED_PERMANENTLY_DEFAULT",
+  "stripQuery": false
+ },
+ "hostRules": [
+  {
+   "hosts": [
+    "dev.oceaninfobio.com"
+   ],
+   "pathMatcher": "dev-https"
+  }
+ ],
+ "pathMatchers": [
+  {
+   "name": "dev-https",
+   "defaultUrlRedirect": {
+    "httpsRedirect": true,
+    "redirectResponseCode": "MOVED_PERMANENTLY_DEFAULT",
+    "stripQuery": false
+   }
+  }
+ ]
+}

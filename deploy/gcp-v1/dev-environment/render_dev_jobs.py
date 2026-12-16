@@ -1,6 +1,6 @@
 """Render the Cloud Run v2 job bodies that set up the dev database; nothing is created or run.
 
-Stages, in order: normalize-owner, bootstrap, migrate, finalize, invite-owner, readback.
+Stages, in order: normalize-owner, bootstrap, migrate, finalize, invite-owner.
 Each job runs the operator image (deploy/gcp/beta/operator) with --confirm-database
 ocean_v1_dev, next to a Cloud SQL proxy, exactly as the live setup jobs did. The jobs reuse
 the live setup identities (db-bootstrap for postgres stages, db-migrator for the rest), which
@@ -17,8 +17,8 @@ PROJECT, NUMBER, REGION = "ocean-v1-beta-20261101", "534831104543", "asia-northe
 CONNECTION = PROJECT + ":" + REGION + ":ocean-v1-beta-sql"
 DATABASE = "ocean_v1_dev"
 PROXY = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:f333a9c59890c3c67b8505166c5dbdcc0b29fca9173a2e09ca0446ab6997a736"
-STAGES = ("normalize-owner", "bootstrap", "migrate", "finalize", "invite-owner", "readback")
-POSTGRES_STAGES = {"normalize-owner", "bootstrap", "readback"}
+STAGES = ("normalize-owner", "bootstrap", "migrate", "finalize", "invite-owner")
+POSTGRES_STAGES = {"normalize-owner", "bootstrap"}
 SECRETS = ("ocean-v1-dev-bootstrap-database", "ocean-v1-dev-migrator-database",
            "ocean-v1-dev-migrator-password", "ocean-v1-dev-serving-password")
 

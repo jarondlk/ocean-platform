@@ -21,6 +21,15 @@ The existing local credential and wrapper would continue to be used.
 | Artifact Registry repository `ocean-v1-beta` in `asia-northeast1` | `roles/artifactregistry.reader` | Read image metadata and images for deployment. The existing build identity already has repository writer access. |
 | Bucket `gs://ocean-v1-beta-20261101-build-source` | `roles/storage.objectCreator` and `roles/storage.legacyBucketReader` | Upload new source archives and inspect the staging bucket/object listings. No object deletion or replacement permission is granted to the CLI identity. |
 
+Added 2026-12-04 JST for the dev environment, with the operator's login (the same two
+grants as for the live service, on dev's resources only;
+[dev runbook](dev-environment/README.md), step 6):
+
+| Resource | Grant | Effect |
+| --- | --- | --- |
+| Service account `ocean-v1-dev-serving@ocean-v1-beta-20261101.iam.gserviceaccount.com` | `roles/iam.serviceAccountUser` | Deploy revisions of the dev service with its own identity. Does not grant token-creation permission. |
+| Cloud Run service `ocean-v1-dev-serving` in `asia-northeast1` | `oceanBetaServiceDeployer` | Update the dev service only. No creation, deletion or service-IAM permissions. |
+
 Existing inspection/logging roles would be retained. No grant is proposed in the
 legacy `data-infra-infobio` project. No direct Secret Manager access, database
 administration, job execution, service-account-key creation, project Owner/Editor,

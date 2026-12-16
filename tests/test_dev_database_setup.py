@@ -127,6 +127,7 @@ RECEIPT = {'version': 'dev-private-credentials-execution-v1', 'state': 'credenti
 def test_dev_jobs_run_each_stage_against_the_dev_database_only():
     rendered = jobs.render(image=IMAGE, receipt=RECEIPT, source='a' * 40, operator='b' * 40, owner_email=' Owner@Example.org ')
     assert list(rendered) == ['ocean-v1-dev-db-' + s for s in jobs.STAGES]
+    assert 'readback' not in jobs.STAGES
     for name, body in rendered.items():
         spec = body['template']['template']
         operator_container = spec['containers'][0]
@@ -136,7 +137,7 @@ def test_dev_jobs_run_each_stage_against_the_dev_database_only():
         assert secrets and all(s['secret'].startswith('ocean-v1-dev-') and s['version'] == '2' for s in secrets)
         emails = [e['value'] for e in operator_container['env'] if e['name'] == 'OCEAN_V1_OWNER_EMAIL']
         assert emails == (['owner@example.org'] if name.endswith('invite-owner') else [])
-        assert spec['serviceAccount'].startswith('ocean-v1-beta-db-bootstrap@' if name.endswith(('normalize-owner', 'bootstrap', 'readback'))
+        assert spec['serviceAccount'].startswith('ocean-v1-beta-db-bootstrap@' if name.endswith(('normalize-owner', 'bootstrap'))
                                                  else 'ocean-v1-beta-db-migrator@')
     bootstrap = {e['name'] for e in rendered['ocean-v1-dev-db-bootstrap']['template']['template']['containers'][0]['env']}
     assert {'OCEAN_V1_MIGRATOR_PASSWORD', 'OCEAN_V1_SERVING_PASSWORD'} <= bootstrap
