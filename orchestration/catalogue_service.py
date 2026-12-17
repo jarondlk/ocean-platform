@@ -288,6 +288,32 @@ class CatalogueService:
             raise _error("invalid_request") from None
         return self._execute_request(name, request, user)
 
+    def access_revision(self, snapshot_id, user):
+        """Current access revision for one snapshot, without reading its data.
+
+        Runs the same current checks as every catalogue call (registration,
+        withdrawal, source policy and lifecycle) and returns the revision an
+        overview would carry. Sealed bytes are not read or verified here; every
+        call that reads data still verifies them.
+        """
+        _authorize(user)
+        try:
+            identity = _identifier.validate_python(snapshot_id)
+        except (ValueError, TypeError):
+            raise _error("invalid_request") from None
+        try:
+            with self.read_scope():
+                resolved = self.resolver.resolve(user, identity)
+        except CatalogueServiceError:
+            raise
+        except (SnapshotAccessDenied, SnapshotNotFound, AdapterAccessDenied, PermissionError):
+            raise _error("not_found") from None
+        except Exception:
+            raise _error("catalogue_unavailable") from None
+        if not isinstance(resolved, ResolvedCatalogue):
+            raise _error("catalogue_unavailable")
+        return resolved.revision
+
     def reference_availability(self, payload, object_ids, user):
         """Resolve bounded context membership against one fully verified view.
 

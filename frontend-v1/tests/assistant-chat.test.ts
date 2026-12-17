@@ -17,7 +17,8 @@ const markdown = load("markdown.tsx", { "./markdown-inline": load("markdown-inli
 const ednaModel = load("edna-model.ts");
 const figures = load("answer-figures.ts", { "./edna-model.ts": ednaModel });
 const figureView = load("answer-figures-view.tsx", { "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel }), "./edna-model": ednaModel, "./answer-figures": figures });
-const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": load("chat-store.ts"), "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
+const store = load("chat-store.ts");
+const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {

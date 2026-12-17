@@ -1,5 +1,5 @@
 /** Calls to the account's saved-chat service. Each returns a plain result; none throws. */
-import type { Chat, ChatSummary, StoredMessage } from "./chat-store";
+import { VERSION, type Chat, type ChatSummary, type StoredMessage } from "./chat-store";
 import { withinBudget } from "./answer-figures.ts";
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
@@ -23,7 +23,8 @@ async function call(fetcher: Fetcher, name: string, body: unknown): Promise<{ ok
 
 const summary = (value: any): ChatSummary | null =>
   value && typeof value.id === "string" && Number.isFinite(value.updated) && Number.isFinite(value.created)
-    ? { id: value.id, title: String(value.title ?? ""), created: value.created, updated: value.updated, archived: value.archived === true } : null;
+    ? { id: value.id, title: String(value.title ?? ""), created: value.created, updated: value.updated, archived: value.archived === true,
+        ...(typeof value.version === "string" && VERSION.test(value.version) ? { version: value.version } : {}) } : null;
 
 export async function listChats(fetcher: Fetcher) {
   const result = await call(fetcher, "list", {});
@@ -40,13 +41,16 @@ export async function getChat(fetcher: Fetcher, id: string) {
     : { ok: false as const, reason: "unavailable" as const, status: 200 };
 }
 
-/** Upload one chat. `saved: false` means the account has a newer copy. */
+/** Upload one chat. `saved: false` means the account has a newer copy; with `conflict`, a copy
+ * changed elsewhere since this one was based on it. `base` is sent only once the account has
+ * given this chat a version, so a page newer than the API never sends a field it would refuse. */
 export async function saveChat(fetcher: Fetcher, chat: Chat) {
   const messages = withinBudget(chat.messages.filter(m => m.status !== "streaming").map(({ role, text, tools, sources, figures, status }) => ({
     role, text, ...(tools ? { tools } : {}), ...(sources ? { sources } : {}), ...(figures?.length ? { figures } : {}), ...(status ? { status } : {}) })));
-  const result = await call(fetcher, "save", { id: chat.id, title: chat.title, archived: chat.archived, created: chat.created, updated: chat.updated, messages });
+  const result = await call(fetcher, "save", { id: chat.id, title: chat.title, archived: chat.archived, created: chat.created, updated: chat.updated, messages,
+    ...(chat.version ? { base: chat.version } : {}) });
   if (!result.ok) return result;
-  return { ok: true as const, saved: result.value?.saved === true, chat: summary(result.value?.chat) };
+  return { ok: true as const, saved: result.value?.saved === true, conflict: result.value?.conflict === true, chat: summary(result.value?.chat) };
 }
 
 export async function deleteSaved(fetcher: Fetcher, id: string) {

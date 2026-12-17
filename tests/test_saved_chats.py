@@ -43,14 +43,17 @@ def test_a_saved_chat_lists_and_opens_on_another_device(client):
     assert post(client, 'list').json() == {'chats': []}
     saved = post(client, 'save', chat())
     assert saved.status_code == 200, saved.text
-    assert saved.json() == {'saved': True, 'chat': {'id': 'cabc123', 'title': 'Fish in Miyagi',
-        'archived': False, 'created': 1, 'updated': 10}}
+    first = saved.json()['chat'].pop('version')
+    assert saved.json()['saved'] is True and len(first) == 16
+    assert {k: v for k, v in saved.json()['chat'].items() if k != 'version'} == {'id': 'cabc123',
+        'title': 'Fish in Miyagi', 'archived': False, 'created': 1, 'updated': 10}
     assert [c['id'] for c in post(client, 'list').json()['chats']] == ['cabc123']
     opened = post(client, 'get', {'id': 'cabc123'}).json()['chat']
     assert opened['messages'] == chat()['messages']
     assert post(client, 'save', chat(updated=20, archived=True, title='Renamed')).json()['saved'] is True
-    assert post(client, 'list').json()['chats'][0] == {'id': 'cabc123', 'title': 'Renamed',
-        'archived': True, 'created': 1, 'updated': 20}
+    listed = post(client, 'list').json()['chats'][0]
+    assert listed.pop('version') != first
+    assert listed == {'id': 'cabc123', 'title': 'Renamed', 'archived': True, 'created': 1, 'updated': 20}
 
 
 def test_an_older_copy_never_overwrites_newer_messages(client):
@@ -151,3 +154,36 @@ def test_malformed_figures_are_refused(client, figure):
     client, _ = client
     assert post(client, 'save', with_figures([figure])).status_code == 422
     assert post(client, 'save', with_figures(FIGURES * 2)).status_code == 422
+
+
+def test_a_save_based_on_the_stored_version_applies_whatever_the_clocks_say(client):
+    client, _ = client
+    version = post(client, 'save', chat(updated=50)).json()['chat']['version']
+    # This device's clock is behind, but its copy came from the stored version: it is applied.
+    later = post(client, 'save', chat(updated=40, title='From a slow clock', base=version)).json()
+    assert later['saved'] is True and later['chat']['title'] == 'From a slow clock'
+    assert later['chat']['version'] != version
+    assert post(client, 'get', {'id': 'cabc123'}).json()['chat']['version'] == later['chat']['version']
+
+
+def test_a_save_based_on_an_older_version_is_a_conflict_and_changes_nothing(client):
+    client, _ = client
+    version = post(client, 'save', chat(updated=10)).json()['chat']['version']
+    current = post(client, 'save', chat(updated=20, title='Elsewhere', base=version)).json()['chat']
+    # A second device still holds the first version, even with a later clock.
+    stale = post(client, 'save', chat(updated=99, title='Here', base=version))
+    assert stale.status_code == 200
+    assert stale.json() == {'saved': False, 'conflict': True, 'chat': current}
+    assert post(client, 'get', {'id': 'cabc123'}).json()['chat']['title'] == 'Elsewhere'
+
+
+def test_a_based_save_of_a_chat_the_account_does_not_have_is_kept(client):
+    client, _ = client
+    saved = post(client, 'save', chat(base='0123456789abcdef')).json()
+    assert saved['saved'] is True and 'conflict' not in saved
+
+
+@pytest.mark.parametrize('base', ['', 'ABCDEF0123456789', '0123', 'x' * 16])
+def test_a_malformed_base_is_refused(client, base):
+    client, _ = client
+    assert post(client, 'save', chat(base=base)).status_code == 422

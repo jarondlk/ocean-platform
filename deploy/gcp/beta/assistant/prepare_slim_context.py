@@ -116,7 +116,21 @@ def package_updates(revision: str) -> dict[str, str]:
     return {n: after[n][1] for n in sorted(after) if after[n][0] != before[n][0]}
 
 
-def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[str, str] | None = None) -> str:
+DATA_MANIFEST = "catalogue_sources/assistant_data.json"
+
+
+def data_record(revision: str) -> dict:
+    """The committed record of the assistant data the image must carry (see assistant/data_manifest.py)."""
+    value = json.loads(answers.git("show", f"{revision}:{DATA_MANIFEST}"))
+    if value.get("schema_version") != "ocean-assistant-data-v1" or not value.get("files") or not value.get("expect"):
+        raise ValueError("Unsupported assistant data manifest")
+    return {"files": {n: f["sha256"] for n, f in value["files"].items()},
+            "expect": {k: value["expect"][k] for k in ("distinct_coordinates", "north_south_distance_km")}}
+
+
+def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[str, str] | None = None,
+          data: dict | None = None) -> str:
+    data = data or data_record(revision)
     return ("import hashlib, json, os, sys\n"
             "sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else None\n"
             f"assert sha('/opt/ocean/source-manifest.json') == {manifest_sha!r}\n"
@@ -136,7 +150,11 @@ def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[s
             "from pathlib import Path\n"
             "from assistant.tools import OceanData, Tools\n"
             f"overview = Tools(OceanData(Path('{assistant.DATA_DIR}'))).overview()\n"
-            "assert overview['edna']['distinct_coordinates'] == 216\n"
+            f"data = {data['files']!r}\n"
+            f"wrong = [n for n, p in data.items() if sha('{assistant.DATA_DIR}/' + n) != p]\n"
+            f"assert not wrong, ('assistant data differs from {DATA_MANIFEST}', wrong)\n"
+            f"expect = {data['expect']!r}\n"
+            "assert {k: overview['edna'][k] for k in expect} == expect, expect\n"
             f"from api import assistant_routes; assert assistant_routes.enabled({{'OCEAN_ASSISTANT_DATA': '{assistant.DATA_DIR}'}})\n"
             "import api.v1_host, assistant.agent, evaluation.system.run\n"
             "from evaluation.system.questions import build\n"
