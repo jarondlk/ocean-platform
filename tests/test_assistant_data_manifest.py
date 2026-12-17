@@ -60,3 +60,35 @@ def test_the_image_build_checks_the_data_against_the_record():
     assert "== 216" not in check and record["files"]["edna_samples.parquet"]["sha256"] in check
     assert repr({"distinct_coordinates": record["expect"]["distinct_coordinates"],
                  "north_south_distance_km": record["expect"]["north_south_distance_km"]}) in check
+
+
+def _slim():
+    sys.path.insert(0, str(ROOT / "deploy/gcp/beta/assistant"))
+    import prepare_slim_context
+    return prepare_slim_context
+
+
+def test_the_packager_takes_data_only_when_it_equals_the_record(tmp_path, monkeypatch):
+    slim = _slim()
+    for index, name in enumerate(data_manifest.FILES):
+        (tmp_path / name).write_bytes(b"synthetic " + bytes([index]))
+    monkeypatch.setattr(data_manifest, "expected", lambda folder: {"distinct_coordinates": 1, "north_south_distance_km": 2})
+    record = data_manifest.build(tmp_path, "anemone-2026-12-02")
+    monkeypatch.setattr(slim, "committed_record", lambda revision: record)
+    files = slim.data_files("1" * 40, tmp_path)
+    assert list(files) == list(data_manifest.FILES) and files["summary.json"] == b"synthetic " + bytes([6])
+    (tmp_path / "ctd_casts.parquet").write_bytes(b"a different delivery")
+    with pytest.raises(ValueError, match="ctd_casts.parquet"):
+        slim.data_files("1" * 40, tmp_path)
+    (tmp_path / "ctd_casts.parquet").unlink()
+    (tmp_path / "ctd_casts.parquet").symlink_to(tmp_path / "summary.json")
+    with pytest.raises(ValueError, match="ctd_casts.parquet"):
+        slim.data_files("1" * 40, tmp_path)
+
+
+def test_replaced_data_must_be_exactly_the_recorded_files():
+    slim = _slim()
+    data = {"files": {n: "0" * 64 for n in data_manifest.FILES}, "expect": {"distinct_coordinates": 1}}
+    kept, replaced = (slim.proof("0" * 64, "1" * 40, [], {}, data, replaced=flag) for flag in (False, True))
+    assert "os.listdir" not in kept
+    assert f"assert sorted(os.listdir('/opt/ocean/assistant-data')) == {sorted(data_manifest.FILES)!r}" in replaced

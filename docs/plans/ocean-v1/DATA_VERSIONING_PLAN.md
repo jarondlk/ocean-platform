@@ -1,8 +1,8 @@
 # Assistant data versioned apart from code
 
-Drafted 2026-12-17. Status: **step 1 done** (`catalogue_sources/assistant_data.json`,
-`python -m assistant.data_manifest`); steps 2–3 not started. Do step 2 before the next ANEMONE
-data delivery reaches the assistant.
+Drafted 2026-12-17. Status: **steps 1–2 done** (`catalogue_sources/assistant_data.json`,
+`python -m assistant.data_manifest`, `prepare_slim_context.py --data`); step 3 not started
+(needs a grant).
 
 ## Where the data lives today
 
@@ -63,6 +63,9 @@ Add `catalogue_sources/assistant_data.json`:
 - A data delivery is then: rebuild tables, commit the new manifest and release note (PR),
   build with `--data`. No new base image, no package changes.
 - Rollback by data = deploy the previous image; the manifest in Git says which data it had.
+- With `--data` the offline check also proves the data folder holds exactly the recorded files,
+  and `slim-api-package.json` in the image names the data version and whether the data came
+  from the build context or the base image.
 
 ### Step 3 (later, needs a grant): data outside the image
 
