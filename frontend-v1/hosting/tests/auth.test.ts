@@ -4,6 +4,7 @@ import { Auth } from "@auth/core";
 import { encode } from "next-auth/jwt";
 import { authConfiguration, SESSION_COOKIE } from "../lib/auth-config.ts";
 import { SETTINGS, IDENTITY, request } from "./fixtures.ts";
+import { noStore } from "../lib/no-store.ts";
 
 test("actual auth provider discovery exposes only independent Google and a canonical callback", async () => {
   const response = await Auth(request("/api/auth/providers"), authConfiguration(SETTINGS, async () => true));
@@ -50,4 +51,21 @@ test("actual logout requires CSRF and clears the independent session", async () 
   assert.equal(response.headers.get("location"), SETTINGS.origin + "/");
   const noCsrf = await Auth(request("/api/auth/signout", { method: "POST", headers: { Cookie: `${SESSION_COOKIE}=${value}`, "Content-Type": "application/x-www-form-urlencoded" }, body: "callbackUrl=/" }), config);
   assert(!noCsrf.headers.getSetCookie().some(cookie => cookie.startsWith(SESSION_COOKIE + "=") && /Max-Age=0/i.test(cookie)));
+});
+test("a repeated or stale sign-in callback returns to login, not an error status", async () => {
+  // The browser's second callback arrives after the first used up the state and PKCE cookies.
+  const response = noStore(await Auth(request("/api/auth/callback/google?code=used&state=used"), authConfiguration(SETTINGS, async () => true)));
+  assert.equal(response.status, 302);
+  assert.equal(new URL(response.headers.get("Location")!).pathname, "/login");
+  assert.match(response.headers.get("Location")!, /[?&]error=/);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+});
+test("no-store keeps status, location and every cookie of an immutable redirect", async () => {
+  const original = Response.redirect(SETTINGS.origin + "/login?error=Configuration", 302);
+  assert.throws(() => original.headers.set("Cache-Control", "no-store"));
+  const source = new Response(null, { status: 302, headers: [["Location", "/x"], ["Set-Cookie", "a=1; Path=/"], ["Set-Cookie", "b=2; Path=/"]] });
+  const copied = noStore(source);
+  assert.equal(copied.status, 302); assert.equal(copied.headers.get("Location"), "/x");
+  assert.deepEqual(copied.headers.getSetCookie(), ["a=1; Path=/", "b=2; Path=/"]);
+  assert.equal(noStore(original).headers.get("Location"), SETTINGS.origin + "/login?error=Configuration");
 });
