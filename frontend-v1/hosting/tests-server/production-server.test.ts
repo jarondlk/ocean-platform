@@ -78,6 +78,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     await ready;
     const deniedHost = await call("/login", { headers: { host: "evil.invalid" } }); assert.equal(deniedHost.status, 403);
     const login = await call("/login"); assert.equal(login.status, 200);
+    assert.equal(login.headers.get("strict-transport-security"), "max-age=86400");
     assert.match(login.headers.get("content-security-policy")!, /form-action 'self' https:\/\/accounts.google.com/);
     const loginHtml = await login.text(); assert.match(loginHtml, /Sign in with Google/);
     const stylesheetPaths = Array.from(loginHtml.matchAll(/href="([^\"]+\.css)"/g), match => match[1]);
