@@ -1,15 +1,21 @@
 """Package the slim API (catalogue, sign-in and the data assistant) from one commit.
 
     python deploy/gcp/beta/assistant/prepare_slim_context.py --revision <commit> \
-        --output <new dir outside the checkout>
+        --output <new dir outside the checkout> [--data data/assistant]
 
 Overlay on the live assistant API image. Every runtime file the image carries
 is compared with the commit: changed files are copied from Git objects (not the
 working tree), files the commit no longer has are removed from the image, and
 any module the API now imports, or migration it now has, that the image lacks
 is added. The result is an
-image whose runtime files equal the commit. The assistant data already in the
-base image is kept unchanged.
+image whose runtime files equal the commit.
+
+Assistant data: without --data the image keeps the data already in the base
+image. With --data, the folder's 7 files must equal the commit's
+catalogue_sources/assistant_data.json (hash and size) and replace the base
+image's data. Either way the offline check proves the image's data equals that
+record, so a data delivery is: rebuild the tables, commit the new record
+(python -m assistant.data_manifest --write) and build with --data.
 
 The Cloud Build config checks the base image first, then every packaged file
 against the new manifest, that removed files are gone, and that the API and the
@@ -119,9 +125,32 @@ def package_updates(revision: str) -> dict[str, str]:
 DATA_MANIFEST = "catalogue_sources/assistant_data.json"
 
 
+def committed_record(revision: str) -> dict:
+    value = json.loads(answers.git("show", f"{revision}:{DATA_MANIFEST}"))
+    if value.get("schema_version") != "ocean-assistant-data-v1" or not value.get("files") or not value.get("expect"):
+        raise ValueError("Unsupported assistant data manifest")
+    return value
+
+
+def data_files(revision: str, folder: Path) -> dict[str, bytes]:
+    """The folder's data files, only if every one equals the committed record (hash and size)."""
+    record = committed_record(revision)
+    files, wrong = {}, []
+    for name, pin in record["files"].items():
+        path = folder / name
+        raw = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        if raw is None or len(raw) != pin["bytes"] or answers.digest(raw) != pin["sha256"]:
+            wrong.append(name)
+        else:
+            files[name] = raw
+    if wrong:
+        raise ValueError(f"Data folder differs from {DATA_MANIFEST} at {revision[:12]}: {wrong}")
+    return files
+
+
 def data_record(revision: str) -> dict:
     """The committed record of the assistant data the image must carry (see assistant/data_manifest.py)."""
-    value = json.loads(answers.git("show", f"{revision}:{DATA_MANIFEST}"))
+    value = committed_record(revision)
     if value.get("schema_version") != "ocean-assistant-data-v1" or not value.get("files") or not value.get("expect"):
         raise ValueError("Unsupported assistant data manifest")
     return {"files": {n: f["sha256"] for n, f in value["files"].items()},
@@ -129,7 +158,7 @@ def data_record(revision: str) -> dict:
 
 
 def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[str, str] | None = None,
-          data: dict | None = None) -> str:
+          data: dict | None = None, replaced: bool = False) -> str:
     data = data or data_record(revision)
     return ("import hashlib, json, os, sys\n"
             "sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else None\n"
@@ -153,6 +182,8 @@ def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[s
             f"data = {data['files']!r}\n"
             f"wrong = [n for n, p in data.items() if sha('{assistant.DATA_DIR}/' + n) != p]\n"
             f"assert not wrong, ('assistant data differs from {DATA_MANIFEST}', wrong)\n"
+            + (f"assert sorted(os.listdir('{assistant.DATA_DIR}')) == {sorted(data['files'])!r}\n" if replaced else "")
+            + 
             f"expect = {data['expect']!r}\n"
             "assert {k: overview['edna'][k] for k in expect} == expect, expect\n"
             f"from api import assistant_routes; assert assistant_routes.enabled({{'OCEAN_ASSISTANT_DATA': '{assistant.DATA_DIR}'}})\n"
@@ -163,7 +194,7 @@ def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[s
             "print('Image files equal the slim runtime manifest; removed files are gone; the API, assistant and evaluation load offline')\n")
 
 
-def prepare(revision: str, output: Path) -> dict:
+def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Use an explicit full commit")
     base_pins = base_inventory()
@@ -177,6 +208,8 @@ def prepare(revision: str, output: Path) -> dict:
     if any(n in answers.NOT_IN_IMAGE and n != LOCK for n in changed):
         raise ValueError(f"Build inputs changed; this overlay cannot carry them: {changed}")
     copied = [n for n in changed if n != LOCK] + added
+    record = committed_record(revision)
+    new_data = data_files(revision, data) if data is not None else {}
     base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
     base_host = answers.canonical(answers.host_configuration(BASE_RUNTIME, answers.BASE_PUBLIC_ORIGIN))
     manifest = answers.canonical(answers.source_manifest(revision, pins))
@@ -188,7 +221,9 @@ def prepare(revision: str, output: Path) -> dict:
                "added": added, "removed": removed, "source_manifest_file_sha256": answers.digest(manifest),
                "host_configuration_sha256": answers.digest(host), "dev_host_configuration_sha256": answers.digest(dev_host),
                "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image,
-               "package_updates": versions}
+               "package_updates": versions,
+               "assistant_data": {"data_version": record["data_version"], "release": record["release"],
+                                  "source": "build context" if new_data else "base image"}}
     folders = sorted({str(Path("/opt/ocean", n).parent) for n in added} - {"/opt/ocean"})
     lines = ["FROM " + BASE_IMAGE, "USER 0:0"]
     if updates:
@@ -211,6 +246,10 @@ def prepare(revision: str, output: Path) -> dict:
         else:
             by_folder.setdefault(str(Path("/opt/ocean", target).parent) + "/", []).append("application/" + n)
     lines += [f"COPY --chown=0:0 --chmod=0444 {' '.join(sources)} {folder}" for folder, sources in sorted(by_folder.items())]
+    if new_data:
+        # Replace the base image's data with the files that equal the committed record.
+        lines.append(f"RUN rm -rf {assistant.DATA_DIR} && mkdir -p {assistant.DATA_DIR} && chmod 0555 {assistant.DATA_DIR}")
+        lines.append("COPY --chown=0:0 --chmod=0444 " + " ".join("assistant-data/" + n for n in new_data) + f" {assistant.DATA_DIR}/")
     lines.append("COPY --chown=0:0 --chmod=0444 source-manifest.json beta-host-config.json dev-host-config.json slim-api-package.json /opt/ocean/")
     lines += ["USER 10001:10001", ""]
     run = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=python"]
@@ -224,12 +263,13 @@ def prepare(revision: str, output: Path) -> dict:
                  {"name": answers.BUILDER, "id": "build-slim-api", "env": ["DOCKER_BUILDKIT=1"],
                   "args": ["build", "--platform=linux/amd64", "--tag=" + image, "--label=org.opencontainers.image.revision=" + revision, "."]},
                  {"name": answers.BUILDER, "id": "verify-slim-api-offline",
-                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed, versions)]}],
+                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed, versions, replaced=bool(new_data))]}],
              "images": [image]}
     files = {"Dockerfile": "\n".join(lines).encode(), "source-manifest.json": manifest, "beta-host-config.json": host, "dev-host-config.json": dev_host,
              "slim-api-package.json": answers.canonical(package), "cloudbuild.json": answers.canonical(build),
              **({"package-updates.txt": "".join(updates.values()).encode()} if updates else {}),
-             **{"application/" + n: answers.blob(revision, n) for n in copied}}
+             **{"application/" + n: answers.blob(revision, n) for n in copied},
+             **{"assistant-data/" + n: raw for n, raw in new_data.items()}}
     output = output.absolute()
     if output.exists() or output.is_relative_to(ROOT) or not output.parent.is_dir():
         raise ValueError("Choose a new directory outside the checkout")
@@ -239,12 +279,14 @@ def prepare(revision: str, output: Path) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
             stream.write(raw)
-    return {"image": image, "changed": len(changed), "added": added, "removed": len(removed), "files": len(files)}
+    return {"image": image, "changed": len(changed), "added": added, "removed": len(removed), "files": len(files),
+            "assistant_data": package["assistant_data"]}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--data", type=Path, help="Folder whose assistant data files replace the base image's; must equal the committed record")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.revision, args.output), indent=2))
+    print(json.dumps(prepare(args.revision, args.output, args.data), indent=2))
