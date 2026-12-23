@@ -8,7 +8,7 @@ Drafted 2026-12-17. Status: **steps 1–2 done** (`catalogue_sources/assistant_d
 
 - The chat assistant reads 7 files from `/opt/ocean/assistant-data` in the API image:
   `edna_samples`, `edna_detections`, `edna_sst`, `area_sst`, `ctd_casts`, `ctd_profiles`
-  (Parquet) and `summary.json`, about 6 MB. They are built locally by
+  (Parquet) and `summary.json`, 3.8 MB. They are built locally by
   `python -m assistant.build_data` into `data/assistant/`, which Git ignores.
 - The files entered an image once, through `deploy/gcp/beta/assistant/prepare_context.py`
   (`--data data/assistant`), as an overlay on an older daily-limit image. Every API image
@@ -67,7 +67,11 @@ Add `catalogue_sources/assistant_data.json`:
   and `slim-api-package.json` in the image names the data version and whether the data came
   from the build context or the base image.
 
-### Step 3 (later, needs a grant): data outside the image
+### Step 3 (not recommended now, needs a grant): data outside the image
+
+Analysed 2026-12-23: the 7 files are 3.8 MB, a delivery is a 90-second build, and there has been
+one delivery so far, so a bucket adds a start-up dependency and grants for little gain. Reconsider if
+the data reaches hundreds of MB, deliveries become weekly, or someone who doesn't deploy must update it.
 
 - Upload each data version to a private bucket path named by its `data_version`; the API
   reads and hash-checks it at start-up, choosing the version from the manifest in the image.
