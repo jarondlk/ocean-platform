@@ -8,7 +8,7 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
 - /my-data/upload   {"id", "role", "filename", "content"} -> {"dataset"} (content is base64; drafts only)
 - /my-data/get      {"id"}                              -> {"dataset"}
-- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?} -> {"dataset"}
+- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
 - /my-data/delete   {"id"}                              -> {"deleted"}
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
@@ -18,6 +18,9 @@ dataset id is simply "not found". Nothing here is cached between requests.
 "names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
 Matches are worked out on each read against the names OCEAN has now, so only the answers are stored
 (in the report, as "answers").
+
+"chat": whether Ask OCEAN may use the dataset. Off until the person turns it on, as it sends results to
+Google's AI model (api/user_data_chat.py). Kept beside the details, which never change it.
 
 A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
 
@@ -120,6 +123,7 @@ class Update(DatasetId):
     status: Optional[Literal["ready", "off"]] = None
     details: Optional[Details] = None
     names: Optional[dict[str, Optional[str]]] = Field(default=None, max_length=MAX_NAMES)
+    chat: Optional[bool] = None
 
     @field_validator("name")
     @classmethod
@@ -167,14 +171,15 @@ def _site_key(row: UserDataset, site: str) -> str:
 
 
 def _view(row: UserDataset, files, *, full=True) -> dict:
-    report = json.loads(row.report_json)
+    report, details = json.loads(row.report_json), json.loads(row.details_json)
+    chat = details.pop("chat", False)
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
-    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "version": row.version,
+    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": chat, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
-            **({"details": json.loads(row.details_json), "report": report,
+            **({"details": details, "report": report,
                 "sites": [{"key": _site_key(row, name), "site": name, "samples": n} for name, n in sites],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
@@ -333,16 +338,21 @@ async def update_dataset(request: Request):
         if row is None:
             return _error(*NOT_FOUND)
         if body.details is not None:
-            before = json.loads(row.details_json).get("time_zone")
+            stored = json.loads(row.details_json)
+            before, chat = stored.get("time_zone"), stored.get("chat", False)
             if row.status != "draft" and body.details.time_zone != before:
                 return _error(409, "not_a_draft", "Only a draft's time zone can be changed")
-            row.details_json = json.dumps(body.details.model_dump(), ensure_ascii=False, separators=(",", ":"))
+            row.details_json = json.dumps({**body.details.model_dump(), "chat": chat}, ensure_ascii=False, separators=(",", ":"))
             if body.details.time_zone != before:
                 _recheck(session, row, _contents(session, row))
         if body.names is not None and not _answer_names(row, body.names):
             return _error(422, "invalid_names", "These names could not be saved")
         if body.name is not None:
             row.name = body.name
+        if body.chat is not None:
+            if row.status == "draft":
+                return _error(409, "still_a_draft", "Finish this dataset first")
+            row.details_json = json.dumps({**json.loads(row.details_json), "chat": body.chat}, ensure_ascii=False, separators=(",", ":"))
         if body.status is not None:
             if row.status == "draft" and body.status == "off":
                 return _error(409, "still_a_draft", "Finish this dataset first")

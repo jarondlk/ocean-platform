@@ -10,11 +10,12 @@ import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import "./my-data.css";
 
 type Go = (url: string) => void;
-type Props = { locale: Locale; client: MyDataClient; go: Go; lost: (reason: Failure) => void };
+type Props = { locale: Locale; client: MyDataClient; go: Go; lost: (reason: Failure) => void; onAsk?: (question: string) => void };
 const day = (iso: string | null | undefined, locale: Locale) => iso ? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ja-JP", { dateStyle: "medium", ...(iso.length === 10 ? { timeZone: "UTC" } : {}) }).format(new Date(iso)) : "";
 const count = (value: number | undefined) => (value ?? 0).toLocaleString("en");
 
-export function MyData({ locale, fetcher, onAccessLost }: { locale: Locale; fetcher: Fetcher; onAccessLost?: () => void }) {
+/** `onAsk` opens Ask OCEAN with a question; without it the person has no chat, so nothing about it is shown. */
+export function MyData({ locale, fetcher, onAccessLost, onAsk }: { locale: Locale; fetcher: Fetcher; onAccessLost?: () => void; onAsk?: (question: string) => void }) {
   const client = useMemo(() => createMyDataClient(fetcher), [fetcher]);
   const [place, setPlace] = useState<Place>(() => typeof window === "undefined" ? { page: "list" } : placeFrom(window.location.search));
   useEffect(() => {
@@ -26,7 +27,7 @@ export function MyData({ locale, fetcher, onAccessLost }: { locale: Locale; fetc
     requestAnimationFrame(() => document.getElementById("main-content")?.scrollTo({ top: 0 }));
   }, []);
   const lost = useCallback((reason: Failure) => { if (reason === "access") onAccessLost?.(); }, [onAccessLost]);
-  const props = { locale, client, go, lost };
+  const props = { locale, client, go, lost, onAsk };
   return <div className="my-data">
     {place.page === "list" ? <List {...props} /> : place.page === "add" ? <Add {...props} /> : <One key={place.id} id={place.id} {...props} />}
   </div>;
@@ -128,7 +129,7 @@ const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-function One({ id, locale, client, go, lost }: Props & { id: string }) {
+function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
   const [data, setData] = useState<Dataset | null>(null), [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<{ at: string; reason: Failure } | null>(null);
   const [confirming, setConfirming] = useState(false), [name, setName] = useState<string | null>(null);
@@ -205,10 +206,11 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
       <p className="md-muted">{!complete ? say(locale, "Add both files to finish.", "両方のファイルを追加すると完了できます。") : errors.length ? say(locale, "Fix the problems above to finish.", "上の問題を修正すると完了できます。")
         : say(locale, "The files are ready to save.", "ファイルを保存できます。")}</p>
       <button type="button" className="button primary" disabled={!data.report.ok || !!busy} onClick={() => void run("status", () => client.update(id, { status: "ready", ...(unsaved.current ? { details: unsaved.current } : {}) }))}>{say(locale, "Save dataset", "データセットを保存")}</button></section>}
-    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so it isn't used on any page." : "This dataset is in use: open or compare your sites below, or switch on “Also show my data” on a species page. Ask OCEAN doesn't use it yet.",
-      data.status === "off" ? "このデータセットはオフのため、どのページでも使用されません。" : "このデータセットは使用中です。下の一覧から地点を開いたり比較したりできます。種のページでは「自分のデータも表示」をオンにしてください。「OCEANに質問」ではまだ使用されません。")}</p>
+    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so it isn't used on any page." : "This dataset is in use: open or compare your sites below, or switch on “Also show my data” on a species page.",
+      data.status === "off" ? "このデータセットはオフのため、どのページでも使用されません。" : "このデータセットは使用中です。下の一覧から地点を開いたり比較したりできます。種のページでは「自分のデータも表示」をオンにしてください。")}</p>
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}
     {failed("status")}
+    {data.status === "ready" && onAsk && <ChatUse data={data} locale={locale} busy={!!busy} failure={failed("chat")} onChange={(chat) => void run("chat", () => client.update(id, { chat }))} onAsk={onAsk} />}
     {data.status === "ready" && !!data.sites?.length && <Sites data={data} locale={locale} />}
     <section className="md-delete">{confirming ? <div className="md-notice is-error" role="alertdialog" aria-label={say(locale, "Delete this dataset?", "このデータセットを削除しますか？")}>
       <p>{say(locale, "Delete this dataset and its files? This can't be undone. Copies may remain in database backups until those expire.", "このデータセットとファイルを削除しますか？元に戻せません。データベースのバックアップには、期限が切れるまでコピーが残る場合があります。")}</p>
@@ -217,6 +219,21 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
       : <button type="button" className="text-button md-danger" disabled={!!busy} onClick={() => setConfirming(true)}><Trash2 size={14} aria-hidden="true" />{say(locale, "Delete dataset", "データセットを削除")}</button>}{failed("delete")}</section>
     <PrivateNote locale={locale} />
   </>;
+}
+
+/** Whether Ask OCEAN may use this dataset. Off until the person turns it on, knowing what is sent where. */
+export function ChatUse({ data, locale, busy, failure, onChange, onAsk }: { data: Dataset; locale: Locale; busy: boolean; failure: ReactNode; onChange: (chat: boolean) => void; onAsk: (question: string) => void }) {
+  return <section className="md-panel" aria-labelledby="md-chat"><h2 id="md-chat">{say(locale, "Ask OCEAN", "OCEANに質問")}</h2>
+    {data.chat ? <><p>{say(locale, "Ask OCEAN can use this dataset. Answers say which numbers are yours and which are OCEAN's.", "「OCEANに質問」でこのデータセットを使用できます。回答では、自分のデータとOCEANのデータを区別して示します。")}</p>
+      <div className="md-actions"><button type="button" className="button primary" disabled={busy} onClick={() => onAsk(say(locale, `What did my dataset “${data.name}” find, and how does it compare with OCEAN's sites nearby?`, `自分のデータセット「${data.name}」では何が見つかりましたか？近くのOCEANの地点と比べてどうですか？`))}>{say(locale, "Ask about this data", "このデータについて質問")}</button>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onChange(false)}>{say(locale, "Stop using it in chat", "チャットでの使用をやめる")}</button></div></>
+      : <><p>{say(locale, "Ask OCEAN doesn't use this dataset. If you allow it, you can ask questions about your own results.", "「OCEANに質問」ではこのデータセットを使用していません。許可すると、自分の結果について質問できます。")}</p>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onChange(true)}>{say(locale, "Allow in Ask OCEAN", "「OCEANに質問」での使用を許可")}</button></>}
+    <p className="md-muted">{say(locale,
+      "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites, dates, coordinates, water measurements, species and read counts, and the method you described. “Collected by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
+      "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点、日付、座標、水質の測定値、種名、リード数、記入した分析方法です。「採取者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。")}</p>
+    {failure}
+  </section>;
 }
 
 /** The dataset's sites, each a click from the comparison page. */

@@ -276,7 +276,7 @@ def test_follow_up_asks_earlier_turns_first(monkeypatch):
         def history(messages):
             return list(messages)
 
-        def stream(self, history, text):
+        def stream(self, history, text, own=None):
             seen.append((len(history), text))
             yield {"type": "done", "answer": f"answer to {text}", "tool_calls": [{"name": "list_samples", "args": {}}],
                    "sources": [], "model_calls": 1, "seconds": 0.5, "usage": {"input_tokens": 3, "output_tokens": 1}}

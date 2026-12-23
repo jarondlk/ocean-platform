@@ -23,7 +23,9 @@
 .assistant-composer textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 240px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; }
 .assistant-actions { display: flex; justify-content: space-between; gap: 8px; }
 .assistant-actions .button { display: inline-flex; align-items: center; gap: 6px; }
-.assistant-note { margin: 0; font-size: 11.5px; color: var(--muted); }
+.assistant-note, .assistant-own { margin: 0; font-size: 11.5px; color: var(--muted); }
+.assistant-own { overflow-wrap: anywhere; }
+.assistant-own a { color: inherit; text-decoration: underline; }
 .md > :first-child { margin-top: 0; }
 .md p, .md ul, .md ol { margin: 0 0 10px; }
 .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; font-size: 14px; font-weight: 600; }

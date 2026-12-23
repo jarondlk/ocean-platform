@@ -19,8 +19,9 @@ class FakeAssistant:
     def history(messages):
         return messages
 
-    def stream(self, history, question):
+    def stream(self, history, question, own=None, own_unavailable=False):
         self.seen.append((history, question))
+        self.own = own, own_unavailable
         yield {"type": "tool", "name": "overview", "args": {}}
         yield {"type": "text", "delta": "216 distinct coordinates."}
         yield {"type": "done", "answer": "216 distinct coordinates.", "tool_calls": [{"name": "overview", "args": {}, "error": None}],

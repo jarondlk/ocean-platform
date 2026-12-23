@@ -10,7 +10,7 @@ export type Problem = { code: string; level: "error" | "warning" | "note"; file:
 export type Summary = { samples?: number; sites?: number; controls?: number; with_coordinates?: number; first?: string | null; last?: string | null;
   detections?: number; taxa?: number; reads?: number; samples_without_detections?: number };
 export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
-export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; version: number; created: string; updated: string; summary: Summary; bytes: number };
+export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; /** Whether Ask OCEAN may use it. */ chat?: boolean; version: number; created: string; updated: string; summary: Summary; bytes: number };
 export type KnownName = { name: string; rank: string; family: string | null };
 /** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
@@ -45,7 +45,7 @@ export function createMyDataClient(fetcher: Fetcher) {
     create: (name: string) => call(fetcher, "create", { name, kind: "edna" }, dataset),
     get: (id: string) => call(fetcher, "get", { id }, dataset),
     upload: (id: string, role: Role, filename: string, content: string) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content }, dataset),
-    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers }) => call(fetcher, "update", { id, ...change }, dataset),
+    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
     sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
     site: (id: string, key: string) => call<EdnaSitePage>(fetcher, "site", { id, key }, v => {
@@ -63,6 +63,8 @@ export const acceptAll = (names: readonly NameRow[]): NameAnswers =>
   Object.fromEntries(names.filter(row => row.status === "ask" && row.suggestion).slice(0, MAX_ANSWERS).map(row => [row.name, row.suggestion!.name]));
 
 const ID = /^[0-9a-f]{32}$/;
+/** An answer's source that is one of the person's own datasets carries its id: "my-data-<dataset>". */
+export const ownSource = (id: unknown): string | null => typeof id === "string" && id.startsWith("my-data-") && ID.test(id.slice(8)) ? id.slice(8) : null;
 export const listUrl = () => "/?view=data";
 export const addUrl = () => "/?view=data&add=edna";
 export const datasetUrl = (id: string) => `/?view=data&dataset=${id}`;

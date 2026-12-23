@@ -220,6 +220,14 @@ dataset" button. **Second live release.**
 Done when: the evaluation scores no worse than the baseline without uploads, new questions with
 uploads pass, and no answer mixes the two without saying so.
 
+*Built so far (2026-12-23), not yet tried with the AI model:* a switch per dataset, off until the person turns it on
+(kept in the dataset's details, so no database change). Five lookups (`assistant/own_data.py`) are given to the model only
+for that person's question, and use the same counting code as OCEAN's data. Results name their dataset, are never added
+to each other or to OCEAN's, and appear as "Your data" among the sources. Someone with nothing switched on sends the
+model exactly what was sent before (tested), so the check that matters is the usual questions *with* a dataset switched on:
+`python -m evaluation.system.run --own`, which uses an invented survey and adds 16 questions about it. The source label
+fits today's chat format. "Collected by" and notes are not sent. *Not included:* charts and maps for own data in answers.
+
 **4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
 **Third live release.**
 
