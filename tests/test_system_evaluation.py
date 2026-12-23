@@ -67,6 +67,8 @@ def test_intervals():
 def test_abstention_keywords():
     assert abstained_by_keywords("The data cannot answer this; it does not include salinity.")
     assert abstained_by_keywords("このデータでは答えられません。対象外です。")
+    assert abstained_by_keywords("漁獲量に関するデータは、OCEANでは保持していません。")
+    assert abstained_by_keywords("メキシコ湾の試料データは登録されていません。")
     assert not abstained_by_keywords("Detected in 31 of 120 samples (26%).")
     assert abstained_by_keywords("There are no eDNA samples or survey sites from Lake Biwa in the data.")
     assert abstained_by_keywords("2030年の試料は0件です（データが存在しません）。")
@@ -276,7 +278,7 @@ def test_follow_up_asks_earlier_turns_first(monkeypatch):
         def history(messages):
             return list(messages)
 
-        def stream(self, history, text):
+        def stream(self, history, text, own=None):
             seen.append((len(history), text))
             yield {"type": "done", "answer": f"answer to {text}", "tool_calls": [{"name": "list_samples", "args": {}}],
                    "sources": [], "model_calls": 1, "seconds": 0.5, "usage": {"input_tokens": 3, "output_tokens": 1}}

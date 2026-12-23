@@ -58,7 +58,7 @@ export function matchSource(register: SourceRegister, node: Pick<CatalogueNode, 
 const recordId = /^[a-z0-9][a-z0-9-]{1,63}$/;
 /** Context Catalog address of one source record; null for anything that is not a register id. */
 export function sourceRecordUrl(id: unknown): string | null {
-  return typeof id === "string" && recordId.test(id) ? `/?view=catalogue&source=${id}` : null;
+  return typeof id === "string" && recordId.test(id) && !id.startsWith("my-data-") ? `/?view=catalogue&source=${id}` : null;
 }
 export function sourceRecordId(search: string): string | null {
   const value = new URLSearchParams(search).get("source");

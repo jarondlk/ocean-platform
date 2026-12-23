@@ -21,6 +21,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from api import v1_evaluation_routes as evaluation_routes
 from api.rate_limit import RateLimitPolicy
@@ -66,6 +67,21 @@ def usage_log(fields: dict, severity: str = "INFO") -> None:
     print(json.dumps({"severity": severity, "message": fields.get("event", "assistant"), **fields}), flush=True)
 
 
+def _own_tools(request: Request, assistant):
+    """(this person's tools for the datasets they switched on, or None; whether those couldn't be reached)."""
+    from api.user_data_chat import switched_on
+    from assistant.own_data import OwnTools
+    factory = getattr(request.app.state, "chat_session_factory", None)
+    if factory is None:
+        return None, False
+    try:
+        datasets = switched_on(factory, request.state.current_user.id)
+    except SQLAlchemyError as failure:  # OCEAN's own data can still be asked about
+        logger.error("own datasets unavailable for chat: %s", type(failure).__name__)
+        return None, True
+    return (OwnTools(datasets, assistant.tools) if datasets else None), False
+
+
 def _error(status, code, message):
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
@@ -92,6 +108,7 @@ async def chat(request: Request):
     except Exception:
         logger.exception("assistant unavailable")
         return _error(503, "assistant_unavailable", "The assistant is unavailable")
+    own, own_unavailable = await run_in_threadpool(_own_tools, request, assistant)
     history = assistant.history([m.model_dump() for m in body.messages[:-1]])
     question = body.messages[-1].text
     if body.locale == "ja":
@@ -109,7 +126,7 @@ async def chat(request: Request):
             first = estimate(0)
             if first:
                 yield first
-            for event in assistant.stream(history, question):
+            for event in assistant.stream(history, question, own, own_unavailable):
                 if event["type"] == "done":
                     # Usage only: no question or answer text in logs.
                     usage_log({"event": "assistant_turn", "user": str(user.id),

@@ -220,6 +220,21 @@ dataset" button. **Second live release.**
 Done when: the evaluation scores no worse than the baseline without uploads, new questions with
 uploads pass, and no answer mixes the two without saying so.
 
+*Built so far (2026-12-23):* a switch per dataset, off until the person turns it on
+(kept in the dataset's details, so no database change). Five lookups (`assistant/own_data.py`) are given to the model only
+for that person's question, and use the same counting code as OCEAN's data. Results name their dataset, are never added
+to each other or to OCEAN's, and appear as "Your data" among the sources. Someone with nothing switched on sends the
+model exactly what was sent before (tested), so the check that matters is the usual questions *with* a dataset switched on:
+`python -m evaluation.system.run --own`, which uses an invented survey and adds 16 questions about it. The source label
+fits today's chat format. "Collected by" and notes are not sent.
+
+*Answer check (2026-12-23, 224 questions, dataset on):* all 14 answerable questions about the invented survey were right,
+the 2 unanswerable ones were declined, and no usual question read the person's data. Usual questions scored as on
+2026-12-03 (all 176 answerable ones right), except that fewer answers stated a limit (195 of 208, before 205). Asked
+again, 14 affected questions stated one in 7 of 28 answers with the dataset on and 18 of 28 without; after one more
+instruction, 28 of 28. Two correct refusals in Japanese were missed by the keyword check, which now knows their wording.
+The full set was not run again after that instruction. *Not included:* charts and maps for own data in answers.
+
 **4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
 **Third live release.**
 

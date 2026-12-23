@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, placeFrom, problemText, TEMPLATES, type NameRow, type Problem } from "../src/my-data.ts";
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, ownSource, placeFrom, problemText, TEMPLATES, type NameRow, type Problem } from "../src/my-data.ts";
 
 const id = "0123456789abcdef0123456789abcdef";
 const dataset = { id, name: "Bay", kind: "edna", status: "draft", version: 1, created: "", updated: "", summary: {}, bytes: 0, details: {}, report: { ok: false, problems: [], summary: {} }, files: [] };
@@ -73,4 +73,9 @@ test("a person's own site opens as a site page marked as theirs", async () => {
   const found = createMyDataClient(async () => Response.json({ name: "Mugil cephalus", datasets: [] }));
   assert.deepEqual(await found.taxon("Mugil cephalus"), { ok: true, value: [] }); assert.equal((await found.taxon("Another fish")).ok, false);
   assert.deepEqual(await createMyDataClient(async () => Response.json({ name: "Bay" })).site(id, "Bay"), { ok: false, reason: "unavailable" });
+});
+
+test("only a source that is one of the person's datasets counts as theirs", () => {
+  assert.equal(ownSource("my-data-" + id), id);
+  for (const other of ["anemone", "my-data-", "my-data-x", id, null, undefined]) assert.equal(ownSource(other), null);
 });

@@ -200,7 +200,8 @@ SOURCE_FAMILIES = {"anemone": "edna", "mur-sst-erddap": "sst", "ctd-stations": "
 
 
 def source_families(sources: Iterable[dict]) -> set[str]:
-    return {SOURCE_FAMILIES[s["id"]] for s in sources if s.get("id") in SOURCE_FAMILIES}
+    ids = [s.get("id") or "" for s in sources]
+    return {SOURCE_FAMILIES[i] for i in ids if i in SOURCE_FAMILIES} | {"own" for i in ids if i.startswith("my-data-")}
 
 
 def score(question: dict, outcome: dict) -> dict:
