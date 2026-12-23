@@ -255,7 +255,7 @@ def _wide(header, rows, columns, known, report):
     picked = [at for at in free if known is None or header[at] in known]
     others = [at for at in free if at not in picked]
     numeric, text = set(), set()  # what the columns that match no sample hold
-    found, bad, order, unnamed, combined, count = {}, [], [], 0, set(), 0
+    found, bad, combined, count = {}, [], set(), 0
     for line, cells in rows:
         count += 1
         if count > MAX_ROWS or len(found) + len(bad) > MAX_ROWS:
@@ -273,7 +273,6 @@ def _wide(header, rows, columns, known, report):
                 (numeric if number(value) is not None else text).add(at)
         name = taxon_name(record)
         if not name:
-            unnamed += 1
             report.add("unnamed_rows", file, level="warning", row=line)
             continue
         for at, value in _amounts(cells, picked):
