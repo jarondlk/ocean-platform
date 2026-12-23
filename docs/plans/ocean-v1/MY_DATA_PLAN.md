@@ -184,6 +184,11 @@ own, an upload that connects to nothing would disappoint.
 Done when: a real file from a user goes in, problems are explained clearly enough to fix without
 help, and a second account sees nothing.
 
+*Built so far (2026-12-23):* the tab, templates, private storage (migration `20261223_0024`), checks of
+the template layout, the list, rename, turn off, download and delete. *Still to do in this phase:*
+species name matching, wide tables and the finer checks, once real files are available; replacing a
+saved dataset's files with a new version; a map on the check step; ANEMONE's own column names.
+
 **2. Connect it to the pages (M–L).** The switch on site and species pages, comparison with
 ANEMONE sites, temperature lookup. **First live release.**
 Done when: a person with no uploads gets exactly the same results as before, and hand-counted

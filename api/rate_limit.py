@@ -33,6 +33,8 @@ def policy_for_request(method: str, path: str) -> Optional[RateLimitPolicy]:
         return RateLimitPolicy('assistant_chat', 6)
     if method == 'POST' and path.startswith('/research/assistant/chats/'):
         return RateLimitPolicy('assistant_saved_chats', 120)
+    if method == 'POST' and path in {'/my-data/upload', '/my-data/download'}:
+        return RateLimitPolicy('my_data_files', 20)
     if method == 'POST' and path == '/research/experiment-executions/cancel':
         return RateLimitPolicy('experiment_cancel', 30)
     if method == 'POST' and path == '/research/experiment-executions/artifact':

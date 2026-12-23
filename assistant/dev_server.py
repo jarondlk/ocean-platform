@@ -2,7 +2,7 @@
 
     OCEAN_ASSISTANT_DATA=data/assistant python -m assistant.dev_server
 
-Saved chats go to a throwaway SQLite file in the system temp folder
+Saved chats and My data go to a throwaway SQLite file in the system temp folder
 (OCEAN_DEV_CHATS_DB to choose another).
 
 Binds to 127.0.0.1 only. Production uses api/v1_host.py with signed identities.
@@ -19,15 +19,16 @@ import uvicorn
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from api import assistant_routes, chat_store_routes, edna_routes, source_register_routes
+from api import assistant_routes, chat_store_routes, edna_routes, source_register_routes, user_data_routes
 from api.rate_limit import InMemoryRateLimiter
-from db.app_models import AssistantChat
+from db.app_models import AppUser, AssistantChat, UserDataset, UserDatasetFile
 
 app = FastAPI()
 app.state.assistant_limiter = InMemoryRateLimiter()
 USER = SimpleNamespace(id=uuid.UUID(int=1))
 _chats = create_engine("sqlite:///" + os.environ.get("OCEAN_DEV_CHATS_DB", str(Path(tempfile.gettempdir()) / "ocean-dev-chats.sqlite")))
-AssistantChat.__table__.create(_chats, checkfirst=True)  # SQLite does not enforce the account key here.
+for _model in (AppUser, AssistantChat, UserDataset, UserDatasetFile):
+    _model.__table__.create(_chats, checkfirst=True)  # SQLite does not enforce the account key here.
 app.state.chat_session_factory = sessionmaker(bind=_chats, expire_on_commit=False)
 
 
@@ -41,6 +42,7 @@ app.include_router(assistant_routes.router)
 app.include_router(chat_store_routes.router)
 app.include_router(source_register_routes.router)
 app.include_router(edna_routes.router)
+app.include_router(user_data_routes.router)
 
 if __name__ == "__main__":
     os.environ.setdefault(assistant_routes.DATA_ENV, "data/assistant")

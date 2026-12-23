@@ -1,0 +1,117 @@
+/** A person's own datasets: calls to the service, page addresses, and the check report in words. */
+import type { Locale } from "./model.ts";
+import templates from "./my-data-templates.json" with { type: "json" };
+
+export type Role = "samples" | "detections";
+export const ROLES: readonly Role[] = ["samples", "detections"];
+export const TEMPLATES: Readonly<Record<Role, string>> = templates;
+export type Problem = { code: string; level: "error" | "warning"; file: Role; column?: string; count: number; examples: { row: number; value?: string }[] };
+export type Summary = { samples?: number; sites?: number; controls?: number; with_coordinates?: number; first?: string | null; last?: string | null;
+  detections?: number; taxa?: number; reads?: number; samples_without_detections?: number };
+export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
+export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; version: number; created: string; updated: string; summary: Summary; bytes: number };
+export type Dataset = DatasetRow & { details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
+export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
+export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "busy" | "unavailable";
+export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
+type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
+
+export const MAX_FILE = 10 * 1024 * 1024;
+export const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
+
+const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems"];
+async function call<T>(fetcher: Fetcher, name: string, body: object, read: (value: any) => T | undefined): Promise<Result<T>> {
+  let response: Response;
+  try { response = await fetcher("/my-data/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  catch { return { ok: false, reason: "unavailable" }; }
+  let value: any;
+  try { value = await response.json(); } catch { value = null; }
+  if (response.ok) { const result = value && read(value); return result ? { ok: true, value: result } : { ok: false, reason: "unavailable" }; }
+  const code = value?.error?.code;
+  return { ok: false, reason: response.status === 401 || response.status === 403 ? "access" : response.status === 404 ? "missing"
+    : response.status === 413 ? "too_large" : response.status === 429 ? "busy" : CODES.includes(code) ? code : "unavailable" };
+}
+const dataset = (value: any): Dataset | undefined => value.dataset && typeof value.dataset.id === "string" && Array.isArray(value.dataset.report?.problems) && Array.isArray(value.dataset.files) ? value.dataset : undefined;
+
+export function createMyDataClient(fetcher: Fetcher) {
+  return {
+    list: () => call<Listing>(fetcher, "list", {}, v => Array.isArray(v.datasets) && v.usage && v.limits ? v : undefined),
+    create: (name: string) => call(fetcher, "create", { name, kind: "edna" }, dataset),
+    get: (id: string) => call(fetcher, "get", { id }, dataset),
+    upload: (id: string, role: Role, filename: string, content: string) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content }, dataset),
+    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details }) => call(fetcher, "update", { id, ...change }, dataset),
+    download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
+    remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
+  };
+}
+export type MyDataClient = ReturnType<typeof createMyDataClient>;
+
+const ID = /^[0-9a-f]{32}$/;
+export const listUrl = () => "/?view=data";
+export const addUrl = () => "/?view=data&add=edna";
+export const datasetUrl = (id: string) => `/?view=data&dataset=${id}`;
+export type Place = { page: "list" } | { page: "add" } | { page: "dataset"; id: string };
+export function placeFrom(search: string): Place {
+  const query = new URLSearchParams(search), id = query.get("dataset") ?? "";
+  return ID.test(id) ? { page: "dataset", id } : query.get("add") ? { page: "add" } : { page: "list" };
+}
+
+export function fileSize(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+export const roleName = (role: Role, locale: Locale) => role === "samples" ? say(locale, "Samples", "試料") : say(locale, "Detections", "検出");
+
+const n = (count: number, one: string, many: string) => count === 1 ? one : many.replace("#", count.toLocaleString("en"));
+/** One problem from the check, in plain words. An unknown code still says something useful. */
+export function problemText(problem: Problem, locale: Locale): string {
+  const { code, count, column = "" } = problem, c = count.toLocaleString("en");
+  const rows = n(count, "1 row", "# rows");
+  const text: Record<string, [string, string]> = {
+    missing_file: ["This file hasn't been added yet.", "このファイルはまだ追加されていません。"],
+    excel_file: ["This is an Excel file. In Excel, save it as CSV and choose that file.", "Excelファイルです。ExcelでCSV形式で保存し、そのファイルを選んでください。"],
+    unreadable: ["This file couldn't be read as a table. Save it as CSV (UTF-8) and try again.", "表として読み取れませんでした。CSV（UTF-8）で保存して、もう一度お試しください。"],
+    no_rows: ["This file has no rows below its column names.", "列名の下にデータの行がありません。"],
+    too_many_rows: ["This file has more than 300,000 rows. Split it into smaller datasets.", "30万行を超えています。複数のデータセットに分けてください。"],
+    too_many_columns: ["This file has more than 60 columns. Use the template's layout: one row per sample and species.", "60列を超えています。テンプレートのとおり、試料と種ごとに1行にしてください。"],
+    missing_column: [`The column “${column}” is missing.`, `「${column}」列がありません。`],
+    duplicate_column: [`The column “${column}” appears more than once.`, `「${column}」列が重複しています。`],
+    ignored_column: [`The column “${column}” isn't used.`, `「${column}」列は使用されません。`],
+    extra_cells: [`${rows} with more cells than there are column names.`, `列名より多くのセルがある行：${c}行`],
+    empty_value: [`“${column}” is empty in ${rows}.`, `「${column}」が空の行：${c}行`],
+    too_long: [`“${column}” is longer than 300 characters in ${rows}.`, `「${column}」が300文字を超える行：${c}行`],
+    duplicate_sample: [`${rows} repeating a sample_id. Each sample needs its own.`, `sample_idが重複している行：${c}行。試料ごとに異なるIDが必要です。`],
+    bad_date: [`${rows} with a date that couldn't be read. Write dates like 2024-06-01 09:30.`, `日時を読み取れない行：${c}行。2024-06-01 09:30 のように書いてください。`],
+    future_date: [`${rows} with a date in the future.`, `未来の日付の行：${c}行`],
+    needs_time_zone: ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
+    bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
+    bad_number: [`“${column}” isn't a number in ${rows}.`, `「${column}」が数値ではない行：${c}行`],
+    bad_flag: [`${rows} where is_control isn't yes or no.`, `is_controlが yes / no ではない行：${c}行`],
+    unknown_sample: [`${rows} with a sample_id that isn't in the samples file.`, `試料ファイルにないsample_idの行：${c}行`],
+    bad_reads: [`${rows} where reads isn't a whole number of 0 or more.`, `readsが0以上の整数ではない行：${c}行`],
+    duplicate_detection: [`${rows} repeating the same sample and species.`, `同じ試料と種の組み合わせが重複している行：${c}行`],
+    no_empty_samples: ["Every sample has a detection. If some samples had none, add them to the samples file: leaving them out makes every species look more common than it is.",
+      "すべての試料で検出があります。検出がなかった試料がある場合は、試料ファイルに加えてください。含めないと、どの種も実際より多く見えてしまいます。"],
+  };
+  const found = text[code] ?? ["Something in this file needs a look.", "このファイルに確認が必要な点があります。"];
+  return found[locale === "en" ? 0 : 1];
+}
+export function examplesText(problem: Problem, locale: Locale): string {
+  if (!problem.examples.length) return "";
+  const list = problem.examples.map(e => e.value ? `${e.row} (${e.value})` : String(e.row)).join(", ");
+  const more = problem.count > problem.examples.length;
+  return say(locale, `${problem.examples.length === 1 && !more ? "Row" : "Rows"} ${list}${more ? "…" : ""}`, `行 ${list}${more ? "…" : ""}`);
+}
+export function failureText(reason: Failure, locale: Locale): string {
+  const text: Record<Failure, [string, string]> = {
+    access: ["You no longer have access to this page.", "このページを利用できなくなりました。"],
+    missing: ["This dataset no longer exists.", "このデータセットは存在しません。"],
+    too_large: ["This file is larger than 10 MB. Split it into smaller datasets.", "ファイルが10 MBを超えています。複数のデータセットに分けてください。"],
+    storage_full: ["There isn't enough space left. Delete a dataset you don't need.", "空き容量が足りません。不要なデータセットを削除してください。"],
+    too_many_datasets: ["You've reached the number of datasets you can keep. Delete one first.", "保存できるデータセット数の上限です。先に1つ削除してください。"],
+    empty_file: ["This file is empty.", "ファイルが空です。"],
+    has_problems: ["Fix the problems in the files first.", "先にファイルの問題を修正してください。"],
+    busy: ["Too many requests. Wait a minute and try again.", "リクエストが多すぎます。1分ほど待ってからお試しください。"],
+    unavailable: ["That didn't work. Check your connection and try again.", "処理できませんでした。接続を確認して、もう一度お試しください。"],
+  };
+  return text[reason][locale === "en" ? 0 : 1];
+}

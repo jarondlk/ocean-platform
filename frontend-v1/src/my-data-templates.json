@@ -1,0 +1,4 @@
+{
+  "samples": "sample_id,site,collected_at,lat,lon,water_temp_c,salinity,volume_ml,device,is_control,project\r\nEX-001,Example Bay,2024-06-01 09:30,38.300,141.500,16.2,33.1,1000,Sterivex,no,Example project\r\nEX-002,Example Bay,2024-07-01 09:45,38.300,141.500,20.4,32.8,1000,Sterivex,no,Example project\r\nEX-003,Example Bay,2024-07-01 10:00,,,,,1000,Sterivex,yes,Example project\r\n",
+  "detections": "sample_id,taxon,reads\r\nEX-001,Engraulis japonicus,1520\r\nEX-001,Mugil cephalus,310\r\n"
+}

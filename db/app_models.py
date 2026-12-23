@@ -1585,3 +1585,48 @@ class AssistantChat(AppBase):
         CheckConstraint("created_ms >= 0 AND updated_ms >= 0", name="ck_assistant_chat_times"),
         Index("ix_assistant_chat_user_updated", "user_id", "updated_ms"),
     )
+
+
+class UserDataset(AppBase):
+    """A dataset a person added themselves, private to their account."""
+
+    __tablename__ = "user_dataset"
+
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True)
+    dataset_id = Column(String(36), primary_key=True)
+    name = Column(String(120), nullable=False)
+    kind = Column(String(20), nullable=False)
+    status = Column(String(10), nullable=False, default="draft")
+    version = Column(Integer, nullable=False, default=1)
+    details_json = Column(Text, nullable=False, default="{}")
+    report_json = Column(Text, nullable=False, default="{}")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("length(name) BETWEEN 1 AND 120", name="ck_user_dataset_name"),
+        CheckConstraint("status IN ('draft', 'ready', 'off')", name="ck_user_dataset_status"),
+        CheckConstraint("version >= 1", name="ck_user_dataset_version"),
+        CheckConstraint("length(details_json) <= 20000 AND length(report_json) <= 200000", name="ck_user_dataset_json"),
+    )
+
+
+class UserDatasetFile(AppBase):
+    """One uploaded file of a person's dataset, exactly as sent, gzip-compressed."""
+
+    __tablename__ = "user_dataset_file"
+
+    user_id = Column(Uuid(as_uuid=True), primary_key=True)
+    dataset_id = Column(String(36), primary_key=True)
+    version = Column(Integer, primary_key=True, autoincrement=False)
+    role = Column(String(20), primary_key=True)
+    filename = Column(String(255), nullable=False)
+    size_bytes = Column(BigInteger, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    content_gzip = Column(LargeBinary, nullable=False)
+    uploaded_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id", "dataset_id"], ["user_dataset.user_id", "user_dataset.dataset_id"], ondelete="CASCADE"),
+        CheckConstraint("size_bytes BETWEEN 1 AND 10485760 AND length(content_gzip) <= 11000000", name="ck_user_dataset_file_size"),
+    )
