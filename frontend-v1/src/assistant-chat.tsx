@@ -107,6 +107,7 @@ function ChatRow({ chat, active, locale, editing, confirming, disabled, onOpen, 
 export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, onStarterUsed }: { locale: Locale; userId: string; fetcher?: Fetcher; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
   const [store, setStore] = useState<ChatStore>(emptyStore);
   const [draft, setDraft] = useState(""), [busy, setBusy] = useState<string | null>(null), [notice, setNotice] = useState("");
+  const [tooNew, setTooNew] = useState<string | null>(null);  // a chat saved by a newer version of this page
   const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
@@ -185,12 +186,13 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
   // A chat saved on another device is fetched when opened.
   useEffect(() => {
     if (!fetcher || !active?.partial || fetching.current === active.id) return;
-    const id = active.id; fetching.current = id;
+    const id = active.id; fetching.current = id; setTooNew(null);
     void getChat(fetcher, id).then(result => {
       fetching.current = null;
       if (result.ok) setStore(current => fillChat(current, result.chat));
       else if (result.status === 404) setStore(current => ({ ...current, chats: current.chats.filter(c => c.id !== id), activeId: current.activeId === id ? null : current.activeId }));
       else if (result.reason === "access") onAccessLost?.();
+      else if (result.reason === "newer_format") setTooNew(id);
       else setSync("offline");
     });
   }, [active?.id, active?.partial, fetcher]);
@@ -282,7 +284,9 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     </div>
     {/* Busy while an answer streams, so screen readers read the finished answer once instead of every word and every tick of the time estimate. */}
     <div className="assistant-log" aria-live="polite" aria-busy={!!busy && busy === store.activeId}>
-      {active?.partial && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
+      {active?.partial && tooNew === active.id && <div className="assistant-error" role="alert"><p>{say(locale, "This chat was saved by a newer version of OCEAN. Reload the page to open it.", "このチャットは新しいバージョンのOCEANで保存されました。ページを再読み込みすると開けます。")}</p>
+        <button type="button" className="button secondary" onClick={() => window.location.reload()}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Reload", "再読み込み")}</button></div>}
+      {active?.partial && tooNew !== active.id && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
       {!messages.length && !active?.partial && <div className="assistant-empty">
         <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
         <p>{say(locale, "Answers use ANEMONE eDNA samples (2017–2023), satellite sea-surface temperature and CTD profiles, with their sources and limits.", "ANEMONEの環境DNA試料（2017〜2023年）、衛星海面水温、CTD観測をもとに、出典と限界を示して回答します。")}</p>

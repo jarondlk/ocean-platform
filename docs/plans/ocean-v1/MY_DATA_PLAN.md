@@ -1,0 +1,234 @@
+# My data: people add their own data to OCEAN
+
+Status: approved by the owner on 2026-12-23, with all six recommended choices. Phase 0 started.
+
+## Goal
+
+A signed-in person adds their own files, OCEAN checks them, and from then on they can use
+them next to OCEAN's data: on the site and species pages, in the comparison page and in
+the chat. One tab holds both adding and managing. The first version accepts only data
+types OCEAN already understands.
+
+Not in this plan: arbitrary file types, sharing between people, and adding someone's data
+to OCEAN's public collection.
+
+## The main idea
+
+**Keep a person's data in their own tables, and add it to OCEAN's data at the moment they
+look at something.** Nothing they upload is written into OCEAN's own data.
+
+- OCEAN's data ships inside the API image as seven files and is the same for everyone.
+- Each upload is converted into the *same table layout*. The pages and chat tools read
+  tables, so most of their calculations work on both without a second version.
+- Every row keeps a label for where it came from, so the two are never mixed silently.
+
+Measured on this laptop with OCEAN data standing in for uploads:
+
+| Uploaded eDNA samples | Detections | As CSV | Stored | Time to add at read time |
+|---|---|---|---|---|
+| 50 | 758 | 118 KB | 41 KB | under 0.01 s |
+| 500 | 10,878 | 1.8 MB | 323 KB | under 0.01 s |
+| 3,000 (as many as OCEAN has) | 86,779 | 14.8 MB | 2.3 MB | under 0.01 s |
+
+Rebuilding the site list with the added rows takes about 0.3 s, the same as today. Cloud
+Run has one slower CPU, so expect more there. A CTD upload of 50 casts is about 290 KB.
+
+## What people see
+
+A new main tab, **My data** (マイデータ), between Context Catalog and the account items.
+
+1. **My data (the list).** Each dataset: name, type, rows, dates, status, size. Space used.
+   Empty state explains what can be added and offers the templates.
+2. **Add data.** Four steps on one page:
+   1. Choose the type and download its template (with an example filled in).
+   2. Choose the file or files.
+   3. **Check.** Nothing is saved for use yet. Shows what was understood: rows, dates, a map,
+      species recognised and not recognised, and problems by row and column in plain words.
+      Errors block saving; warnings do not.
+   4. Name it, answer the source questions (who collected it, method, may it be shared),
+      and save.
+3. **One dataset.** Summary, map, the check report, source details, and the actions:
+   rename, replace with a new version, turn off without deleting, download the original,
+   delete.
+
+## Which data types first
+
+| Type | OCEAN has it today | Used by | Plan |
+|---|---|---|---|
+| eDNA samples and detections | Yes | Site, species and comparison pages, 6 chat tools | **First.** It lights up the most existing features |
+| CTD depth profiles | Yes, three areas | One chat tool and a basic catalogue page | **Second**, together with CTD station pages, which do not exist yet |
+| Satellite sea-surface temperature | Yes | Pages and chat | Not uploaded. OCEAN looks it up for each uploaded sample, if the person agrees |
+| Metagenome genus tables | Catalogue only; no page or chat tool uses it | Nothing | Later. An upload would have nowhere to go |
+| Temperature loggers, other tables | No | Nothing | Later, one type at a time |
+
+### eDNA format
+
+Two tables, CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
+
+- **Samples**, one row per water sample. Required: `sample_id`, `site`, `collected_at`.
+  `lat`, `lon`. Optional: `water_temp_c`, `salinity`, `volume_ml`, `device`,
+  `is_control`, `project`.
+- **Detections**, either one row per sample and species (`sample_id`, `taxon`, `reads`), or the
+  common wide table with species as rows and samples as columns.
+
+Checks that matter for correct results:
+
+- **Samples with no detections must be in the samples table.** They are the denominator of
+  every rate OCEAN shows. Leaving them out makes every species look more common.
+- **Time zone** is asked for, never guessed.
+- **Coordinates**: swapped latitude and longitude, zero, or a point far inland.
+- **Species names** are matched to OCEAN's 1,319 known names. A match fills in the family and
+  higher ranks. Names that do not match are kept as written and listed; OCEAN never
+  corrects a name by itself.
+- **Duplicates**: a repeated `sample_id`, or the same file uploaded twice.
+- **Controls** are kept out of rates, as for ANEMONE.
+
+### CTD format
+
+One row per depth: `cast_id`, `station`, `date`, `depth_m`, then any of temperature, salinity,
+oxygen, chlorophyll, turbidity, density, pH. Units are confirmed on the check step. Column names
+OCEAN already recognises (`CTD_ALIAS_MAP`) are accepted. `lat` and `lon` are optional: today's
+CTD tables have none.
+
+## How it maps to today's platform
+
+| Part | Today | Change needed | Size |
+|---|---|---|---|
+| Main tabs | Home, Ask OCEAN, Context Catalog. A "Tools" tab exists but is hidden | Add `data` to the tab list in both the API and the frontend. The frontend rejects unknown tabs, so both ship together, as they already do | S |
+| Permissions | `researcher` and `admin` read data; `viewer` cannot | New permission `data:upload` | S |
+| Accepting files | JSON only: 64 KB at the web server, 1 MB at the API. Any other write is refused | One upload route with its own limit (10 MB) in both places. Everything else keeps its limits | M |
+| Storage | Only saved chats are per person, in PostgreSQL, deleted with the account | Two tables alongside them | M |
+| Reading eDNA and CTD files | `build_data.py` reads ANEMONE's folder layout and three named CTD files. `preprocessing/` has reusable CTD column names | New readers and checks for uploaded files; reuse the column names and the output layout | L |
+| Site, species and comparison pages | One shared copy of the data for everyone | Read through a per-person view: OCEAN's data, plus their datasets | M |
+| Comparison page | Two OCEAN sites or species | Also "my site against an ANEMONE site". The strongest use of an upload | S |
+| Sea-surface temperature | A script run by hand before a data release | The same lookup in small batches, started from the page | M |
+| Chat | One shared assistant and tool set for everyone | A tool set per question that knows the person. Tools say which data they used | L |
+| Fixed wording | CTD limits, the chat's instructions and source names describe only ANEMONE and three CTD areas | Built from the data in use | M |
+| Context Catalog | Sealed collections with fixed counts, "Internally reviewed" | No change to them. A separate "My data" section links to the tab, always marked "Added by you, not reviewed" | S |
+| Release notes, evaluation | Describe OCEAN's data only | No change. Uploads never affect them | none |
+
+## Choices compared
+
+### Where uploads are stored
+
+| | PostgreSQL (recommended first) | Cloud Storage bucket |
+|---|---|---|
+| New access needed | None beyond the new tables | New bucket, write access for both services |
+| Dev and live kept apart | Already | A second bucket |
+| Deleting an account deletes the data | Automatic | Extra code, and can fail halfway |
+| Large files | Poor above tens of MB | Good |
+| Fits first types | Yes, see the sizes above | More than needed |
+
+Start with PostgreSQL and limits per person. The code that reads and writes files sits
+behind one small module, so moving the file contents to a bucket later stays contained.
+
+### How uploads appear next to OCEAN's data
+
+| | Good | Bad |
+|---|---|---|
+| Always merged | Simple | A person's 5 samples would change ANEMONE's figures without notice |
+| Always apart | Safe | Not "seamless"; no comparison |
+| **A switch: OCEAN / My data / Both** (recommended) | Clear, and both are possible | One more control on some pages |
+
+The switch starts on OCEAN, so pages look as they do today. "Both" shows a note: sampling
+and laboratory methods differ, so combined rates need care. Uploaded sites always carry a
+"My data" mark, even if a name equals an ANEMONE site.
+
+### Checking files: straight away or in the background
+
+Straight away, during the upload. The service runs one instance that sleeps when idle, so
+background work would need a new job, queue and permissions. Files of the first types should be
+small enough. Temperature lookups are slower and depend on NOAA's server, so the page asks for
+them in small batches and shows progress; closing the page only pauses them.
+
+## Storage outline
+
+- `user_dataset`: owner, id, name, type, status (draft, ready, off), source answers, counts,
+  dates, check report, version, created, updated.
+- `user_dataset_file`: dataset, version, role (samples, detections, profiles, original,
+  temperature), name, size, SHA-256, contents.
+
+Both are removed with the account. The key always starts with the owner, as for saved chats.
+Proposed limits: 10 MB per file, 20 datasets and 50 MB stored per person. Drafts are deleted
+after 7 days, the next time their owner opens the tab.
+
+## Privacy and safety
+
+- **Private to the owner.** The owner's id comes only from the sign-in, never from the request.
+  Every route gets a test that a second account sees "not found". Shared caches are the
+  main risk: today the pages and the assistant each keep one copy for everyone, so per-person
+  data must be kept under the person and dataset version.
+- **Administrators** see how much is stored, not the contents. The database operator could still
+  technically read it, and the page should say so.
+- **The chat sends data to Google's model.** Answers about uploads send the matching rows to
+  Gemini. This is off until the person turns it on, per dataset, with a plain explanation.
+- **Temperature lookups send places and dates to NOAA.** Asked separately. It matters for
+  unpublished or protected sites.
+- **Deleting** removes the data at once. Copies can remain in database backups until they expire,
+  and in answers already saved in chats. The page says both.
+- **Files are only read as tables.** Limits on rows, columns and text length; no formulas,
+  macros or archives. Text inside a file is treated as data, never as instructions to the chat.
+- **Logs** never contain file contents, file names or site names.
+
+## Phases
+
+Each phase goes through dev first. The size is relative to the comparison page, which was M.
+
+**0. Prepare (S).** Chat format version, so saved chats can carry the new source labels: the API
+and page read later formats and still write today's, and must be live before phase 3 writes a new
+one. A baseline evaluation run, only needed before phase 3 (billed; needs the owner's OK).
+
+**1. Add and manage eDNA data (L).** The tab, templates, checks, saving, the list, one dataset's
+page, and all management actions. Needs a database change that the owner runs. *Dev only:* on its
+own, an upload that connects to nothing would disappoint.
+Done when: a real file from a user goes in, problems are explained clearly enough to fix without
+help, and a second account sees nothing.
+
+**2. Connect it to the pages (M–L).** The switch on site and species pages, comparison with
+ANEMONE sites, temperature lookup. **First live release.**
+Done when: a person with no uploads gets exactly the same results as before, and hand-counted
+rates match for a test upload.
+
+**3. Connect it to the chat (L).** Per-person tools, source labels, opt-in, "ask about this
+dataset" button. **Second live release.**
+Done when: the evaluation scores no worse than the baseline without uploads, new questions with
+uploads pass, and no answer mixes the two without saying so.
+
+**4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
+**Third live release.**
+
+**5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
+format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
+collection with review.
+
+## Main risks
+
+| Risk | Answer |
+|---|---|
+| One person sees another's data | Owner in every key, per-person caches, two-account tests on every route |
+| Wrong rates from missing empty samples | Explained in the template; the check asks "Were there samples with no detections?" when none are listed |
+| Different laboratory methods compared as equal | Method asked for on saving and shown next to every combined result |
+| Real files do not fit the template | Try 2–3 real files before building the checks. Accept wide tables from the start |
+| The single small server slows down | File and row limits; measure on dev with the largest allowed file while someone else browses |
+| Chat quality drops | Baseline first, then the same questions again |
+
+## Decisions (approved 2026-12-23)
+
+1. **Who may upload?** Researchers and administrators, as only they can read the
+   data pages today.
+2. **Name of the tab.** "My data", with "Add data" as its main button. "Ingest" is
+   a developer's word.
+3. **First type.** eDNA, then CTD.
+4. **Storage and limits.** The database, 10 MB per file, 50 MB per person.
+5. **Private only at first?** Yes. Sharing needs its own plan.
+6. **Chat access.** Off until the person turns it on for a dataset.
+
+Still needed before the checks in phase 1: **two or three real files** that future users would upload, with permission to use
+them for testing.
+
+## Not verified yet
+
+- Size, free space and backup period of the database. The command-line identity cannot read them.
+- Speed on Cloud Run; the times above are from a laptop.
+- How fast NOAA's server answers many lookups in a row.
+- Whether Google's terms and the invited users' own rules allow their data in the chat.
