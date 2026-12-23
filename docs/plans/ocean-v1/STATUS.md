@@ -39,7 +39,7 @@ owners are in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 ## What does not work yet
 
-- Answers are not scientifically reviewed; the eDNA taxa and the chat's definitions need a reviewer. Who and when is decided after the review plan is agreed.
+- AI answers are not scientifically reviewed, and the site says so. The data itself counts as internally reviewed (owner decision Dec 23; no reviewer or date recorded).
 - CTD (2024-01 to 2026-11) and eDNA (2017-12 to 2023-12) do not overlap in time.
 - Most answers take 5–15 s (median about 8 s, 95th percentile about 23 s in the latest cloud evaluation); multi-lookup comparisons take longer.
 - The first eDNA dataset page on a new instance takes about 12 s (its data is decoded on first use).
@@ -48,7 +48,7 @@ owners are in [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 Owners and order are in [USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
-- **Scientific review** of the eDNA taxa, the chat's definitions and the source register (no entry reviewed yet).
+- **Review:** the four collections available on Dec 23 show "Internally reviewed" (owner decision; `frontend-v1/src/review.ts`). Their sealed records still say `not_reviewed`, and a new collection starts as "Not reviewed". Still marked unreviewed: the MUR rectangle and quality rules, the metagenome genus names (no taxonomist) and the source register's own details.
 - **Source facts:** licences, the ANEMONE citation and the CTD and metagenome creators are not recorded.
 - **CodeQL:** 0 open alerts. On Dec 3, 37 clear-text-password alerts in archived `docs/plans` evidence were dismissed as won't-fix and the one in `deploy/gcp/beta/operator/operator.py` as a false positive (all error messages are literals; results are metadata). Default setup cannot exclude paths, so new evidence copies under `docs/` may raise alerts again.
 - **Domain move follow-ups:** none left. Signed-in check passed, HTTP→HTTPS redirect and the `:443` in redirects fixed, and the unused `beta.` redirect URI removed from the sign-in client, all Dec 3 ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).

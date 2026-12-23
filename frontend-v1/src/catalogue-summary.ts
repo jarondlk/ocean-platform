@@ -159,11 +159,6 @@ export function distinctNames(datasets: SummaryDataset[], locale: Locale): Map<s
   return names;
 }
 
-export function reviewLabel(review: string | null, locale: Locale): string {
-  if (review === "approved") return say(locale, "Reviewed", "レビュー済み");
-  return say(locale, "Not reviewed", "未レビュー");
-}
-
 /** Catalogue address of one dataset's plain page. */
 export function datasetUrl(d: Pick<SummaryDataset, "snapshot_id" | "id">): string {
   return `/?${new URLSearchParams({ view: "catalogue", dataset: d.id, snapshot: d.snapshot_id }).toString()}`;
