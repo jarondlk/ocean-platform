@@ -43,14 +43,17 @@ NAMES = {
                   "taxa", "種名", "種", "和名"),
         "reads": ("reads", "readcount", "nreads", "numberofreads", "organismquantity", "リード数"),
         "quantity_type": ("organismquantitytype",),
+        # What tells two rows of one species in one sample apart: a sequence variant, or else a record's own id.
+        "variant": ("asvid", "asv", "otuid", "otu", "zotuid", "zotu", "motuid", "motu", "featureid", "sequenceid", "seqid", "haplotypeid", "haplotype",
+                    "dnasequence", "sequence", "配列id", "配列番号", "塩基配列", "配列", "occurrenceid"),
         "genus": ("genus", "属", "属名"), "family": ("family", "科", "科名"), "order": ("order", "目", "目名"), "class": ("class", "綱", "綱名"),
     },
 }
 RANKS = ("genus", "family", "order", "class")  # most exact first
-INTERNAL = {"time", "quantity_type", *RANKS}
+INTERNAL = {"time", "quantity_type", "variant", *RANKS}
 # Usual extra columns of these tables, which need no remark.
-QUIET = {"", "otuid", "asvid", "otu", "asv", "sequence", "domain", "kingdom", "superkingdom", "phylum", "和名", "commonname",
-         "occurrenceid", "basisofrecord", "countrycode", "country", "remarks", "備考"}
+QUIET = {"", *NAMES["detections"]["variant"], "domain", "kingdom", "superkingdom", "phylum", "和名", "commonname",
+         "basisofrecord", "countrycode", "country", "remarks", "備考"}
 TOTALS = {"total", "sum", "grandtotal", "subtotal", "totalreads", "合計", "計", "総計", "小計", "総リード数"}
 # Numbers a table of samples may carry beside the fish.
 MEASURES = {"ph", "depth", "depthm", "turbidity", "conductivity", "do", "dissolvedoxygen", "chlorophyll", "chla", "year", "month", "day",
@@ -255,7 +258,7 @@ def _wide(header, rows, columns, known, report):
     picked = [at for at in free if known is None or header[at] in known]
     others = [at for at in free if at not in picked]
     numeric, text = set(), set()  # what the columns that match no sample hold
-    found, bad, combined, count = {}, [], set(), 0
+    found, bad, combined, variants, count = {}, [], set(), set(), 0
     for line, cells in rows:
         count += 1
         if count > MAX_ROWS or len(found) + len(bad) > MAX_ROWS:
@@ -275,6 +278,11 @@ def _wide(header, rows, columns, known, report):
         if not name:
             report.add("unnamed_rows", file, level="warning", row=line)
             continue
+        if variant := record.get("variant", "").casefold():
+            if (variant, name) in variants:
+                report.add("duplicate_detection", file, row=line, value=name)
+                continue
+            variants.add((variant, name))
         for at, value in _amounts(cells, picked):
             amount = number(value)
             if amount is None or amount < 0 or amount != int(amount):
@@ -337,6 +345,32 @@ def _matrix(header, rows, at_sample, report):
     return [(line, {"sample_id": sample, "taxon": names[at], "reads": value}) for line, sample, at, value in cells_of if names.get(at)], covered
 
 
+def _add_variants(table, report):
+    """Add up the rows of one species in one sample that the file itself tells apart.
+
+    Without different ids they may be one row written twice, so they stay apart and the check refuses them.
+    """
+    found, kept, combined = {}, [], set()
+    for line, record in table:
+        variant, reads = record.pop("variant", "").casefold(), number(record["reads"])
+        key = (record["sample_id"], record["taxon"])
+        if not all(key) or reads is None or reads < 0 or reads != int(reads):
+            kept.append((line, record))
+            continue
+        first, variants = found.setdefault(key, (record, set()))
+        if first is record:
+            kept.append((line, record))
+        elif variant and variant not in variants and "" not in variants:
+            first["reads"] = str(int(number(first["reads"])) + int(reads))
+            combined.add(key[1])
+        else:
+            kept.append((line, record))
+        variants.add(variant)
+    if combined:
+        report.add("combined_rows", "detections", level="note", count=len(combined))
+    return kept
+
+
 def read_detections(content: bytes, known, report):
     """([(line, record)], samples the table covers or None when it can't tell), or None.
 
@@ -393,4 +427,4 @@ def read_detections(content: bytes, known, report):
         return report.add("unreadable", file)
     if not count:
         return report.add("no_rows", file)
-    return None if missing or not good else (table, None)
+    return None if missing or not good else (_add_variants(table, report), None)

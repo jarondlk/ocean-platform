@@ -95,9 +95,32 @@ def test_names_come_from_the_most_exact_column(detections, names):
     (b"sample_id,taxon,reads\nA1,,5\n", "empty_value"),
     (b"sample_id,Mugil cephalus\nA1,4\nA1,4\n", "duplicate_detection"),
     (b"sample_id,Mugil cephalus\nA9,4\n", "unknown_sample"),
+    # Repeated rows that nothing tells apart, or that carry the same id.
+    (b"sample_id,taxon,reads\nA1,Mugil cephalus,4\nA1,Mugil cephalus,3\n", "duplicate_detection"),
+    (b"sample_id,asv_id,taxon,reads\nA1,x1,Mugil cephalus,4\nA1,x2,Mugil cephalus,3\nA1,X1,Mugil cephalus,4\n", "duplicate_detection"),
+    (b"sample_id,asv_id,taxon,reads\nA1,x1,Mugil cephalus,4\nA1,,Mugil cephalus,3\n", "duplicate_detection"),
+    (b"sample_id,asv_id,taxon,reads\nA1,,Mugil cephalus,4\nA1,x1,Mugil cephalus,3\n", "duplicate_detection"),
+    (b"sample_id,replicate,taxon,reads\nA1,1,Mugil cephalus,4\nA1,2,Mugil cephalus,3\n", "duplicate_detection"),
+    (b"asv_id,taxon,A1\nx1,Mugil cephalus,4\nx1,Mugil cephalus,4\n", "duplicate_detection"),
+    # Adding up never hides an amount that isn't a count.
+    (b"sample_id,asv_id,taxon,reads\nA1,x1,Mugil cephalus,4\nA1,x2,Mugil cephalus,0.5\n", "bad_reads"),
 ])
 def test_what_is_unclear_blocks_saving(detections, code):
     assert code in codes(run(detections), "error")
+
+
+@pytest.mark.parametrize("column", ["asv_id", "#OTU ID", "Feature ID", "DNA_sequence", "塩基配列", "occurrenceID"])
+def test_rows_the_file_tells_apart_are_added_up(column):
+    report = run(f"sample_id,{column},taxon,reads\nA1,x1,Mugil cephalus,4\nA1,x2,Mugil cephalus,3\nA2,x1,Mugil cephalus,2\nA1,x3,Takifugu,1\n".encode())
+    assert report["ok"] and report["summary"]["detections"] == 3 and report["summary"]["reads"] == 10
+    assert codes(report, "note") == {"combined_rows"} and "ignored_column" not in codes(report)
+    assert next(p for p in report["problems"] if p["code"] == "combined_rows")["count"] == 1
+
+
+def test_a_variant_id_comes_before_a_record_id():
+    """Two records of the same variant in a sample may be one result written twice."""
+    report = run(b"occurrenceID,sample_id,asv_id,taxon,reads\no1,A1,x1,Mugil cephalus,4\no2,A1,x1,Mugil cephalus,4\n")
+    assert "duplicate_detection" in codes(report, "error")
 
 
 @pytest.mark.parametrize("header, value, controls", [
