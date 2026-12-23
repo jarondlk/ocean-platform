@@ -356,6 +356,61 @@ def test_a_site_counts_samples_not_rows_and_leaves_controls_out(named):
     assert post(client, "sites").json() == {"sites": []} and site().status_code == 404
 
 
+def test_a_taxon_is_found_across_a_persons_own_datasets(named):
+    client, _ = named
+    dataset = draft(client)
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo", "method": "1 L, Sterivex"}})
+    upload(client, dataset, "samples", BAYS)
+    upload(client, dataset, "detections", FISH)
+
+    def taxon(name="Engraulis japonicus", **claims):
+        return post(client, "taxon", {"name": name}, **claims)
+    assert taxon().json() == {"name": "Engraulis japonicus", "datasets": []}  # a draft is not used
+    post(client, "update", {"id": dataset, "status": "ready"})
+    # By hand: 5 water samples (Bay 4, Cape 1); only A1 has it, twice under two spellings. The control never counts.
+    row = taxon().json()["datasets"][0]
+    assert (row["samples"], row["detected"], row["share"], row["unmatched"], row["method"]) == (5, 1, 0.2, 2, "1 L, Sterivex")
+    assert [(s["site"], s["samples"], s["detected"], s["first"], s["last"]) for s in row["sites"]] == [("Bay", 4, 1, "2024-06-01", "2024-06-01")]
+    assert row["sites"][0]["key"] == post(client, "sites").json()["sites"][0]["key"]
+    assert [(m["month"], m["samples"], m["detected"]) for m in row["by_month"]] == [(6, 3, 1), (7, 1, 0), (8, 1, 0)]
+    # Accepting a suggestion adds that sample; the numbers agree with the site's own page.
+    post(client, "update", {"id": dataset, "names": {"Engraulis japonicas": "Engraulis japonicus"}})
+    row = taxon().json()["datasets"][0]
+    page = post(client, "site", {"id": dataset, "key": row["sites"][0]["key"]}).json()
+    seen = next(t for t in page["taxa_found"] if t["name"] == "Engraulis japonicus")
+    assert (row["sites"][0]["detected"], row["sites"][0]["share"], row["unmatched"]) == (2, 0.5, 1) == (seen["samples_detected"], seen["share"], 1)
+    # Found only in the control, or not at all: none of five samples.
+    absent = taxon("Mugil cephalus").json()["datasets"][0]
+    assert (absent["samples"], absent["detected"]) == (5, 1) and absent["sites"][0]["site"] == "Cape"
+    assert taxon("Pagrus major").status_code == 404 and taxon(**OTHER).json()["datasets"] == []
+    post(client, "update", {"id": dataset, "status": "off"})
+    assert taxon().json()["datasets"] == []
+
+
+def test_a_dataset_without_the_taxon_says_so_without_reading_its_files(named, monkeypatch):
+    client, _ = named
+    ready(client)
+    monkeypatch.setattr(user_data_routes, "_contents", lambda *_: pytest.fail("files were read"))
+    row = post(client, "taxon", {"name": "Mugil cephalus"}).json()["datasets"][0]
+    assert (row["samples"], row["detected"], row["share"], row["sites"], row["by_month"]) == (2, 0, 0.0, [], [])
+
+
+def test_quick_matching_agrees_with_the_full_one(named):
+    known = user_data_routes.known_names()
+    taxa = [["engraulis_japonicus", 1], ["Engraulis japonicas", 1], ["Pagrus major", 2], ["Mugil cephalus", 1]]
+    for answers in ({}, {"Engraulis japonicas": "Engraulis japonicus"}, {"Engraulis japonicas": None}, {"Engraulis japonicas": "Gone away"}):
+        assert known.matched(taxa, answers) == {n["name"]: n["match"]["name"] for n in known.match(taxa, answers) if n["match"]}
+
+
+def test_a_site_page_carries_its_place_and_water_temperature():
+    from api.user_data_sites import site_page
+    samples = (b"sample_id,site,collected_at,lat,lon,water_temp_c,is_control\nA1,Bay,2024-06-02,38.1,141.1,17.5,\nA2,Bay,2024-06-01,38.3,141.3,16,\n"
+               b"A3,Bay,2024-06-03,,,,\nN1,Bay,2024-06-01,10,10,99,yes\n")
+    page = site_page({"samples": samples, "detections": DETECTIONS}, None, "Bay", {})
+    assert (page["lat"], page["lon"]) == (38.2, 141.2)
+    assert [(t["date"], t["water_temp_c"], t["sst_c"]) for t in page["temperature"]] == [("2024-06-01", 16.0, None), ("2024-06-02", 17.5, None)]
+
+
 def test_site_names_keep_full_width_spaces():
     report = run("sample_id,site,collected_at\nA1,松島\u3000湾,2024-06-01\n".encode(), DETECTIONS)
     assert report["sites"] == [["松島\u3000湾", 1]]

@@ -39,7 +39,11 @@ def test_every_layout_gives_the_same_survey(folder):
     assert report["ok"], report["problems"]
     assert {k: report[k] for k in ("summary", "names", "sites")} == {k: reference[k] for k in ("summary", "names", "sites")}
     for site in ("Mock Bay", "Mock Cape"):
-        assert site_page(files(folder), "Asia/Tokyo", site, {}) == site_page(files("1-template"), "Asia/Tokyo", site, {})
+        page, wanted = site_page(files(folder), "Asia/Tokyo", site, {}), site_page(files("1-template"), "Asia/Tokyo", site, {})
+        if folder[0] in "4567":  # these layouts carry no water temperature
+            assert page["temperature"] == [] and len(wanted.pop("temperature")) == 3
+            del page["temperature"]
+        assert page == wanted
     # Whatever was read in another way than written is shown.
     assert folder == LAYOUTS[0] or "read_as" in codes(report, "note")
 

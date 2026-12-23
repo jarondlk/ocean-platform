@@ -50,6 +50,11 @@ class KnownNames:
         close = get_close_matches(text, settled, n=1, cutoff=CLOSE)
         return self.by_plain[close[0]] if close else None
 
+    def matched(self, taxa: list, answers: dict) -> dict[str, str]:
+        """{name as written: OCEAN's name} as `match` decides it, without working out suggestions."""
+        found = {name: self.by_plain.get(plain(name)) or answers.get(name) for name, _ in taxa}
+        return {name: known for name, known in found.items() if known in self.rows}
+
     def match(self, taxa: list, answers: dict) -> list[dict]:
         """`taxa`: [[name as written, samples it is in]]; `answers`: {name as written: OCEAN's name, or None to keep it}."""
         result = []

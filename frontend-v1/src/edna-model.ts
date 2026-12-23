@@ -9,7 +9,11 @@ export type EdnaTaxonRow = { name: string; rank: string; class: string | null; o
   samples_detected: number; sites: number; first: string | null; last: string | null; share?: number | null };
 export type ShareRow = { samples: number; detected: number; share: number | null };
 /** Set on a site from the person's own dataset. `unmatched`: names there that aren't matched to OCEAN's. */
-export type OwnSite = { dataset: string; name: string; unmatched: number };
+export type OwnSite = { dataset: string; name: string; unmatched: number; method: string; collectedBy: string };
+/** One OCEAN taxon in one of the person's datasets. `sites` lists only those where it was detected. */
+export type OwnTaxon = ShareRow & { dataset: string; dataset_name: string; method: string; collected_by: string; unmatched: number;
+  by_month: (ShareRow & { month: number })[];
+  sites: (ShareRow & { key: string; site: string; lat: number | null; lon: number | null; first: string; last: string })[] };
 export type EdnaSitePage = EdnaSiteRow & {
   own?: OwnSite;
   samples_by_month: { month: string; samples: number }[];

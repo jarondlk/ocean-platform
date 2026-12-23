@@ -1,6 +1,6 @@
 /** A person's own datasets: calls to the service, page addresses, and the check report in words. */
 import type { Locale } from "./model.ts";
-import { mySiteId, parseSite, type EdnaSitePage } from "./edna-model.ts";
+import { mySiteId, parseSite, type EdnaSitePage, type OwnTaxon } from "./edna-model.ts";
 import templates from "./my-data-templates.json" with { type: "json" };
 
 export type Role = "samples" | "detections";
@@ -50,8 +50,9 @@ export function createMyDataClient(fetcher: Fetcher) {
     sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
     site: (id: string, key: string) => call<EdnaSitePage>(fetcher, "site", { id, key }, v => {
       const address = mySiteId(id, key);
-      try { return parseSite({ ...v, id: address, own: { dataset: id, name: v.dataset_name, unmatched: v.unmatched }, limits: [], sources: [{ name: v.dataset_name, url: null }] }, address); } catch { return undefined; }
+      try { return parseSite({ ...v, id: address, own: { dataset: id, name: v.dataset_name, unmatched: v.unmatched, method: v.method ?? "", collectedBy: v.collected_by ?? "" }, limits: [], sources: [{ name: v.dataset_name, url: null }] }, address); } catch { return undefined; }
     }),
+    taxon: (name: string) => call<OwnTaxon[]>(fetcher, "taxon", { name }, v => v.name === name && Array.isArray(v.datasets) ? v.datasets : undefined),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };
 }
