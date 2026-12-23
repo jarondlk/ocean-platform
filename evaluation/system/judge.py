@@ -52,7 +52,7 @@ _DECLINE = re.compile(
     r"there (?:are|is|were|was) (?:0|zero) |not (?:collected|recorded|measured)|"
     r"^no (?:\w+ ){0,6}(?:is|are|was|were) (?:available|recorded|included|collected|detected|found|made)|"
     r"(?:is|it's) not possible to|impossible to (?:determine|tell|know)|"
-    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|(?<![0-9,])0件です|含まれていません|収集されていません|記録されていません)",
+    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|(?<![0-9,])0件です|含まれていません|収集されていません|記録されていません|保持していません|登録されていません)",
     re.IGNORECASE)
 
 
