@@ -80,3 +80,12 @@ test("answer figures draw the tool counts with labels in both languages", () => 
   assert.match(ja, /6月/);
   assert.equal(renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: [], locale: "en" })), "");
 });
+
+test("a chat saved in a newer format is not opened by this page, and one without a format is", async () => {
+  const sync = load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store });
+  const saved = { id: "cabc", title: "t", created: 1, updated: 2, archived: false, messages: [{ role: "user", text: "hi" }] };
+  const open = (chat: object) => sync.getChat(async () => Response.json({ chat }), "cabc");
+  assert.equal((await open(saved)).chat.messages[0].text, "hi"); // from an API that doesn't send a format yet
+  assert.equal((await open({ ...saved, format: store.CHAT_FORMAT })).ok, true);
+  assert.deepEqual(await open({ ...saved, format: store.CHAT_FORMAT + 1 }), { ok: false, reason: "newer_format", status: 200 });
+});
