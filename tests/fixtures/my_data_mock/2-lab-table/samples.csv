@@ -1,0 +1,9 @@
+MOCK survey 2024
+Sample,Station,Sampling date,Time,Latitude,Longitude,Water temp (°C),Sample type,Remarks
+MK01,Mock Bay,2024/6/1,09:30,38.31,141.52,16.2,Sample,
+MK02,Mock Bay,2024/6/15,10:05,38.31,141.52,17.9,Sample,
+MK03,Mock Bay,2024/7/1,09:40,38.31,141.52,20.4,Sample,
+MK04,Mock Cape,2024/6/1,13:10,38.25,141.6,16.8,Sample,
+MK05,Mock Cape,2024/6/15,13:30,38.25,141.6,18.1,Sample,
+MK06,Mock Cape,2024/7/1,14:00,38.25,141.6,20.9,Sample,
+MKNC1,Mock Bay,2024/6/1,15:00,38.31,141.52,,Negative control,

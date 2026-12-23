@@ -1,0 +1,7 @@
+MOCK MiFish read counts
+Family,Species,MK01,MK02,MK03,MK04,MK05,MK06,MKNC1,Total
+Engraulidae,Engraulis japonicus,1520,90,0,340,0,12,4,1966
+Mugilidae,Mugil cephalus,310,0,45,0,0,0,0,355
+Sparidae,Acanthopagrus schlegelii,0,220,18,0,0,77,0,315
+Tetraodontidae,Takifugu,0,0,61,150,0,0,0,211
+,Total,1830,310,124,490,0,89,4,2847

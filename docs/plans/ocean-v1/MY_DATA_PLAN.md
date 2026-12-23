@@ -189,8 +189,15 @@ the template layout, the list, rename, turn off, download and delete. Species na
 compared with OCEAN's on the dataset's page: the same name apart from case and spacing matches, a close
 one is suggested for the person to accept or decline, and the rest are listed as not in OCEAN. Older
 names of the same species (synonyms) are not recognised. *Still to do in this phase:*
-wide tables and the finer checks, once real files are available; replacing a
-saved dataset's files with a new version; a map on the check step; ANEMONE's own column names.
+finer checks, once real files are available; replacing a saved dataset's files with a new
+version; a map on the check step; ANEMONE's own column names.
+
+*Layouts (2026-12-23):* besides the template, the upload reads other usual column names (English,
+Japanese, Darwin Core), samples or species as columns, one column per rank, and a lineage in one cell.
+It shows how each file was read, and asks when something is unclear. Built and tested with invented files
+(`tests/fixtures/my_data_mock`), **not yet with a real one**. Several sequence variants of a species are
+added up in a table with samples as columns, but in a table with one row per detection they are
+still reported as repeats.
 
 **2. Connect it to the pages (M–L).** The switch on site and species pages, comparison with
 ANEMONE sites, temperature lookup. **First live release.**

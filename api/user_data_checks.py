@@ -1,36 +1,29 @@
-"""Read and check the tables a person uploads. Pure functions: no storage, network or cached data.
+"""Check the tables a person uploads. Pure functions: no storage, network or cached data.
 
-A file is only ever read as delimited text. The result is a report of codes and
+user_data_layouts reads the files, as delimited text only. The result is a report of codes and
 counts that the page puts into words. Besides a few short example values it lists only
 the names detected, for matching to OCEAN's (see user_data_names), and the sites.
 """
 from __future__ import annotations
 
-import csv
 from datetime import datetime, timedelta, timezone
-import io
 import json
-import math
 import re
+import unicodedata
 
-MAX_ROWS = 300_000
-MAX_COLUMNS = 60
+from api.user_data_layouts import CONTROL_NAME, FALSE, REQUIRED, TRUE, number as _number, read_detections, read_samples
+
 MAX_TEXT = 300
 EXAMPLES = 5
+MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
+LEVELS = ("error", "warning", "note")
 MAX_NAMES = 2000  # above any fish survey; OCEAN itself has about 1,300
 # The stored report has a fixed size limit (ck_user_dataset_json), shared by these lists and the answers.
 MAX_NAMES_TEXT = 90_000
 MAX_SITES_TEXT = 20_000
 KINDS = {"edna": ("samples", "detections")}
-REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads")}
-KNOWN = {
-    "samples": {"sample_id", "site", "collected_at", "lat", "lon", "water_temp_c", "salinity", "volume_ml",
-                "device", "is_control", "project"},
-    "detections": {"sample_id", "taxon", "reads"},
-}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
 TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
-TRUE, FALSE = {"true", "yes", "1", "y"}, {"", "false", "no", "0", "n"}
 DATE = re.compile(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?", re.I)
 
 
@@ -41,64 +34,19 @@ class _Report:
         self.names: list = []
         self.sites: list = []
 
-    def add(self, code, file, *, level="error", column=None, row=None, value=None):
+    def add(self, code, file, *, level="error", column=None, row=None, value=None, to=None, count=1):
+        if column and (code, file, column) not in self.problems and sum(k[:2] == (code, file) for k in self.problems) >= MAX_SAME:
+            column = "…"
         item = self.problems.setdefault((code, file, column), {"code": code, "level": level, "file": file,
-            **({"column": column[:60]} if column else {}), "count": 0, "examples": []})
-        item["count"] += 1
+            **({"column": column[:60]} if column else {}), **({"to": to} if to else {}), "count": 0, "examples": []})
+        item["count"] += count
         if row is not None and len(item["examples"]) < EXAMPLES:
             item["examples"].append({"row": row, **({"value": value[:60]} if value else {})})
 
     def result(self):
-        problems = sorted(self.problems.values(), key=lambda p: (p["level"] != "error", p["file"] != "samples"))
+        problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
         return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
                 "names": self.names, "sites": self.sites}
-
-
-def _table(content: bytes, file: str, report: _Report):
-    """Header and rows as [(row number in the file, {column: text})], or None with the reason reported."""
-    if content[:4] == b"PK\x03\x04" or content[:4] == b"\xd0\xcf\x11\xe0":
-        return report.add("excel_file", file)
-    text = None
-    for encoding in ("utf-8-sig", "cp932"):
-        try:
-            text = content.decode(encoding)
-            break
-        except UnicodeDecodeError:
-            continue
-    if text is None or "\x00" in text:
-        return report.add("unreadable", file)
-    first = text.lstrip("\r\n").split("\n", 1)[0]
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter="\t" if "\t" in first else ",")
-    header, rows = None, []
-    try:
-        for cells in reader:
-            if not any(cell.strip() for cell in cells):
-                continue
-            if header is None:
-                header = [cell.strip().lower() for cell in cells]
-                while header and not header[-1]:
-                    header.pop()
-                if len(header) > MAX_COLUMNS:
-                    return report.add("too_many_columns", file)
-                for name in {n for n in header if n and header.count(n) > 1}:
-                    report.add("duplicate_column", file, column=name)
-                continue
-            if len(rows) >= MAX_ROWS:
-                return report.add("too_many_rows", file)
-            if any(cell.strip() for cell in cells[len(header):]):
-                report.add("extra_cells", file, row=reader.line_num)
-            rows.append((reader.line_num, {name: cell.strip() for name, cell in zip(header, cells)}))
-    except csv.Error:
-        return report.add("unreadable", file)
-    if not rows:
-        return report.add("no_rows", file)
-    missing = [name for name in REQUIRED[file] if name not in header]
-    for name in missing:
-        report.add("missing_column", file, column=name)
-    for name in header:
-        if name and name not in KNOWN[file]:
-            report.add("ignored_column", file, level="warning", column=name)
-    return None if missing or len(set(header)) != len(header) else (header, rows)
 
 
 def _fitting(counts, limit):
@@ -112,17 +60,11 @@ def _fitting(counts, limit):
     return kept
 
 
-def _number(text):
-    try:
-        value = float(text)
-    except ValueError:
-        return None
-    return value if math.isfinite(value) else None
-
-
 def parse_time(text: str, zone: str | None):
     """(UTC time, None), or (None, why). A date without a time is read as midday on that day."""
-    match = DATE.fullmatch(text)
+    text = unicodedata.normalize("NFKC", text).strip()
+    text = re.sub(r"(\d{1,2})時(\d{1,2})分", lambda m: f"{m[1]}:{int(m[2]):02d}", re.sub(r"(\d{4})年(\d{1,2})月(\d{1,2})日", r"\1/\2/\3 ", text)).strip()
+    match = DATE.fullmatch(re.sub(r"^(\d{4})(\d{2})(\d{2})(?=$|[T ])", r"\1-\2-\3", text))
     if match is None:
         return None, "bad_date"
     year, _, month, day, hour, minute, second, offset = match.groups()
@@ -160,7 +102,7 @@ def _required(report, file, row, record):
 
 def _samples(table, zone, report, now):
     known, first, last, sites, controls, placed = {}, None, None, {}, 0, 0
-    for row, record in table[1]:
+    for row, record in table:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
         if identifier:
@@ -193,6 +135,9 @@ def _samples(table, zone, report, now):
             controls += 1
             if identifier:
                 known[identifier] = True
+        elif CONTROL_NAME.search(identifier) or CONTROL_NAME.search(record.get("site", "")):
+            # Only a warning: the person knows whether it is a blank.
+            report.add("maybe_control", file, level="warning", row=row, value=identifier)
         if good:
             sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
     report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
@@ -204,7 +149,7 @@ def _samples(table, zone, report, now):
 
 def _detections(table, samples, report):
     seen, taxa, with_fish, reads_total = set(), {}, set(), 0
-    for row, record in table[1]:
+    for row, record in table:
         file = "detections"
         if not _required(report, file, row, record):
             continue
@@ -237,15 +182,18 @@ def check(kind: str, files: dict[str, bytes], zone: str | None = None, *, now: d
     if kind not in KINDS:
         raise ValueError("Unknown dataset type")
     report = _Report()
-    tables = {}
     for file in KINDS[kind]:
-        if file in files:
-            tables[file] = _table(files[file], file, report)
-        else:
+        if file not in files:
             report.add("missing_file", file)
-    samples = None
-    if tables.get("samples"):
-        samples = _samples(tables["samples"], zone, report, now or datetime.now(timezone.utc))
-    if tables.get("detections"):
-        _detections(tables["detections"], samples, report)
+    table = read_samples(files["samples"], report) if "samples" in files else None
+    samples = _samples(table, zone, report, now or datetime.now(timezone.utc)) if table else None
+    found = read_detections(files["detections"], set(samples) if samples else None, report) if "detections" in files else None
+    if found:
+        records, covered = found
+        _detections(records, samples, report)
+        # A table with a column for each sample says nothing about a sample it has no column for.
+        for row, record in table or [] if covered is not None else []:
+            identifier = record["sample_id"]
+            if samples and identifier and not samples[identifier] and identifier not in covered:
+                report.add("sample_not_covered", "samples", level="warning", row=row, value=identifier)
     return report.result()

@@ -1,0 +1,11 @@
+# Constructed from biom file
+#OTU ID	MK01	MK02	MK03	MK04	MK05	MK06	MKNC1	taxonomy
+mock000000000000000000000000000000	1014	60	0	227	0	8	3	d__Eukaryota; p__Chordata; c__Actinopteri; o__Clupeiformes; f__Engraulidae; g__Engraulis; s__Engraulis_japonicus
+mock000000000000000000000000000001	506	30	0	113	0	4	1	d__Eukaryota; p__Chordata; c__Actinopteri; o__Clupeiformes; f__Engraulidae; g__Engraulis; s__Engraulis_japonicus
+mock000000000000000000000000000002	207	0	30	0	0	0	0	d__Eukaryota; p__Chordata; c__Actinopteri; o__Mugiliformes; f__Mugilidae; g__Mugil; s__Mugil_cephalus
+mock000000000000000000000000000003	103	0	15	0	0	0	0	d__Eukaryota; p__Chordata; c__Actinopteri; o__Mugiliformes; f__Mugilidae; g__Mugil; s__Mugil_cephalus
+mock000000000000000000000000000004	0	147	12	0	0	52	0	d__Eukaryota; p__Chordata; c__Actinopteri; o__Spariformes; f__Sparidae; g__Acanthopagrus; s__Acanthopagrus_schlegelii
+mock000000000000000000000000000005	0	73	6	0	0	25	0	d__Eukaryota; p__Chordata; c__Actinopteri; o__Spariformes; f__Sparidae; g__Acanthopagrus; s__Acanthopagrus_schlegelii
+mock000000000000000000000000000006	0	0	41	100	0	0	0	d__Eukaryota; p__Chordata; c__Actinopteri; o__Tetraodontiformes; f__Tetraodontidae; g__Takifugu; s__
+mock000000000000000000000000000007	0	0	20	50	0	0	0	d__Eukaryota; p__Chordata; c__Actinopteri; o__Tetraodontiformes; f__Tetraodontidae; g__Takifugu; s__
+mockffffffffffffffffffffffffffffff	7	0	0	3	9	0	0	Unassigned

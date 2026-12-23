@@ -1,0 +1,397 @@
+"""Read a person's two tables, whatever common layout they are in, into the template's columns.
+
+Accepted besides the template: other usual column names (English, Japanese, Darwin Core), species as
+rows with samples as columns, samples as rows with species as columns, one column per taxonomic rank,
+and a whole lineage in one cell. Everything understood this way is reported as a note, so that the
+person can see it; what is ambiguous is reported as an error and never guessed.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import math
+import re
+import unicodedata
+
+MAX_ROWS = 300_000
+MAX_COLUMNS = 60
+MAX_WIDE = 3_000  # a table with samples (or species) as columns
+REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads")}
+# Column names as `_plain` writes them. The first one present is used; the template's own name always comes first.
+SAMPLE_ID = ("sampleid", "sample", "samplename", "sampname", "eventid", "materialsampleid",
+             "試料番号", "試料id", "試料名", "試料", "サンプル番号", "サンプルid", "サンプル名", "サンプル", "検体番号")
+NAMES = {
+    "samples": {
+        "sample_id": SAMPLE_ID,
+        "site": ("site", "sitename", "station", "stationname", "samplingsite", "locality", "location",
+                 "地点", "地点名", "調査地点", "調査地点名", "採水地点", "採水地点名", "採集地点"),
+        "collected_at": ("collectedat", "eventdate", "collectiondate", "samplingdate", "datecollected", "date",
+                         "採水日時", "採水日", "採集日時", "採集日", "調査日", "採取日"),
+        "time": ("time", "eventtime", "samplingtime", "collectiontime", "採水時刻", "採水時間", "採集時刻", "時刻"),
+        "lat": ("lat", "latitude", "decimallatitude", "緯度"),
+        "lon": ("lon", "long", "lng", "longitude", "decimallongitude", "経度"),
+        "water_temp_c": ("watertempc", "watertemp", "watertemperature", "水温"),
+        "salinity": ("salinity", "塩分"),
+        "volume_ml": ("volumeml", "filteredvolumeml", "ろ過量(ml)", "濾過量(ml)", "ろ過量ml"),
+        "device": ("device",),
+        "is_control": ("iscontrol", "control", "negativecontrol", "sampletype", "試料区分", "試料種別", "陰性対照", "対照"),
+        "project": ("project", "projectname", "projectid", "プロジェクト", "調査名"),
+    },
+    "detections": {
+        "sample_id": SAMPLE_ID,
+        "taxon": ("taxon", "scientificname", "species", "speciesname", "latinname", "学名", "taxonomy", "consensuslineage",
+                  "taxa", "種名", "種", "和名"),
+        "reads": ("reads", "readcount", "nreads", "numberofreads", "organismquantity", "リード数"),
+        "quantity_type": ("organismquantitytype",),
+        "genus": ("genus", "属", "属名"), "family": ("family", "科", "科名"), "order": ("order", "目", "目名"), "class": ("class", "綱", "綱名"),
+    },
+}
+RANKS = ("genus", "family", "order", "class")  # most exact first
+INTERNAL = {"time", "quantity_type", *RANKS}
+# Usual extra columns of these tables, which need no remark.
+QUIET = {"", "otuid", "asvid", "otu", "asv", "sequence", "domain", "kingdom", "superkingdom", "phylum", "和名", "commonname",
+         "occurrenceid", "basisofrecord", "countrycode", "country", "remarks", "備考"}
+TOTALS = {"total", "sum", "grandtotal", "subtotal", "totalreads", "合計", "計", "総計", "小計", "総リード数"}
+# Numbers a table of samples may carry beside the fish.
+MEASURES = {"ph", "depth", "depthm", "turbidity", "conductivity", "do", "dissolvedoxygen", "chlorophyll", "chla", "year", "month", "day",
+            "richness", "shannon", "simpson", "水深", "年", "月", "日"}
+TRUE, FALSE = {"true", "yes", "1", "y", "はい"}, {"", "false", "no", "0", "n", "いいえ"}
+CONTROL_NAME = re.compile(r"(?<![a-z])(?:nc|ntc|blank|neg|negative|ctrl|control)(?![a-z])|陰性|ブランク|対照", re.I)
+TYPE_COLUMNS = {"sampletype", "試料区分", "試料種別"}
+UNNAMED = {"", "na", "n/a", "nan", "null", "none", "-", "unassigned", "unclassified", "unidentified", "unknown", "nohit", "不明", "未同定"}
+_UNIT = re.compile(r"\((?:°|°?c|degc|n|e|psu|‰|ppt|度|reads?)\)$")
+_PREFIX = re.compile(r"^[a-z]{1,2}__")
+_DOTTED = re.compile(r"[A-Z][a-z]+(?:\.[a-z]+)+\.?")
+
+
+def _plain(text: str) -> str:
+    """A column name without case, spaces, punctuation or a plain unit. Any other unit stays, so it never matches."""
+    text = re.sub(r"[\s_\-.#:]+", "", unicodedata.normalize("NFKC", text).casefold())
+    return _UNIT.sub("", text)
+
+
+def number(text: str):
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _is_unnamed(text: str) -> bool:
+    return re.sub(r"\s", "", text).casefold() in UNNAMED
+
+
+def _decode(content: bytes, file: str, report):
+    if content[:4] == b"PK\x03\x04" or content[:4] == b"\xd0\xcf\x11\xe0":
+        return report.add("excel_file", file)
+    for encoding in ("utf-8-sig", "cp932"):
+        try:
+            text = content.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        return report.add("unreadable", file)
+    return report.add("unreadable", file) if "\x00" in text else text
+
+
+def _grid(text: str):
+    """Rows with something in them, as (line in the file, cells)."""
+    start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
+    tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",")
+    for cells in reader:
+        if any(cell.strip() for cell in cells) and not cells[0].startswith("#q2:"):
+            yield reader.line_num, cells
+
+
+def _open(content: bytes, file: str, report):
+    """(column names as written, the rows below them), or None with the reason reported."""
+    text = _decode(content, file, report)
+    if text is None:
+        return None
+    rows, titles = _grid(text), []
+    try:
+        for line, cells in rows:
+            # A lone cell above the table is its title or a comment.
+            if sum(bool(cell.strip()) for cell in cells) == 1 and len(titles) < 5:
+                titles.append((line, cells))
+                continue
+            if titles:
+                report.add("title_row", file, level="note", row=titles[0][0])
+            header = [cell.strip() for cell in cells]
+            while header and not header[-1]:
+                header.pop()
+            return header, rows
+    except csv.Error:
+        return report.add("unreadable", file)
+    if titles:  # a table with a single column
+        return [cell.strip() for cell in titles[0][1]], iter(titles[1:])
+    return report.add("no_rows", file)
+
+
+def _columns(header, file, report):
+    """{template column: position}, first usual name first."""
+    plain, found = [_plain(name) for name in header], {}
+    for target, names in NAMES[file].items():
+        at = next((plain.index(name) for name in names if name in plain), None)
+        if at is not None and at not in found.values():
+            found[target] = at
+    return found
+
+
+def _repeated(header, file, report) -> bool:
+    lower = [name.lower() for name in header]
+    repeated = {name for name in lower if name and lower.count(name) > 1} if len(set(lower)) < len(lower) else set()
+    for name in repeated:
+        report.add("duplicate_column", file, column=name)
+    return bool(repeated)
+
+
+def _explain(header, columns, file, report, used=()):
+    """Note the columns read under another name, and warn about those not read at all."""
+    by_position = {at: target for target, at in columns.items()}
+    for at, name in enumerate(header):
+        target = by_position.get(at)
+        if target and target not in INTERNAL and _plain(name) != _plain(target):
+            report.add("read_as", file, level="note", column=name or "–", to=target)
+        elif not target and at not in used and _plain(name) not in QUIET | TOTALS:
+            report.add("ignored_column", file, level="warning", column=name)
+
+
+def _records(rows, header, columns, file, report):
+    """One record per row under the template's names; the grid is read here, so its limits are too."""
+    for count, (line, cells) in enumerate(rows):
+        if count >= MAX_ROWS:
+            report.add("too_many_rows", file)
+            return
+        if any(cell.strip() for cell in cells[len(header):]):
+            report.add("extra_cells", file, row=line)
+        yield line, {target: cells[at].strip() if at < len(cells) else "" for target, at in columns.items()}
+
+
+def _usable(header, columns, file, report, width=MAX_COLUMNS):
+    if len(header) > width:
+        report.add("too_many_columns", file)
+        return False
+    return not _repeated(header, file, report)
+
+
+def read_samples(content: bytes, report):
+    """[(line, record)] or None."""
+    opened = _open(content, "samples", report)
+    if opened is None:
+        return None
+    header, rows = opened
+    columns = _columns(header, "samples", report)
+    missing = [name for name in REQUIRED["samples"] if name not in columns]
+    good = _usable(header, columns, "samples", report)
+    for name in missing:
+        report.add("missing_column", "samples", column=name)
+    if len(header) <= MAX_COLUMNS:
+        _explain(header, columns, "samples", report)
+    try:
+        table = list(_records(rows, header, columns, "samples", report))
+    except csv.Error:
+        return report.add("unreadable", "samples")
+    if not table:
+        return report.add("no_rows", "samples")
+    if missing or not good:
+        return None
+    typed = "is_control" in columns and _plain(header[columns["is_control"]]) in TYPE_COLUMNS
+    for line, record in table:
+        flag = record.get("is_control", "")
+        if flag.lower() not in TRUE | FALSE:
+            # "Negative control" is a control; in a column of sample types, "Seawater" is not. Both are shown to the person.
+            control = bool(CONTROL_NAME.search(flag)) and not re.search(r"(?<![a-z])(?:non|not|no)(?![a-z])", flag, re.I)
+            if control or typed:
+                record["is_control"] = "yes" if control else "no"
+                if control:
+                    report.add("read_as_control", "samples", level="note", row=line, value=flag)
+        time, day = record.pop("time", ""), record["collected_at"]
+        if time and day and not re.search(r"\d[T ]\s*\d|:|時", day):
+            record["collected_at"] = f"{day} {time}"
+    return table
+
+
+def _lineage(text: str) -> str:
+    """The most exact name in "d__Eukaryota; ...; g__Mugil; s__Mugil_cephalus" or the same without prefixes."""
+    parts = [_PREFIX.sub("", part.strip()).replace("_", " ").strip() for part in text.split(";")]
+    parts = [part for part in parts if not _is_unnamed(part)]
+    if not parts:
+        return ""
+    return f"{parts[-2]} {parts[-1]}" if len(parts) > 1 and _is_epithet(parts[-1]) else parts[-1]
+
+
+def _is_epithet(text: str) -> bool:
+    return bool(re.fullmatch(r"[a-z][a-z-]+", text))
+
+
+def taxon_name(record) -> str:
+    """The most exact name a row gives, or "" when it names nothing."""
+    text = record.get("taxon", "")
+    if ";" in text or _PREFIX.match(text):
+        text = _lineage(text)
+    if _is_epithet(text) and not _is_unnamed(text) and not _is_unnamed(record.get("genus", "")):
+        return f"{record['genus']} {text}"
+    if not _is_unnamed(text):
+        return text
+    return next((record[rank] for rank in RANKS if not _is_unnamed(record.get(rank, ""))), "")
+
+
+def _amounts(cells, positions):
+    """The cells that hold something other than zero."""
+    for at in positions:
+        text = cells[at].strip() if at < len(cells) else ""
+        if text not in ("", "0", "-") and text.upper() != "NA" and number(text) != 0:
+            yield at, text
+
+
+def _wide(header, rows, columns, known, report):
+    """Species as rows, samples as columns. Rows with the same name (sequence variants) are added up."""
+    file, taken = "detections", set(columns.values())
+    free = [at for at in range(len(header)) if at not in taken and _plain(header[at]) not in QUIET | TOTALS]
+    picked = [at for at in free if known is None or header[at] in known]
+    others = [at for at in free if at not in picked]
+    numeric, text = set(), set()  # what the columns that match no sample hold
+    found, bad, order, unnamed, combined, count = {}, [], [], 0, set(), 0
+    for line, cells in rows:
+        count += 1
+        if count > MAX_ROWS or len(found) + len(bad) > MAX_ROWS:
+            report.add("too_many_rows", file)
+            break
+        if any(cell.strip() for cell in cells[len(header):]):
+            report.add("extra_cells", file, row=line)
+        record = {target: cells[at].strip() if at < len(cells) else "" for target, at in columns.items()}
+        if any(_plain(value) in TOTALS for value in record.values()):
+            report.add("total_row", file, level="note", row=line)
+            continue
+        for at in others:
+            value = cells[at].strip() if at < len(cells) else ""
+            if value:
+                (numeric if number(value) is not None else text).add(at)
+        name = taxon_name(record)
+        if not name:
+            unnamed += 1
+            report.add("unnamed_rows", file, level="warning", row=line)
+            continue
+        for at, value in _amounts(cells, picked):
+            amount = number(value)
+            if amount is None or amount < 0 or amount != int(amount):
+                bad.append((at, line, name, value))
+                continue
+            key = (at, name)
+            if key in found:
+                combined.add(name)
+                found[key][1] += int(amount)
+            else:
+                found[key] = [line, int(amount)]
+    if known is None:
+        # Without the samples file, a column of text can't be told from a sample until it is added.
+        wordy = {at for at, *_ in bad} - {at for at, _ in found}
+        picked, bad = [at for at in picked if at not in wordy], [b for b in bad if b[0] not in wordy]
+        text |= wordy
+    for at in sorted(numeric - text):
+        report.add("unknown_sample_column", file, column=header[at])
+    if not count:
+        return report.add("no_rows", file)
+    if not picked:
+        return report.add("no_sample_columns", file) if not numeric - text else None
+    _explain(header, columns, file, report, used={*picked, *(numeric - text)})
+    report.add("wide_table", file, level="note", count=len(picked))
+    if combined:
+        report.add("combined_rows", file, level="note", count=len(combined))
+    records = [(line, {"sample_id": header[at], "taxon": name, "reads": str(amount)}) for (at, name), (line, amount) in found.items()]
+    records += [(line, {"sample_id": header[at], "taxon": name, "reads": value}) for at, line, name, value in bad]
+    return records, {header[at] for at in picked}
+
+
+def _matrix(header, rows, at_sample, report):
+    """Samples as rows, species as columns."""
+    file, cells_of, holds, count = "detections", [], {}, 0
+    known = {name for names in NAMES["samples"].values() for name in names} | QUIET | TOTALS | MEASURES
+    species = [at for at in range(len(header)) if at != at_sample and _plain(header[at]) not in known]
+    covered = set()
+    for line, cells in rows:
+        count += 1
+        sample = cells[at_sample].strip() if at_sample < len(cells) else ""
+        if _plain(sample) in TOTALS:
+            report.add("total_row", file, level="note", row=line)
+            continue
+        covered.add(sample)
+        for at in species:
+            if at < len(cells) and cells[at].strip() and number(cells[at]) is not None:
+                holds[at] = True
+        cells_of += [(line, sample, at, value) for at, value in _amounts(cells, species)]
+        if len(cells_of) > MAX_ROWS:
+            return report.add("too_many_rows", file)
+    if not count:
+        return report.add("no_rows", file)
+    if not holds:
+        return None
+    _explain(header, {"sample_id": at_sample}, file, report, used=holds)
+    report.add("matrix_table", file, level="note", count=len(holds))
+    names = {at: taxon_name({"taxon": header[at].replace(".", " ").strip() if _DOTTED.fullmatch(header[at]) else header[at]}) for at in holds}
+    for _ in [at for at in holds if not names[at]]:
+        report.add("unnamed_rows", file, level="warning")
+    return [(line, {"sample_id": sample, "taxon": names[at], "reads": value}) for line, sample, at, value in cells_of if names.get(at)], covered
+
+
+def read_detections(content: bytes, known, report):
+    """([(line, record)], samples the table covers or None when it can't tell), or None.
+
+    `known`: the sample_ids of the samples file, or None while there is none.
+    """
+    file = "detections"
+    opened = _open(content, file, report)
+    if opened is None:
+        return None
+    header, rows = opened
+    columns = _columns(header, file, report)
+    named = "taxon" in columns or any(rank in columns for rank in RANKS)
+    if header and not header[0] and "sample_id" not in columns:
+        # R leaves the first name empty: row names, which are samples here unless the samples are the columns.
+        if not named and known is not None and known & set(header):
+            columns["taxon"], named = 0, True
+        elif not named:
+            columns["sample_id"] = 0
+    is_wide = named and "sample_id" not in columns and ("reads" not in columns or bool(known and known & set(header)))
+    is_matrix = "sample_id" in columns and not named and "reads" not in columns
+    try:
+        if is_wide:
+            if "reads" in columns:
+                del columns["reads"]
+            return _wide(header, rows, columns, known, report) if _usable(header, columns, file, report, MAX_WIDE) else None
+        if is_matrix and len(header) > 1:
+            if not _usable(header, columns, file, report, MAX_WIDE):
+                return None
+            table = _matrix(header, rows, columns["sample_id"], report)
+            if table is not None or any(p["level"] == "error" for p in report.problems.values() if p["file"] == file):
+                return table
+        missing = [name for name in REQUIRED[file] if name not in columns and not (name == "taxon" and named)]
+        good = _usable(header, columns, file, report)
+        for name in missing:
+            report.add("missing_column", file, column=name)
+        if len(header) <= MAX_COLUMNS:
+            _explain(header, columns, file, report)
+        table, count = [], 0
+        for line, record in _records(rows, header, columns, file, report):
+            count += 1
+            if missing or not good:
+                continue
+            kind = record.get("quantity_type", "")
+            if kind and "read" not in kind.casefold():
+                report.add("not_reads", file, row=line, value=kind)
+            written = record["taxon"] if "taxon" in columns else ""
+            record["taxon"] = taxon_name(record)
+            # An empty cell in the only column that names the fish is a mistake; "Unassigned" is an answer.
+            if not record["taxon"] and (written or any(rank in columns for rank in RANKS)):
+                report.add("unnamed_rows", file, level="warning", row=line)
+                continue
+            table.append((line, record))
+    except csv.Error:
+        return report.add("unreadable", file)
+    if not count:
+        return report.add("no_rows", file)
+    return None if missing or not good else (table, None)
