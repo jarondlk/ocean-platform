@@ -187,11 +187,11 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
       {name === null && <button type="button" className="text-button" onClick={() => setName(data.name)}>{say(locale, "Rename", "名前を変更")}</button>}</header>
     {failed("name")}
     <section className="md-panel" aria-labelledby="md-files"><h2 id="md-files">{say(locale, "Files", "ファイル")}</h2>
-      {draft && <p className="md-muted">{say(locale, "CSV or tab-separated text, up to 10 MB each. List every water sample, including those where nothing was detected.",
-        "CSVまたはタブ区切りテキスト、各10 MBまで。検出がなかった試料も含め、すべての試料を記載してください。")}</p>}
+      {draft && <p className="md-muted">{say(locale, "CSV or tab-separated text, up to 10 MB each. Use the templates, or your own table: common column names are recognised, and samples or species can be columns. List every water sample, including those where nothing was detected.",
+        "CSVまたはタブ区切りテキスト、各10 MBまで。テンプレートのほか、お手持ちの表も使えます。一般的な列名は自動で認識し、試料や種が列になった表も読み取れます。検出がなかった試料も含め、すべての試料を記載してください。")}</p>}
       {ROLES.map(role => { const file = data.files.find(f => f.role === role);
         return <div key={role} className="md-file"><div><strong>{roleName(role, locale)}</strong>
-          <small>{file ? `${file.filename} · ${fileSize(file.bytes)}` : role === "samples" ? say(locale, "One row per water sample", "試料ごとに1行") : say(locale, "One row per sample and species", "試料と種ごとに1行")}</small></div>
+          <small>{file ? `${file.filename} · ${fileSize(file.bytes)}` : role === "samples" ? say(locale, "One row per water sample", "試料ごとに1行") : say(locale, "Species and read counts for each sample", "試料ごとの種とリード数")}</small></div>
           <div className="md-actions">
             {draft && <button type="button" className="text-button" onClick={() => save(`ocean-edna-${role}-template.csv`, ["\ufeff", TEMPLATES[role]])}><Download size={14} aria-hidden="true" />{say(locale, "Template", "テンプレート")}</button>}
             {file && <button type="button" className="text-button" disabled={!!busy} onClick={() => void download(role)}><Download size={14} aria-hidden="true" />{say(locale, "Download", "ダウンロード")}<span className="md-sr"> {roleName(role, locale)}</span></button>}
@@ -234,7 +234,7 @@ function FileButton({ label, hint, disabled, onChange }: { label: string; hint: 
 
 /** What the check understood and what needs fixing. */
 export function Check({ data, locale }: { data: Dataset; locale: Locale }) {
-  const s = data.report.summary, problems = data.report.problems.filter(p => p.code !== "missing_file");
+  const s = data.report.summary, problems = data.report.problems.filter(p => p.code !== "missing_file" && p.level !== "note"), notes = data.report.problems.filter(p => p.level === "note");
   const shown: [string, string][] = [];
   if (s.samples !== undefined) shown.push([say(locale, "Samples", "試料"), count(s.samples)], [say(locale, "Sites", "地点"), count(s.sites)],
     [say(locale, "Dates", "期間"), s.first ? `${day(s.first, locale)} – ${day(s.last, locale)}` : "–"], [say(locale, "With coordinates", "座標あり"), count(s.with_coordinates)], [say(locale, "Controls", "対照"), count(s.controls)]);
@@ -246,6 +246,12 @@ export function Check({ data, locale }: { data: Dataset; locale: Locale }) {
       {p.level === "error" ? <CircleAlert size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
       <div><p><strong>{roleName(p.file, locale)}</strong> {problemText(p, locale)}</p>{p.code !== "needs_time_zone" && p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
     {!problems.length && data.report.ok && <p className="md-good"><CircleCheck size={16} aria-hidden="true" />{say(locale, "No problems found.", "問題は見つかりませんでした。")}</p>}
+    {notes.length > 0 && <details className="md-read"><summary>{say(locale, "How your files were read", "ファイルの読み取り方")}</summary>
+      {ROLES.map(role => { const own = notes.filter(p => p.file === role), columns = own.filter(p => p.code === "read_as"), rest = own.filter(p => p.code !== "read_as");
+        return own.length > 0 && <div key={role}><h3>{roleName(role, locale)}</h3>
+          {rest.length > 0 && <ul>{rest.map((p, i) => <li key={i}>{problemText(p, locale)}{p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</li>)}</ul>}
+          {columns.length > 0 && <table><thead><tr><th scope="col">{say(locale, "Your column", "元の列名")}</th><th scope="col">{say(locale, "Read as", "読み取り先")}</th></tr></thead>
+            <tbody>{columns.map((p, i) => <tr key={i}><td>{p.column === "–" ? say(locale, "First column (no name)", "最初の列（名前なし）") : p.column}</td><td>{p.to}</td></tr>)}</tbody></table>}</div>; })}</details>}
   </section>;
 }
 

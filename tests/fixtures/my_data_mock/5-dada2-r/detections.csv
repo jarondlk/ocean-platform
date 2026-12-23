@@ -1,0 +1,6 @@
+,Kingdom,Phylum,Class,Order,Family,Genus,Species,MK01,MK02,MK03,MK04,MK05,MK06,MKNC1
+ASV1,Eukaryota,Chordata,Actinopteri,Clupeiformes,Engraulidae,Engraulis,japonicus,1520,90,0,340,0,12,4
+ASV2,Eukaryota,Chordata,Actinopteri,Mugiliformes,Mugilidae,Mugil,cephalus,310,0,45,0,0,0,0
+ASV3,Eukaryota,Chordata,Actinopteri,Spariformes,Sparidae,Acanthopagrus,schlegelii,0,220,18,0,0,77,0
+ASV4,Eukaryota,Chordata,Actinopteri,Tetraodontiformes,Tetraodontidae,Takifugu,NA,0,0,61,150,0,0,0
+ASV9,NA,NA,NA,NA,NA,NA,NA,5,0,0,0,2,0,0

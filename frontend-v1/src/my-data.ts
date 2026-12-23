@@ -6,7 +6,7 @@ import templates from "./my-data-templates.json" with { type: "json" };
 export type Role = "samples" | "detections";
 export const ROLES: readonly Role[] = ["samples", "detections"];
 export const TEMPLATES: Readonly<Record<Role, string>> = templates;
-export type Problem = { code: string; level: "error" | "warning"; file: Role; column?: string; count: number; examples: { row: number; value?: string }[] };
+export type Problem = { code: string; level: "error" | "warning" | "note"; file: Role; column?: string; to?: string; count: number; examples: { row: number; value?: string }[] };
 export type Summary = { samples?: number; sites?: number; controls?: number; with_coordinates?: number; first?: string | null; last?: string | null;
   detections?: number; taxa?: number; reads?: number; samples_without_detections?: number };
 export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
@@ -89,7 +89,7 @@ export function problemText(problem: Problem, locale: Locale): string {
     unreadable: ["This file couldn't be read as a table. Save it as CSV (UTF-8) and try again.", "表として読み取れませんでした。CSV（UTF-8）で保存して、もう一度お試しください。"],
     no_rows: ["This file has no rows below its column names.", "列名の下にデータの行がありません。"],
     too_many_rows: ["This file has more than 300,000 rows. Split it into smaller datasets.", "30万行を超えています。複数のデータセットに分けてください。"],
-    too_many_columns: ["This file has more than 60 columns. Use the template's layout: one row per sample and species.", "60列を超えています。テンプレートのとおり、試料と種ごとに1行にしてください。"],
+    too_many_columns: ["This file has too many columns: up to 60, or 3,000 when each sample or species has its own column.", "列が多すぎます。上限は60列、試料または種ごとに列がある表では3,000列です。"],
     missing_column: [`The column “${column}” is missing.`, `「${column}」列がありません。`],
     duplicate_column: [`The column “${column}” appears more than once.`, `「${column}」列が重複しています。`],
     ignored_column: [`The column “${column}” isn't used.`, `「${column}」列は使用されません。`],
@@ -108,6 +108,21 @@ export function problemText(problem: Problem, locale: Locale): string {
     duplicate_detection: [`${rows} repeating the same sample and species.`, `同じ試料と種の組み合わせが重複している行：${c}行`],
     no_empty_samples: ["Every sample has a detection. If some samples had none, add them to the samples file: leaving them out makes every species look more common than it is.",
       "すべての試料で検出があります。検出がなかった試料がある場合は、試料ファイルに加えてください。含めないと、どの種も実際より多く見えてしまいます。"],
+    unknown_sample_column: [column === "…" ? `${c} more columns of numbers don't match any sample_id in the samples file.` : `The column “${column}” holds numbers but isn't a sample_id in the samples file. Add the sample there, or remove the column.`,
+      column === "…" ? `ほかにも、試料ファイルのsample_idと一致しない数値の列が${c}列あります。` : `「${column}」列には数値がありますが、試料ファイルのsample_idと一致しません。試料を追加するか、列を削除してください。`],
+    no_sample_columns: ["No column matches a sample_id in the samples file. The names must be written the same way in both files.", "試料ファイルのsample_idと一致する列がありません。両方のファイルで同じ表記にしてください。"],
+    not_reads: [`${rows} with an amount that isn't a number of reads. Only read counts can be used.`, `リード数ではない量の行：${c}行。使用できるのはリード数だけです。`],
+    unnamed_rows: [`${n(count, "1 row or column", "# rows or columns")} without a species or group name, such as “Unassigned”. Left out.`, `種名や分類群名がない行または列（「Unassigned」など）：${c}件。除外しました。`],
+    maybe_control: [`${n(count, "1 sample looks", "# samples look")} like a blank or control but ${count === 1 ? "isn't" : "aren't"} marked as one. If so, add an is_control column with “yes”: otherwise ${count === 1 ? "it counts" : "they count"} as ${count === 1 ? "a water sample" : "water samples"}.`,
+      `ブランクや対照のように見えますが、そう記載されていない試料：${c}件。対照の場合は、is_control列に「yes」と記入してください。記入しないと、通常の試料として数えます。`],
+    sample_not_covered: [`${n(count, "1 sample has", "# samples have")} no column or row in the detections file, so ${count === 1 ? "it counts" : "they count"} as having no detections. Check that this is right.`, `検出ファイルに列または行がない試料：${c}件。検出なしとして数えます。正しいか確認してください。`],
+    title_row: ["Text above the column names was skipped.", "列名より上の行は読み飛ばしました。"],
+    total_row: ["Rows of totals were left out.", "合計の行は除外しました。"],
+    read_as: [`“${column}” was read as ${problem.to}.`, `「${column}」を${problem.to}として読み取りました。`],
+    read_as_control: [`${n(count, "1 sample was read as a control", "# samples were read as controls")} from the sample type.`, `試料の種類から対照として読み取った試料：${c}件`],
+    wide_table: [`Read as a table with one column per sample (${c}).`, `試料ごとに1列の表として読み取りました（${c}列）。`],
+    matrix_table: [`Read as a table with one column per species (${c}).`, `種ごとに1列の表として読み取りました（${c}列）。`],
+    combined_rows: [`Rows with the same name were added together for ${n(count, "1 name", "# names")}.`, `同じ名前の行を合計しました：${c}件`],
   };
   const found = text[code] ?? ["Something in this file needs a look.", "このファイルに確認が必要な点があります。"];
   return found[locale === "en" ? 0 : 1];

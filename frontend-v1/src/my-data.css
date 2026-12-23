@@ -76,3 +76,11 @@
 .my-data .button:disabled, .my-data .text-button:disabled { opacity: .5; cursor: not-allowed; }
 .md-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 720px) { .md-heading h1 { font-size: 24px; } }
+.md-read { margin-top: 14px; font-size: 13px; }
+.md-read summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+.md-read h3 { margin: 12px 0 6px; font-size: 13px; font-weight: 550; }
+.md-read ul { margin: 0 0 8px; padding-left: 18px; line-height: 1.55; }
+.md-read small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.md-read table { border-collapse: collapse; }
+.md-read th, .md-read td { padding: 4px 24px 4px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.md-read th { color: var(--muted); font-size: 12px; }

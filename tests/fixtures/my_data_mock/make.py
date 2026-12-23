@@ -1,0 +1,96 @@
+"""Write one made-up survey in the layouts eDNA tools and laboratories commonly produce.
+
+MOCK DATA: every sample, date, count and place name is invented. The survey is the same in each folder,
+so reading any of them must give the same result (tests/test_user_data_layouts.py).
+Run `python tests/fixtures/my_data_mock/make.py` after a change.
+"""
+import csv
+import io
+from pathlib import Path
+
+HERE = Path(__file__).parent
+# id, site, date, time (Japan), lat, lon, water temperature, control
+SAMPLES = [
+    ("MK01", "Mock Bay", (2024, 6, 1), "09:30", 38.31, 141.52, 16.2, False), ("MK02", "Mock Bay", (2024, 6, 15), "10:05", 38.31, 141.52, 17.9, False),
+    ("MK03", "Mock Bay", (2024, 7, 1), "09:40", 38.31, 141.52, 20.4, False), ("MK04", "Mock Cape", (2024, 6, 1), "13:10", 38.25, 141.60, 16.8, False),
+    ("MK05", "Mock Cape", (2024, 6, 15), "13:30", 38.25, 141.60, 18.1, False), ("MK06", "Mock Cape", (2024, 7, 1), "14:00", 38.25, 141.60, 20.9, False),
+    ("MKNC1", "Mock Bay", (2024, 6, 1), "15:00", 38.31, 141.52, None, True),
+]
+IDS = [s[0] for s in SAMPLES]
+# class, order, family, genus, species epithet, Japanese name: reads in each sample (MK05 has none)
+FISH = [
+    ("Actinopteri", "Clupeiformes", "Engraulidae", "Engraulis", "japonicus", "カタクチイワシ", (1520, 90, 0, 340, 0, 12, 4)),
+    ("Actinopteri", "Mugiliformes", "Mugilidae", "Mugil", "cephalus", "ボラ", (310, 0, 45, 0, 0, 0, 0)),
+    ("Actinopteri", "Spariformes", "Sparidae", "Acanthopagrus", "schlegelii", "クロダイ", (0, 220, 18, 0, 0, 77, 0)),
+    ("Actinopteri", "Tetraodontiformes", "Tetraodontidae", "Takifugu", "", "トラフグ属", (0, 0, 61, 150, 0, 0, 0)),
+]
+name = lambda f: f"{f[3]} {f[4]}".strip()  # noqa: E731
+iso = lambda d: "%04d-%02d-%02d" % d  # noqa: E731
+
+
+def write(folder, file, rows, *, tab=False, encoding="utf-8", title=()):
+    text = io.StringIO()
+    csv.writer(text, delimiter="\t" if tab else ",", lineterminator="\r\n").writerows([*title, *rows])
+    (HERE / folder).mkdir(exist_ok=True)
+    (HERE / folder / file).write_bytes(text.getvalue().encode(encoding))
+
+
+def blank(value):
+    return "" if value is None else value
+
+
+# 1. OCEAN's own template: the reference for the others.
+write("1-template", "samples.csv", [["sample_id", "site", "collected_at", "lat", "lon", "water_temp_c", "is_control"]] + [
+    [i, s, f"{iso(d)} {t}", a, o, blank(w), "yes" if c else "no"] for i, s, d, t, a, o, w, c in SAMPLES])
+write("1-template", "detections.csv", [["sample_id", "taxon", "reads"]] + [[i, name(f), n] for f in FISH for i, n in zip(IDS, f[6]) if n])
+
+# 2. A laboratory's spreadsheet: a title line, species as rows, samples as columns, totals.
+write("2-lab-table", "samples.csv", [["Sample", "Station", "Sampling date", "Time", "Latitude", "Longitude", "Water temp (°C)", "Sample type", "Remarks"]] + [
+    [i, s, "%d/%d/%d" % d, t, a, o, blank(w), "Negative control" if c else "Sample", ""] for i, s, d, t, a, o, w, c in SAMPLES],
+    title=[["MOCK survey 2024"]])
+write("2-lab-table", "detections.csv", [["Family", "Species", *IDS, "Total"]] + [[f[2], name(f), *f[6], sum(f[6])] for f in FISH]
+      + [["", "Total", *(sum(f[6][k] for f in FISH) for k in range(7)), sum(sum(f[6]) for f in FISH)]], title=[["MOCK MiFish read counts"]])
+
+# 3. The same in Japanese, saved by Excel (Shift-JIS), with empty cells for zero.
+write("3-japanese-table", "samples.csv", [["試料番号", "調査地点", "採水日", "採水時刻", "緯度", "経度", "水温(℃)", "試料区分"]] + [
+    [i, s, "%d年%d月%d日" % d, t, a, o, blank(w), "陰性対照" if c else "試料"] for i, s, d, t, a, o, w, c in SAMPLES], encoding="cp932")
+write("3-japanese-table", "detections.csv", [["科名", "和名", "学名", *IDS, "合計"]] + [[f[2], f[5], name(f), *(n or "" for n in f[6]), sum(f[6])] for f in FISH], encoding="cp932")
+
+# 4. A BIOM table exported to text (QIIME 2): sequence variants as rows, the taxonomy as one text column.
+def lineage(f):
+    ranks = ("d__Eukaryota", "p__Chordata", "c__" + f[0], "o__" + f[1], "f__" + f[2], "g__" + f[3], "s__" + (f"{f[3]}_{f[4]}" if f[4] else ""))
+    return "; ".join(ranks)
+
+
+rows = []
+for k, f in enumerate(FISH):  # each fish has two variants, whose reads add up to the survey's
+    rows += [[f"mock{2 * k:030x}", *(n - n // 3 for n in f[6]), lineage(f)], [f"mock{2 * k + 1:030x}", *(n // 3 for n in f[6]), lineage(f)]]
+rows.append(["mock" + "f" * 30, 7, 0, 0, 3, 9, 0, 0, "Unassigned"])
+write("4-biom-export", "samples.tsv", [["sample-id", "site", "collection-date", "latitude", "longitude", "sample-type"], ["#q2:types"] + ["categorical"] * 2 + ["numeric"] * 2 + ["categorical"]] + [
+    [i, s, f"{iso(d)}T{t}:00", a, o, "blank" if c else "sample"] for i, s, d, t, a, o, w, c in SAMPLES], tab=True)
+write("4-biom-export", "detections.tsv", [["#OTU ID", *IDS, "taxonomy"], *rows], tab=True, title=[["# Constructed from biom file"]])
+
+# 5. DADA2's taxa table joined to its counts in R: one column per rank, the species as its second word, NA for unknown.
+rows = [["", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species", *IDS]]
+for k, f in enumerate(FISH):
+    rows.append([f"ASV{k + 1}", "Eukaryota", "Chordata", *f[:4], f[4] or "NA", *f[6]])
+rows.append(["ASV9", *["NA"] * 7, 5, 0, 0, 0, 2, 0, 0])
+write("5-dada2-r", "samples.csv", [["", "sample_name", "location", "date", "lat", "long", "control"]] + [
+    [k + 1, i, s, f"{iso(d)} {t}", a, o, "TRUE" if c else "FALSE"] for k, (i, s, d, t, a, o, w, c) in enumerate(SAMPLES)])
+write("5-dada2-r", "detections.csv", rows)
+
+# 6. Darwin Core, as published to GBIF and OBIS: long, with standard names. Times carry their zone.
+write("6-darwin-core", "samples.csv", [["eventID", "locality", "eventDate", "decimalLatitude", "decimalLongitude", "sampleType", "countryCode"]] + [
+    [i, s, f"{iso(d)}T{t}:00+09:00", a, o, "negative control" if c else "environmental sample", "JP"] for i, s, d, t, a, o, w, c in SAMPLES])
+write("6-darwin-core", "detections.csv", [["occurrenceID", "eventID", "basisOfRecord", "scientificName", "family", "genus", "organismQuantity", "organismQuantityType"]] + [
+    [f"mock:{i}:{k}", i, "MaterialSample", name(f), f[2], f[3], n, "DNA sequence reads"] for k, f in enumerate(FISH) for i, n in zip(IDS, f[6]) if n])
+
+# 7. A community matrix from R (as used by vegan): samples as rows, fish as columns, R's dots for spaces.
+write("7-community-matrix", "samples.csv", [["Sample ID", "Site name", "Date", "Time", "Lat", "Lon", "Is control"]] + [
+    [i, s, "%04d%02d%02d" % d, t, a, o, int(c)] for i, s, d, t, a, o, w, c in SAMPLES])
+write("7-community-matrix", "detections.csv", [["", *(name(f).replace(" ", ".") for f in FISH)]] + [[i, *(f[6][k] for f in FISH)] for k, i in enumerate(IDS)])
+
+# 8. Mistakes that must be explained, not guessed at: an unlisted sample, text for a count, day/month dates, an unmarked blank.
+write("8-mistakes", "samples.csv", [["sample", "station", "date", "time"]] + [
+    [i.replace("MKNC1", "Blank1"), s, "%02d/%02d/%04d" % (d[2], d[1], d[0]) if i == "MK02" else iso(d), t] for i, s, d, t, *_ in SAMPLES if i != "MK06"])
+write("8-mistakes", "detections.csv", [["Species", *IDS[:6]]] + [[name(f), *("many" if n == 220 else n for n in f[6][:6])] for f in FISH])

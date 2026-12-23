@@ -1,0 +1,13 @@
+occurrenceID,eventID,basisOfRecord,scientificName,family,genus,organismQuantity,organismQuantityType
+mock:MK01:0,MK01,MaterialSample,Engraulis japonicus,Engraulidae,Engraulis,1520,DNA sequence reads
+mock:MK02:0,MK02,MaterialSample,Engraulis japonicus,Engraulidae,Engraulis,90,DNA sequence reads
+mock:MK04:0,MK04,MaterialSample,Engraulis japonicus,Engraulidae,Engraulis,340,DNA sequence reads
+mock:MK06:0,MK06,MaterialSample,Engraulis japonicus,Engraulidae,Engraulis,12,DNA sequence reads
+mock:MKNC1:0,MKNC1,MaterialSample,Engraulis japonicus,Engraulidae,Engraulis,4,DNA sequence reads
+mock:MK01:1,MK01,MaterialSample,Mugil cephalus,Mugilidae,Mugil,310,DNA sequence reads
+mock:MK03:1,MK03,MaterialSample,Mugil cephalus,Mugilidae,Mugil,45,DNA sequence reads
+mock:MK02:2,MK02,MaterialSample,Acanthopagrus schlegelii,Sparidae,Acanthopagrus,220,DNA sequence reads
+mock:MK03:2,MK03,MaterialSample,Acanthopagrus schlegelii,Sparidae,Acanthopagrus,18,DNA sequence reads
+mock:MK06:2,MK06,MaterialSample,Acanthopagrus schlegelii,Sparidae,Acanthopagrus,77,DNA sequence reads
+mock:MK03:3,MK03,MaterialSample,Takifugu,Tetraodontidae,Takifugu,61,DNA sequence reads
+mock:MK04:3,MK04,MaterialSample,Takifugu,Tetraodontidae,Takifugu,150,DNA sequence reads

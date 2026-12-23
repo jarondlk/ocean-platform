@@ -13,17 +13,21 @@ test("page addresses round-trip and anything unexpected opens the list", () => {
 });
 
 test("every code the check can report has its own words in both languages", () => {
-  const source = readFileSync(new URL("../../api/user_data_checks.py", import.meta.url), "utf8");
+  const source = ["checks", "layouts"].map(name => readFileSync(new URL(`../../api/user_data_${name}.py`, import.meta.url), "utf8")).join("\n");
   const codes = new Set([...source.matchAll(/report\.add\("([a-z_]+)"/g), ...source.matchAll(/None, "([a-z_]+)"/g)].map(m => m[1]));
-  assert.ok(codes.size > 18, String(codes.size));
+  assert.ok(codes.size > 32, String(codes.size));
   for (const code of codes) for (const locale of ["en", "ja"] as const) {
-    const text = problemText({ code, level: "error", file: "samples", column: "reads", count: 2, examples: [] }, locale);
+    const text = problemText({ code, level: "error", file: "samples", column: "reads", to: "site", count: 2, examples: [] }, locale);
     assert.doesNotMatch(text, /needs a look|確認が必要な点/, code); assert.doesNotMatch(text, /undefined|#/, code);
   }
   assert.match(problemText({ code: "new_code", level: "error", file: "samples", count: 1, examples: [] }, "en"), /needs a look/);
 });
 
 test("problems count rows and point at examples", () => {
+  const read: Problem = { code: "read_as", level: "note", file: "samples", column: "Station", to: "site", count: 1, examples: [] };
+  assert.equal(problemText(read, "en"), "“Station” was read as site."); assert.equal(problemText(read, "ja"), "「Station」をsiteとして読み取りました。");
+  const stray: Problem = { code: "unknown_sample_column", level: "error", file: "detections", column: "…", count: 7, examples: [] };
+  assert.match(problemText(stray, "en"), /^7 more columns/); assert.match(problemText({ ...stray, column: "S9" }, "en"), /“S9”/);
   const problem: Problem = { code: "bad_reads", level: "error", file: "detections", count: 1200, examples: [{ row: 3, value: "1.5" }, { row: 9 }] };
   assert.match(problemText(problem, "en"), /^1,200 rows/); assert.match(problemText({ ...problem, count: 1 }, "en"), /^1 row where/);
   assert.equal(examplesText(problem, "en"), "Rows 3 (1.5), 9…"); assert.equal(examplesText({ ...problem, count: 1, examples: [{ row: 3 }] }, "en"), "Row 3");

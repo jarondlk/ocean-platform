@@ -9,25 +9,27 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from api.user_data_checks import TRUE, _number, _Report, _table, parse_time
+from api.user_data_checks import TRUE, _number, _Report, parse_time
+from api.user_data_layouts import read_detections, read_samples
 
 MAX_TAXA = 2000  # as for OCEAN's sites; the page says when a list is cut short
 
 
 def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[str, dict]) -> dict | None:
     """`names`: {name as written: OCEAN's row for it}. None when the site has no water samples."""
-    samples, detections = _table(files["samples"], "samples", _Report()), _table(files["detections"], "detections", _Report())
-    if samples is None or detections is None:
+    samples = read_samples(files["samples"], _Report())
+    detections = samples and read_detections(files["detections"], {record["sample_id"] for _, record in samples}, _Report())
+    if not detections:
         return None
     days, projects = {}, set()
-    for _, record in samples[1]:
+    for _, record in samples:
         if record.get("site") == site and record.get("is_control", "").lower() not in TRUE:
             days[record["sample_id"]] = parse_time(record["collected_at"], zone)[0]
             projects.add(record.get("project", ""))
     if not days or None in days.values():
         return None
     found, info, unmatched = defaultdict(set), {}, set()
-    for _, record in detections[1]:
+    for _, record in detections[0]:
         if record["sample_id"] in days and (_number(record["reads"]) or 0) > 0:
             known = names.get(record["taxon"])
             # An unmatched name never merges with OCEAN's, even when it is spelled the same after a change of answer.
