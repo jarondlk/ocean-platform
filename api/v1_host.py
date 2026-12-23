@@ -50,7 +50,9 @@ from orchestration.catalogue_service import CatalogueService, FrozenCatalogueRes
 MIGRATION_HEAD = '20261203_0023'
 # Earlier heads are still accepted so this API can roll out before a migration
 # runs: before 0022 saved chats report unavailable, before 0023 administration does.
-ACCEPTED_HEADS = frozenset({'20261027_0021', '20261202_0022', MIGRATION_HEAD})
+# 0024 only adds two tables this version never reads. Accepting it lets the site go back
+# to this version after that change; without it, the API would refuse to start.
+ACCEPTED_HEADS = frozenset({'20261027_0021', '20261202_0022', MIGRATION_HEAD, '20261223_0024'})
 MAX_REQUEST_BYTES = 1024 * 1024
 READ_POST_PATHS = frozenset({
     '/catalogue/snapshots', '/catalogue/overview', '/catalogue/list', '/catalogue/open',
