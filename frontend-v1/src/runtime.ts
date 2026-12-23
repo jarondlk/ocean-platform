@@ -2,13 +2,13 @@
 export const RUNTIME_VERSION = "ocean-v1-runtime-v1" as const;
 export const MODE_VERSION = "ocean-v1-mode-v1" as const;
 export const MAX_RUNTIME_BYTES = 64 * 1024;
-export const RUNTIME_DESTINATIONS = ["research", "catalogue", "tools", "settings", "administration", "feedback", "about"] as const;
+export const RUNTIME_DESTINATIONS = ["research", "catalogue", "data", "tools", "settings", "administration", "feedback", "about"] as const;
 export type RuntimeDestination = typeof RUNTIME_DESTINATIONS[number];
 /** "home" is a page of the app, not a server capability. */
 export type ShellDestination = RuntimeDestination | "admin" | "home";
 export type RuntimeMode = "service" | "synthetic-preview";
 export const REQUIRED_PERMISSIONS: Readonly<Record<RuntimeDestination, readonly string[]>> = Object.freeze({
-  research: Object.freeze(["chat:use", "data:read"]), catalogue: Object.freeze(["data:read"]), tools: Object.freeze(["data:read"]),
+  research: Object.freeze(["chat:use", "data:read"]), catalogue: Object.freeze(["data:read"]), data: Object.freeze(["data:upload"]), tools: Object.freeze(["data:read"]),
   settings: Object.freeze(["profile:read"]), administration: Object.freeze(["users:manage"]),
   feedback: Object.freeze(["feedback:write"]), about: Object.freeze(["profile:read"]),
 });
@@ -178,7 +178,7 @@ export function capabilityReady(bootstrap: RuntimeBootstrap, destination: Runtim
   return routeAccessible(bootstrap, destination) && getCapability(bootstrap, destination)?.status === "ready";
 }
 const paths: Record<ShellDestination, string> = {
-  research: "/?view=research", catalogue: "/?view=catalogue", tools: "/?view=tools", settings: "/?view=settings",
+  research: "/?view=research", catalogue: "/?view=catalogue", data: "/?view=data", tools: "/?view=tools", settings: "/?view=settings",
   administration: "/admin", admin: "/admin", feedback: "/feedback", about: "/about", home: "/",
 };
 export function destinationPath(destination: RuntimeDestination | ShellDestination): string {
@@ -191,7 +191,7 @@ export function destinationFromPath(pathname: string, fallback: ShellDestination
 export function destinationFromLocation(pathname: string, search: string, fallback: ShellDestination = "research"): ShellDestination {
   if (pathname !== "/") return destinationFromPath(pathname, fallback);
   const view = new URLSearchParams(search).get("view");
-  return ["research", "catalogue", "tools", "settings"].includes(view ?? "") ? view as ShellDestination : fallback;
+  return ["research", "catalogue", "data", "tools", "settings"].includes(view ?? "") ? view as ShellDestination : fallback;
 }
 
 /** JSON.parse validates syntax; this bounded second pass rejects duplicate keys. */

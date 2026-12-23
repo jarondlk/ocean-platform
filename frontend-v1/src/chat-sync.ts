@@ -1,10 +1,10 @@
 /** Calls to the account's saved-chat service. Each returns a plain result; none throws. */
-import { VERSION, type Chat, type ChatSummary, type StoredMessage } from "./chat-store";
+import { CHAT_FORMAT, VERSION, type Chat, type ChatSummary, type StoredMessage } from "./chat-store";
 import { withinBudget } from "./answer-figures.ts";
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const BASE = "/research/assistant/chats/";
-export type SyncFailure = "access" | "unavailable" | "too_many" | "too_large";
+export type SyncFailure = "access" | "unavailable" | "too_many" | "too_large" | "newer_format";
 
 async function call(fetcher: Fetcher, name: string, body: unknown): Promise<{ ok: true; value: any } | { ok: false; reason: SyncFailure; status: number }> {
   let response: Response;
@@ -37,6 +37,8 @@ export async function getChat(fetcher: Fetcher, id: string) {
   const result = await call(fetcher, "get", { id });
   if (!result.ok) return result;
   const chat = summary(result.value?.chat);
+  // Saved by a newer page: showing it here could drop parts of it, and a later save would lose them.
+  if (chat && Number(result.value.chat.format ?? 1) > CHAT_FORMAT) return { ok: false as const, reason: "newer_format" as const, status: 200 };
   return chat ? { ok: true as const, chat: { ...chat, messages: (result.value.chat.messages ?? []) as StoredMessage[] } }
     : { ok: false as const, reason: "unavailable" as const, status: 200 };
 }

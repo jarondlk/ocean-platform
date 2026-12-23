@@ -7,9 +7,10 @@ import { CatalogueHome } from "./catalogue-home";
 import { catalogueMode, type CatalogueMode } from "./catalogue-summary";
 import { createCatalogueClient } from "./catalogue-service";
 import { EdnaCompare } from "./edna-compare-page";
+import type { MyDataClient } from "./my-data";
 import { EdnaSite, EdnaSites, EdnaTaxa, EdnaTaxon } from "./edna-pages";
 
-export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (question: string) => void }) {
+export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (question: string) => void; mine?: MyDataClient }) {
   const client = useMemo(() => props.client ?? createCatalogueClient(), [props.client]);
   const [mode, setMode] = useState<CatalogueMode | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
@@ -26,13 +27,13 @@ export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (questio
     window.scrollTo?.(0, 0);
   }, []);
   if (mode === null) return null;
-  const { onAsk: _onAsk, ...browserProps } = props;
+  const { onAsk: _onAsk, mine, ...browserProps } = props;
   return <div ref={anchor} style={{ display: "contents" }}>{mode.kind === "home" ? <CatalogueHome client={client} locale={props.locale} go={go} />
     : mode.kind === "dataset" ? <CatalogueDataset key={mode.id} client={client} locale={props.locale} id={mode.id} snapshotId={mode.snapshotId} go={go} />
-    : mode.kind === "sites" ? <EdnaSites client={client} locale={props.locale} go={go} />
-    : mode.kind === "site" ? <EdnaSite key={mode.id} client={client} locale={props.locale} go={go} id={mode.id} onAsk={props.onAsk} />
+    : mode.kind === "sites" ? <EdnaSites client={client} mine={mine} locale={props.locale} go={go} />
+    : mode.kind === "site" ? <EdnaSite key={mode.id} client={client} mine={mine} locale={props.locale} go={go} id={mode.id} onAsk={props.onAsk} />
     : mode.kind === "taxa" ? <EdnaTaxa client={client} locale={props.locale} go={go} />
-    : mode.kind === "taxon" ? <EdnaTaxon key={mode.name} client={client} locale={props.locale} go={go} name={mode.name} onAsk={props.onAsk} />
-    : mode.kind === "compare" ? <EdnaCompare key={mode.of} client={client} locale={props.locale} go={go} of={mode.of} a={mode.a} b={mode.b} />
+    : mode.kind === "taxon" ? <EdnaTaxon key={mode.name} client={client} mine={mine} locale={props.locale} go={go} name={mode.name} onAsk={props.onAsk} />
+    : mode.kind === "compare" ? <EdnaCompare key={mode.of} client={client} mine={mine} locale={props.locale} go={go} of={mode.of} a={mode.a} b={mode.b} />
     : <CatalogueBrowser {...browserProps} client={client} onOverview={() => go("/?view=catalogue")} />}</div>;
 }

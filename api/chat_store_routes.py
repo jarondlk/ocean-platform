@@ -5,7 +5,7 @@ person's own rows: the key is (user_id, chat_id) and user_id always comes from
 the verified identity, never from the request.
 
 - /research/assistant/chats/list   {}                      -> {"chats": [summary...]}
-- /research/assistant/chats/get    {"id"}                  -> {"chat": chat}
+- /research/assistant/chats/get    {"id"}                  -> {"chat": chat with "format"}
 - /research/assistant/chats/save   {chat}                  -> {"saved": bool, "chat": summary}
 - /research/assistant/chats/delete {"id"}                  -> {"deleted": bool}
 
@@ -16,6 +16,13 @@ the browser keeps its own copy as a new chat. Device clocks play no part.
 A save without `base` (from an older page) is ignored (saved=false) when the
 stored copy was changed more recently, so an older device cannot overwrite
 newer messages.
+
+`format` says how a chat's messages are written, so new kinds of content can be
+added safely. Format 1 is stored as a plain list, as it always was; a later format
+is stored as {"format": n, "messages": [...]}. This code reads both but writes only
+format 1: readers must be live, and stay the rollback target, before anything writes
+a new format. A save in an older format never replaces a chat stored in a newer one;
+the browser keeps its own copy instead.
 """
 from __future__ import annotations
 
@@ -39,6 +46,7 @@ PATHS = frozenset({"/research/assistant/chats/" + name for name in ("list", "get
 MAX_CHATS = 200
 MAX_MESSAGES = 60
 MAX_MESSAGES_JSON = 600_000
+FORMAT = 1  # the newest message format this API accepts in a save
 CHAT_ID = r"^[a-z0-9][a-z0-9-]{1,47}$"
 VERSION = r"^[0-9a-f]{16}$"
 
@@ -124,6 +132,7 @@ class ChatBody(_Strict):
     updated: int = Field(ge=0, le=2**53)
     messages: list[StoredMessage] = Field(max_length=MAX_MESSAGES)
     base: Optional[str] = Field(default=None, pattern=VERSION)  # version this copy was based on
+    format: int = Field(default=1, ge=1, le=FORMAT)
 
 
 class Empty(_Strict):
@@ -132,6 +141,12 @@ class Empty(_Strict):
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
+
+
+def _read(messages_json: str) -> tuple[int, list]:
+    """The stored message format and messages; a plain list is format 1."""
+    stored = json.loads(messages_json)
+    return (stored["format"], stored["messages"]) if isinstance(stored, dict) else (1, stored)
 
 
 def _version(row: AssistantChat) -> str:
@@ -189,7 +204,8 @@ async def get_chat(request: Request):
         row = session.get(AssistantChat, (user_id, body.id))
         if row is None:
             return _error(404, "not_found", "This chat is not saved")
-        return {"chat": {**_summary(row), "messages": json.loads(row.messages_json)}}
+        stored_format, messages = _read(row.messages_json)
+        return {"chat": {**_summary(row), "format": stored_format, "messages": messages}}
     return await _threaded(request, work)
 
 
@@ -211,6 +227,8 @@ async def save_chat(request: Request):
                 return _error(409, "too_many_chats", f"Up to {MAX_CHATS} chats can be saved; delete some first")
             row = AssistantChat(user_id=user_id, chat_id=body.id)
             session.add(row)
+        elif _read(row.messages_json)[0] > body.format:
+            return {"saved": False, "conflict": True, "chat": _summary(row)}
         elif body.base is not None:
             if _version(row) != body.base:
                 return {"saved": False, "conflict": True, "chat": _summary(row)}

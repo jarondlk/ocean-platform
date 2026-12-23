@@ -26,6 +26,7 @@ VERSION = "ocean-v1-runtime-v1"
 REQUIRED_PERMISSIONS = MappingProxyType({
     "research": ("chat:use", "data:read"),
     "catalogue": ("data:read",),
+    "data": ("data:upload",),
     "tools": ("data:read",),
     "settings": ("profile:read",),
     "administration": ("users:manage",),
@@ -36,6 +37,7 @@ DEFERRED_REASONS = MappingProxyType({
     "research": "The data assistant is unavailable.",
     "catalogue": "The configured catalogue browser services are unavailable.",
     "tools": "Specialist tools are not integrated in this shell stage.",
+    "data": "Your own data is unavailable.",
     "administration": "Administration is unavailable.",
     "feedback": "V1 feedback persistence is not integrated in this shell stage.",
 })
@@ -62,7 +64,7 @@ class V1RuntimeConfiguration:
             for value in values.values()
         ):
             raise ValueError("Explicit known capability states required")
-        if any(values[name] == "ready" for name in DEFERRED_REASONS if name not in {"catalogue", "research", "administration"}):
+        if any(values[name] == "ready" for name in DEFERRED_REASONS if name not in {"catalogue", "research", "administration", "data"}):
             raise ValueError("Unintegrated workflows cannot be enabled by configuration")
         object.__setattr__(self, "capabilities", MappingProxyType(values))
 

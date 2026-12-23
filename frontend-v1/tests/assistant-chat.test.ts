@@ -5,6 +5,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import * as myData from "../src/my-data.ts";
 
 const require = createRequire(import.meta.url);
 function load(file: string, deps: Record<string, unknown> = {}) {
@@ -18,7 +19,7 @@ const ednaModel = load("edna-model.ts");
 const figures = load("answer-figures.ts", { "./edna-model.ts": ednaModel });
 const figureView = load("answer-figures-view.tsx", { "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel }), "./edna-model": ednaModel, "./answer-figures": figures });
 const store = load("chat-store.ts");
-const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
+const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./my-data": myData, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
@@ -44,7 +45,22 @@ test("stream reader splits events across chunk boundaries", async () => {
 });
 test("every assistant tool has a plain label in both languages", () => {
   const tools = /TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/tools.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
-  for (const name of tools) for (const locale of ["en", "ja"]) assert.notEqual(chat.toolLabel(name, locale), name, `${name} ${locale}`);
+  const own = /OWN_TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
+  assert.equal(own.length, 5);
+  for (const name of [...tools, ...own]) for (const locale of ["en", "ja"]) assert.notEqual(chat.toolLabel(name, locale), name, `${name} ${locale}`);
+});
+test("a person's own dataset is named as theirs among the sources", () => {
+  const id = "a".repeat(32), sources = [{ name: "ANEMONE", url: "https://db.anemone.bio/", id: "anemone" }, { name: "ANEMONE", url: null, id: `my-data-${id}` }];
+  for (const locale of ["en", "ja"]) {
+    const out = renderToStaticMarkup(React.createElement(chat.AnswerSources, { sources, locale }));
+    assert.match(out, locale === "en" ? /Your data: <a/ : /自分のデータ：<a/);
+    assert.match(out, new RegExp(`view=data&amp;dataset=${id}`)); assert.equal(out.match(/assistant-source-record/g)!.length, 1);
+  }
+});
+test("the chat says which own datasets it can use, and nothing when there are none", () => {
+  const show = (datasets: object[]) => renderToStaticMarkup(React.createElement(chat.OwnInUse, { datasets, locale: "en" }));
+  assert.equal(show([]), ""); assert.match(show([{ id: "a".repeat(32), name: "Survey" }]), /can also use your data: <a[^>]*>Survey</);
+  assert.match(show([{ id: "a", name: "A" }, { id: "b", name: "B" }]), />2 datasets</);
 });
 test("empty chat shows examples and the review note; without a session the box is disabled", () => {
   const out = renderToStaticMarkup(React.createElement(chat.AssistantChat, { locale: "en", userId: "a" }));
@@ -79,4 +95,13 @@ test("answer figures draw the tool counts with labels in both languages", () => 
   const ja = renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures([share]), locale: "ja" }));
   assert.match(ja, /6月/);
   assert.equal(renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: [], locale: "en" })), "");
+});
+
+test("a chat saved in a newer format is not opened by this page, and one without a format is", async () => {
+  const sync = load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store });
+  const saved = { id: "cabc", title: "t", created: 1, updated: 2, archived: false, messages: [{ role: "user", text: "hi" }] };
+  const open = (chat: object) => sync.getChat(async () => Response.json({ chat }), "cabc");
+  assert.equal((await open(saved)).chat.messages[0].text, "hi"); // from an API that doesn't send a format yet
+  assert.equal((await open({ ...saved, format: store.CHAT_FORMAT })).ok, true);
+  assert.deepEqual(await open({ ...saved, format: store.CHAT_FORMAT + 1 }), { ok: false, reason: "newer_format", status: 200 });
 });

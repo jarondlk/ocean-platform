@@ -8,6 +8,7 @@ import { Markdown } from "./markdown";
 import { parseFigures, type AnswerFigure } from "./answer-figures";
 import { AnswerFigures } from "./answer-figures-view";
 import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
+import { datasetUrl, jump, listUrl, ownSource, type MyDataClient } from "./my-data";
 import type { Locale } from "./model";
 import "./assistant-chat.css";
 
@@ -28,6 +29,9 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   detection_frequency: ["Counted detection frequency", "検出頻度を集計"], compare_by_sst: ["Compared warmer and cooler samples", "高水温・低水温の試料を比較"],
   sst_summary: ["Summarized satellite SST at samples", "試料地点の衛星海面水温を集計"], area_sst_series: ["Read the daily SST series", "日別の海面水温を確認"],
   ctd_profiles: ["Summarized CTD profiles", "CTD観測を集計"], explain_limits: ["Checked the data's limits", "データの限界を確認"],
+  my_datasets: ["Looked at your datasets", "自分のデータセットを確認"], my_samples: ["Listed your samples", "自分の試料を一覧"],
+  my_sample_taxa: ["Read the taxa in your sample", "自分の試料の分類群を確認"], my_detection_frequency: ["Counted detections in your data", "自分のデータの検出頻度を集計"],
+  compare_my_site: ["Compared your site with OCEAN's nearby", "自分の地点を近くのOCEANの地点と比較"],
 };
 export const EXAMPLES: readonly (readonly [string, string])[] = [
   ["How many sampling locations are recorded in ANEMONE?", "ANEMONEには何か所の採水地点がありますか？"],
@@ -104,11 +108,30 @@ function ChatRow({ chat, active, locale, editing, confirming, disabled, onOpen, 
   </li>;
 }
 
-export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, onStarterUsed }: { locale: Locale; userId: string; fetcher?: Fetcher; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
+/** The person's own datasets that answers may use, so it is never a surprise what a question can reach. */
+export function OwnInUse({ datasets, locale }: { datasets: { id: string; name: string }[]; locale: Locale }) {
+  if (!datasets.length) return null;
+  const url = datasets.length === 1 ? datasetUrl(datasets[0].id) : listUrl();
+  return <p className="assistant-own">{say(locale, "Answers can also use your data: ", "自分のデータも回答に使用できます：")}<a href={url} onClick={event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault(); jump(url);
+  }}>{datasets.length === 1 ? datasets[0].name : say(locale, `${datasets.length} datasets`, `${datasets.length}件のデータセット`)}</a></p>;
+}
+
+export function AnswerSources({ sources, locale }: { sources: Source[]; locale: Locale }) {
+  return <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
+    {sources.map(source => { const own = ownSource(source.id); return <span key={`${source.id ?? ""}:${source.name}`} className="assistant-source">
+      {own ? <span>{say(locale, "Your data: ", "自分のデータ：")}<a href={datasetUrl(own)} target="_blank" rel="noopener">{source.name}</a></span>
+        : source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}
+      {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>; })}</footer>;
+}
+
+export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, starter, onStarterUsed }: { locale: Locale; userId: string; fetcher?: Fetcher; mine?: MyDataClient; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
   const [store, setStore] = useState<ChatStore>(emptyStore);
   const [draft, setDraft] = useState(""), [busy, setBusy] = useState<string | null>(null), [notice, setNotice] = useState("");
+  const [tooNew, setTooNew] = useState<string | null>(null);  // a chat saved by a newer version of this page
   const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
-  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [estimate, setEstimate] = useState<Estimate | null>(null), [own, setOwn] = useState<{ id: string; name: string }[]>([]);
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
   const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
@@ -181,16 +204,24 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     return () => window.clearInterval(timer);
   }, [sync, fetcher]);
 
+  useEffect(() => {
+    if (!mine) return;
+    let current = true;
+    void mine.list().then(result => { if (current && result.ok) setOwn(result.value.datasets.filter(row => row.chat === true && row.status === "ready").map(({ id, name }) => ({ id, name }))); });
+    return () => { current = false; };
+  }, [mine]);
+
   const active = store.chats.find(c => c.id === store.activeId) ?? null;
   // A chat saved on another device is fetched when opened.
   useEffect(() => {
     if (!fetcher || !active?.partial || fetching.current === active.id) return;
-    const id = active.id; fetching.current = id;
+    const id = active.id; fetching.current = id; setTooNew(null);
     void getChat(fetcher, id).then(result => {
       fetching.current = null;
       if (result.ok) setStore(current => fillChat(current, result.chat));
       else if (result.status === 404) setStore(current => ({ ...current, chats: current.chats.filter(c => c.id !== id), activeId: current.activeId === id ? null : current.activeId }));
       else if (result.reason === "access") onAccessLost?.();
+      else if (result.reason === "newer_format") setTooNew(id);
       else setSync("offline");
     });
   }, [active?.id, active?.partial, fetcher]);
@@ -282,7 +313,9 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
     </div>
     {/* Busy while an answer streams, so screen readers read the finished answer once instead of every word and every tick of the time estimate. */}
     <div className="assistant-log" aria-live="polite" aria-busy={!!busy && busy === store.activeId}>
-      {active?.partial && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
+      {active?.partial && tooNew === active.id && <div className="assistant-error" role="alert"><p>{say(locale, "This chat was saved by a newer version of OCEAN. Reload the page to open it.", "このチャットは新しいバージョンのOCEANで保存されました。ページを再読み込みすると開けます。")}</p>
+        <button type="button" className="button secondary" onClick={() => window.location.reload()}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Reload", "再読み込み")}</button></div>}
+      {active?.partial && tooNew !== active.id && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
       {!messages.length && !active?.partial && <div className="assistant-empty">
         <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
         <p>{say(locale, "Answers use ANEMONE eDNA samples (2017–2023), satellite sea-surface temperature and CTD profiles, with their sources and limits.", "ANEMONEの環境DNA試料（2017〜2023年）、衛星海面水温、CTD観測をもとに、出典と限界を示して回答します。")}</p>
@@ -299,9 +332,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
           {message.status === "error" && <div className="assistant-error" role="alert"><p>{message.text}</p>
             {index === messages.length - 1 && messages[index - 1]?.role === "user" && !busy && !active?.archived && !LIMIT_REACHED.includes(message.text as never) && <button type="button" className="button secondary" onClick={() => retry(index)}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Try again", "もう一度試す")}</button>}</div>}
           {message.status !== "error" && <AnswerFigures figures={parseFigures(message.figures)} locale={locale} />}
-          {!!message.sources?.length && <footer className="assistant-sources"><span>{say(locale, "Sources", "出典")}:</span>
-            {message.sources.map(source => <span key={source.name} className="assistant-source">{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.name}</a> : <span>{source.name}</span>}
-              {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>)}</footer>}
+          {!!message.sources?.length && <AnswerSources sources={message.sources} locale={locale} />}
         </article>)}
       <div ref={end} />
     </div>
@@ -315,6 +346,7 @@ export function AssistantChat({ locale, userId, fetcher, onAccessLost, starter, 
         {busy ? <button type="button" className="button secondary" onClick={() => abort.current?.abort()}><Square size={14} />{say(locale, "Stop", "停止")}</button>
           : <button type="submit" className="button primary" disabled={!draft.trim() || !fetcher}><ArrowUp size={15} />{say(locale, "Ask", "質問する")}</button>}
       </div>
+      <OwnInUse datasets={own} locale={locale} />
       <p className="assistant-note">{notice || say(locale, "Answers are drawn from the data by an AI model and are not scientifically reviewed. Check the sources.", "回答はAIモデルがデータから作成したもので、科学的なレビューは受けていません。出典を確認してください。")}</p>
     </form>
     </section>

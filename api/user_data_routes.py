@@ -1,0 +1,452 @@
+"""A person's own datasets: private to their account, checked before use.
+
+All routes are POST with a JSON body. Rows are keyed by user_id, which always
+comes from the verified identity and never from the request, so another person's
+dataset id is simply "not found". Nothing here is cached between requests.
+
+- /my-data/list     {}                                  -> {"datasets", "usage", "limits"}
+- /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
+- /my-data/upload   {"id", "role", "filename", "content"} -> {"dataset"} (content is base64; drafts only)
+- /my-data/get      {"id"}                              -> {"dataset"}
+- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?} -> {"dataset"}
+- /my-data/download {"id", "role"}                      -> {"filename", "content"}
+- /my-data/delete   {"id"}                              -> {"deleted"}
+- /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
+- /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
+- /my-data/taxon    {"name"}                            -> where one of OCEAN's taxa was found, by dataset that is ready
+
+"names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
+Matches are worked out on each read against the names OCEAN has now, so only the answers are stored
+(in the report, as "answers").
+
+"chat": whether Ask OCEAN may use the dataset. Off until the person turns it on, as it sends results to
+Google's AI model (api/user_data_chat.py). Kept beside the details, which never change it.
+
+A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
+
+A draft can be put to use ("ready") only when its check report has no errors.
+Drafts untouched for a week are deleted the next time their owner lists datasets.
+Logs never carry names, file names or contents.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+import gzip
+import hashlib
+import json
+import logging
+from typing import Literal, Optional
+import uuid
+
+from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
+
+from api import edna_routes
+from api.user_data_checks import KINDS, MAX_NAMES, check
+from api.user_data_names import KnownNames
+from api.user_data_sites import site_page, taxon_in
+from db.app_models import AppUser, UserDataset, UserDatasetFile
+
+logger = logging.getLogger("ocean.userdata")
+router = APIRouter(prefix="/my-data", tags=["my-data"])
+UPLOAD_PATH = "/my-data/upload"
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon")})
+MAX_FILE = 10 * 1024 * 1024
+MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
+MAX_DATASETS = 20
+MAX_TOTAL = 50 * 1024 * 1024
+DRAFT_DAYS = 7
+MAX_ANSWERS_TEXT = 50_000  # with the names, stays inside the stored report's limit
+DATASET_ID = r"^[0-9a-f]{32}$"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _clean(value: str) -> str:
+    value = " ".join(value.split())
+    if not value or any(ord(c) < 32 for c in value):
+        raise ValueError("Text required")
+    return value
+
+
+class Empty(_Strict):
+    pass
+
+
+class Create(_Strict):
+    name: str = Field(max_length=120)
+    kind: Literal["edna"]
+    _name = field_validator("name")(_clean)
+
+
+class DatasetId(_Strict):
+    id: str = Field(pattern=DATASET_ID)
+
+
+class FileId(DatasetId):
+    role: Literal["samples", "detections"]
+
+
+class SiteOf(DatasetId):
+    key: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class Taxon(_Strict):
+    name: str = Field(min_length=1, max_length=160)
+
+
+class Upload(FileId):
+    filename: str = Field(max_length=255)
+    content: str = Field(min_length=1, max_length=MAX_UPLOAD_BODY)
+    _filename = field_validator("filename")(_clean)
+
+
+class Details(_Strict):
+    """What only the person can say about their data."""
+    time_zone: Optional[Literal["Asia/Tokyo", "UTC"]] = None
+    collected_by: str = Field(default="", max_length=300)
+    method: str = Field(default="", max_length=1000)
+    notes: str = Field(default="", max_length=2000)
+
+
+class Update(DatasetId):
+    name: Optional[str] = Field(default=None, max_length=120)
+    status: Optional[Literal["ready", "off"]] = None
+    details: Optional[Details] = None
+    names: Optional[dict[str, Optional[str]]] = Field(default=None, max_length=MAX_NAMES)
+    chat: Optional[bool] = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value):
+        return None if value is None else _clean(value)
+
+
+def _error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
+
+
+NOT_FOUND = (404, "not_found", "This dataset does not exist")
+
+
+def _iso(value: datetime) -> str:
+    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
+@lru_cache(maxsize=1)
+def _names_of(pages):
+    return KnownNames(pages.taxa()["taxa"])
+
+
+def known_names() -> KnownNames | None:
+    """The names on OCEAN's species pages, or None when they can't be read: the files are still accepted."""
+    try:
+        pages = edna_routes.pages()
+        return None if pages is None else _names_of(pages)
+    except (OSError, ValueError, KeyError) as failure:
+        logger.error("species names unavailable: %s", type(failure).__name__)
+        return None
+
+
+def _files(session, user_id, dataset_id=None):
+    """File facts without their contents, which are only read to check or download them."""
+    query = select(UserDatasetFile.dataset_id, UserDatasetFile.version, UserDatasetFile.role, UserDatasetFile.filename,
+                   UserDatasetFile.size_bytes).where(UserDatasetFile.user_id == user_id)
+    if dataset_id is not None:
+        query = query.where(UserDatasetFile.dataset_id == dataset_id)
+    return session.execute(query.order_by(UserDatasetFile.role.desc())).all()
+
+
+def _site_key(row: UserDataset, site: str) -> str:
+    return hashlib.sha256(f"{row.dataset_id}:{site}".encode()).hexdigest()[:16]
+
+
+def _view(row: UserDataset, files, *, full=True) -> dict:
+    report, details = json.loads(row.report_json), json.loads(row.details_json)
+    chat = details.pop("chat", False)
+    taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
+    known = known_names() if full and taxa else None
+    mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
+    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": chat, "version": row.version,
+            "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
+            "bytes": sum(f.size_bytes for f in mine),
+            **({"details": details, "report": report,
+                "sites": [{"key": _site_key(row, name), "site": name, "samples": n} for name, n in sites],
+                "names": known.match(taxa, answers) if known else None if taxa else [],
+                "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
+
+
+def _one(session, user_id, dataset_id, *, lock=False):
+    return session.get(UserDataset, (user_id, dataset_id), with_for_update=lock or None)
+
+
+def _lock_owner(session, user_id):
+    """One change at a time per person, so two uploads at once cannot pass the limits together."""
+    session.execute(select(AppUser.id).where(AppUser.id == user_id).with_for_update())
+
+
+def _contents(session, row):
+    stored = session.execute(select(UserDatasetFile.role, UserDatasetFile.content_gzip).where(
+        UserDatasetFile.user_id == row.user_id, UserDatasetFile.dataset_id == row.dataset_id,
+        UserDatasetFile.version == row.version)).all()
+    return {role: gzip.decompress(content) for role, content in stored}
+
+
+def _recheck(session, row, contents):
+    answers = json.loads(row.report_json).get("answers", {})
+    _store(row, {**check(row.kind, contents, json.loads(row.details_json).get("time_zone")), "answers": answers})
+
+
+def _store(row, report):
+    row.report_json = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+
+
+def _answer_names(row, new) -> bool:
+    """Keep the answers for names in the file. False when an answer is not one of OCEAN's names or there is no room."""
+    report, known = json.loads(row.report_json), known_names()
+    if known is None or any(name is not None and name not in known.rows for name in new.values()):
+        return False
+    present = {name for name, _ in report.get("names", [])}
+    answers = {name: answer for name, answer in {**report.get("answers", {}), **new}.items() if name in present}
+    if len(json.dumps(answers, ensure_ascii=False)) > MAX_ANSWERS_TEXT:
+        return False
+    _store(row, {**report, "answers": answers})
+    return True
+
+
+def _current(session, row):
+    """Check again a dataset saved before the report listed its names and sites."""
+    if not {"names", "sites"} <= json.loads(row.report_json).keys():
+        _recheck(session, row, _contents(session, row))
+
+
+def _answer(session, row, user_id):
+    session.flush()
+    return {"dataset": _view(row, _files(session, user_id, row.dataset_id))}
+
+
+async def _handle(request: Request, model, work):
+    raw = await request.body() or b"{}"
+
+    def run():
+        try:
+            body = model.model_validate_json(raw)
+        except ValueError:
+            return _error(422, "invalid_request", "The request is not valid")
+        try:
+            with request.app.state.chat_session_factory() as session:
+                with session.begin():
+                    return work(session, request.state.current_user.id, body)
+        except SQLAlchemyError as failure:
+            # The error text could quote stored values; its type is enough to act on.
+            logger.error("user datasets unavailable: %s", type(failure).__name__)
+            return _error(503, "my_data_unavailable", "Your data is unavailable right now")
+    return await run_in_threadpool(run)
+
+
+@router.post("/list")
+async def list_datasets(request: Request):
+    def work(session, user_id, _body):
+        old = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "draft",
+            UserDataset.updated_at < datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS))).all()
+        for row in old:
+            _remove(session, user_id, row.dataset_id)
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id)
+                               .order_by(UserDataset.updated_at.desc())).all()
+        files = _files(session, user_id)
+        return {"datasets": [_view(row, files, full=False) for row in rows],
+                "usage": {"datasets": len(rows), "bytes": sum(f.size_bytes for f in files)},
+                "limits": {"datasets": MAX_DATASETS, "bytes": MAX_TOTAL, "file_bytes": MAX_FILE, "draft_days": DRAFT_DAYS}}
+    return await _handle(request, Empty, work)
+
+
+@router.post("/create")
+async def create_dataset(request: Request):
+    def work(session, user_id, body):
+        _lock_owner(session, user_id)
+        if session.scalar(select(func.count()).select_from(UserDataset).where(UserDataset.user_id == user_id)) >= MAX_DATASETS:
+            return _error(409, "too_many_datasets", f"Up to {MAX_DATASETS} datasets can be kept")
+        now = datetime.now(timezone.utc)
+        row = UserDataset(user_id=user_id, dataset_id=uuid.uuid4().hex, name=body.name, kind=body.kind, status="draft",
+            version=1, details_json="{}", report_json=json.dumps(check(body.kind, {})), created_at=now, updated_at=now)
+        session.add(row)
+        return _answer(session, row, user_id)
+    return await _handle(request, Create, work)
+
+
+@router.post("/upload")
+async def upload_file(request: Request):
+    def work(session, user_id, body):
+        try:
+            content = base64.b64decode(body.content, validate=True)
+        except (binascii.Error, ValueError):
+            return _error(422, "invalid_request", "The file could not be read")
+        if not content:
+            return _error(422, "empty_file", "The file is empty")
+        if len(content) > MAX_FILE:
+            return _error(413, "file_too_large", "The file is too large")
+        _lock_owner(session, user_id)
+        row = _one(session, user_id, body.id, lock=True)
+        if row is None:
+            return _error(*NOT_FOUND)
+        if body.role not in KINDS[row.kind]:
+            return _error(422, "invalid_request", "This dataset has no such file")
+        if row.status != "draft":
+            return _error(409, "not_a_draft", "Only a draft's files can be changed")
+        used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0)).where(UserDatasetFile.user_id == user_id))
+        key = (user_id, body.id, row.version, body.role)
+        stored = session.get(UserDatasetFile, key)
+        if used - (stored.size_bytes if stored else 0) + len(content) > MAX_TOTAL:
+            return _error(409, "storage_full", "There is no space left for this file")
+        contents = {**_contents(session, row), body.role: content}
+        if stored is None:
+            stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=row.version, role=body.role)
+            session.add(stored)
+        now = datetime.now(timezone.utc)
+        stored.filename, stored.size_bytes, stored.uploaded_at = body.filename, len(content), now
+        stored.sha256, stored.content_gzip = hashlib.sha256(content).hexdigest(), gzip.compress(content, 6, mtime=0)
+        row.updated_at = now
+        _recheck(session, row, contents)
+        return _answer(session, row, user_id)
+    return await _handle(request, Upload, work)
+
+
+@router.post("/get")
+async def get_dataset(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id)
+        if row is None:
+            return _error(*NOT_FOUND)
+        _current(session, row)
+        return _answer(session, row, user_id)
+    return await _handle(request, DatasetId, work)
+
+
+@router.post("/update")
+async def update_dataset(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id, lock=True)
+        if row is None:
+            return _error(*NOT_FOUND)
+        if body.details is not None:
+            stored = json.loads(row.details_json)
+            before, chat = stored.get("time_zone"), stored.get("chat", False)
+            if row.status != "draft" and body.details.time_zone != before:
+                return _error(409, "not_a_draft", "Only a draft's time zone can be changed")
+            row.details_json = json.dumps({**body.details.model_dump(), "chat": chat}, ensure_ascii=False, separators=(",", ":"))
+            if body.details.time_zone != before:
+                _recheck(session, row, _contents(session, row))
+        if body.names is not None and not _answer_names(row, body.names):
+            return _error(422, "invalid_names", "These names could not be saved")
+        if body.name is not None:
+            row.name = body.name
+        if body.chat is not None:
+            if row.status == "draft":
+                return _error(409, "still_a_draft", "Finish this dataset first")
+            row.details_json = json.dumps({**json.loads(row.details_json), "chat": body.chat}, ensure_ascii=False, separators=(",", ":"))
+        if body.status is not None:
+            if row.status == "draft" and body.status == "off":
+                return _error(409, "still_a_draft", "Finish this dataset first")
+            if row.status == "draft" and not json.loads(row.report_json).get("ok"):
+                return _error(409, "has_problems", "Fix the problems in the files first")
+            row.status = body.status
+        row.updated_at = datetime.now(timezone.utc)
+        return _answer(session, row, user_id)
+    return await _handle(request, Update, work)
+
+
+@router.post("/download")
+async def download_file(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id)
+        stored = None if row is None else session.get(UserDatasetFile, (user_id, body.id, row.version, body.role))
+        if stored is None:
+            return _error(*NOT_FOUND)
+        return {"filename": stored.filename, "content": base64.b64encode(gzip.decompress(stored.content_gzip)).decode()}
+    return await _handle(request, FileId, work)
+
+
+def _remove(session, user_id, dataset_id) -> bool:
+    session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == dataset_id))
+    return session.execute(delete(UserDataset).where(UserDataset.user_id == user_id, UserDataset.dataset_id == dataset_id)).rowcount > 0
+
+
+@router.post("/delete")
+async def delete_dataset(request: Request):
+    return await _handle(request, DatasetId, lambda session, user_id, body: {"deleted": _remove(session, user_id, body.id)})
+
+
+@router.post("/sites")
+async def list_sites(request: Request):
+    def work(session, user_id, _body):
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+                               .order_by(UserDataset.name, UserDataset.dataset_id)).all()
+        result = []
+        for row in rows:
+            _current(session, row)
+            result += [{"dataset": row.dataset_id, "dataset_name": row.name, "key": _site_key(row, site), "site": site, "samples": samples}
+                       for site, samples in json.loads(row.report_json)["sites"]]
+        return {"sites": result}
+    return await _handle(request, Empty, work)
+
+
+@router.post("/site")
+async def open_site(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id)
+        if row is None or row.status != "ready":
+            return _error(*NOT_FOUND)
+        report, known = json.loads(row.report_json), known_names()
+        site = next((name for name, _ in report.get("sites", []) if _site_key(row, name) == body.key), None)
+        if site is None:
+            return _error(*NOT_FOUND)
+        if known is None:  # without it every name would look unmatched
+            return _error(503, "my_data_unavailable", "Species names are unavailable right now")
+        names = {name: known.rows[match] for name, match in known.matched(report.get("names", []), report.get("answers", {})).items()}
+        page = site_page(_contents(session, row), json.loads(row.details_json).get("time_zone"), site, names)
+        if page is None:
+            return _error(*NOT_FOUND)
+        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, **_origin(row)}
+    return await _handle(request, SiteOf, work)
+
+
+def _origin(row) -> dict:
+    """What the person said about how the data came to be, to show beside its results."""
+    details = json.loads(row.details_json)
+    return {"method": details.get("method", ""), "collected_by": details.get("collected_by", "")}
+
+
+@router.post("/taxon")
+async def find_taxon(request: Request):
+    def work(session, user_id, body):
+        known = known_names()
+        if known is None:
+            return _error(503, "my_data_unavailable", "Species names are unavailable right now")
+        if body.name not in known.rows:
+            return _error(404, "not_found", "This taxon is not in OCEAN's data")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+                               .order_by(UserDataset.name, UserDataset.dataset_id)).all()
+        result = []
+        for row in rows:
+            _current(session, row)
+            report = json.loads(row.report_json)
+            matched = known.matched(report["names"], report.get("answers", {}))
+            written, summary = {name for name, match in matched.items() if match == body.name}, report["summary"]
+            # The files are only read when the dataset has the taxon.
+            found = taxon_in(_contents(session, row), json.loads(row.details_json).get("time_zone"), written) if written else None
+            samples = summary["samples"] - summary["controls"]
+            found = found or {"samples": samples, "detected": 0, "share": 0.0 if samples else None, "by_month": [], "sites": []}
+            result.append({"dataset": row.dataset_id, "dataset_name": row.name, **_origin(row), **found,
+                           "sites": [{"key": _site_key(row, site["site"]), **site} for site in found["sites"]],
+                           "unmatched": summary["taxa"] - len(matched)})
+        return {"name": body.name, "datasets": result}
+    return await _handle(request, Taxon, work)

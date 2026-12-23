@@ -39,6 +39,7 @@ from api.catalogue_routes import router as catalogue_router
 from api.source_register_routes import router as sources_router
 from api.catalogue_summary_routes import router as summary_router
 from api import edna_routes
+from api import user_data_routes
 from api import v1_admin_routes as admin_routes
 from api import v1_evaluation_routes as evaluation_routes
 from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, policy_for_request
@@ -47,10 +48,11 @@ from db.app_models import AppUser
 from orchestration.catalogue_browser import CatalogueBrowser
 from orchestration.catalogue_service import CatalogueService, FrozenCatalogueResolver
 
-MIGRATION_HEAD = '20261203_0023'
+MIGRATION_HEAD = '20261223_0024'
 # Earlier heads are still accepted so this API can roll out before a migration
-# runs: before 0022 saved chats report unavailable, before 0023 administration does.
-ACCEPTED_HEADS = frozenset({'20261027_0021', '20261202_0022', MIGRATION_HEAD})
+# runs: before 0022 saved chats report unavailable, before 0023 administration does,
+# before 0024 the My data tab stays hidden.
+ACCEPTED_HEADS = frozenset({'20261027_0021', '20261202_0022', '20261203_0023', MIGRATION_HEAD})
 MAX_REQUEST_BYTES = 1024 * 1024
 READ_POST_PATHS = frozenset({
     '/catalogue/snapshots', '/catalogue/overview', '/catalogue/list', '/catalogue/open',
@@ -126,7 +128,7 @@ def _schema_ready(session_factory, settings, *, allow_test=False):
             heads = session.execute(text('SELECT version_num FROM alembic_version')).scalars().all()
             if len(heads) != 1 or heads[0] not in ACCEPTED_HEADS:
                 raise HostConfigurationError('Explicit migration head is not ready')
-            return bind
+            return bind, heads[0]
     except HostConfigurationError:
         raise
     except Exception:
@@ -228,7 +230,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
         raise HostConfigurationError('SQLite or synthetic host injection requires explicit test environment')
     if not isinstance(internal_secret, SecretStr) or len(internal_secret.get_secret_value()) < 32:
         raise HostConfigurationError('Independent signing secret requires at least 32 characters')
-    bind = _schema_ready(session_factory, settings, allow_test=_allow_test_sqlite)
+    bind, head = _schema_ready(session_factory, settings, allow_test=_allow_test_sqlite)
     services = services or V1ReadServices()
     if not isinstance(services, V1ReadServices):
         raise HostConfigurationError('Explicit v1 service bundle required')
@@ -256,6 +258,8 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
     if services.catalogue_service and services.catalogue_browser:
         capabilities['catalogue'] = 'ready'
     capabilities['administration'] = 'ready'
+    if head == MIGRATION_HEAD:
+        capabilities['data'] = 'ready'
     if capabilities['catalogue'] == 'ready' and assistant_paths:
         capabilities['research'] = 'ready'
     app.state.v1_runtime_configuration = V1RuntimeConfiguration(
@@ -277,7 +281,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
                 internal_secret.get_secret_value())
             await checkpoint()
             if not ((request.method == 'GET' and request.url.path in {'/me', '/v1/runtime'})
-                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | assistant_paths | admin_routes.PATHS | evaluation_routes.PATHS):
+                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | assistant_paths | admin_routes.PATHS | evaluation_routes.PATHS | user_data_routes.PATHS):
                 return _failure(403, 'readonly_stage', 'This action is unavailable in the read-only v1 stage')
             permission = route_permission(request.method, request.url.path)
             if permission is None or permission not in user.permissions:
@@ -293,9 +297,10 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
                 return response
             if request.method == 'POST':
                 chunks, size = [], 0
+                maximum = user_data_routes.MAX_UPLOAD_BODY if request.url.path == user_data_routes.UPLOAD_PATH else MAX_REQUEST_BYTES
                 async for chunk in request.stream():
                     size += len(chunk)
-                    if size > MAX_REQUEST_BYTES:
+                    if size > maximum:
                         return _failure(413, 'request_too_large', 'Request body exceeds the host limit')
                     chunks.append(chunk)
                 request._body = b''.join(chunks)
@@ -320,7 +325,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             'role': user.role, 'account_type': user.account_type, 'status': user.status,
             'permissions': sorted(user.permissions), 'auth_provider': user.auth_provider}
 
-    for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, edna_routes.router, admin_routes.router, evaluation_routes.router):
+    for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, edna_routes.router, admin_routes.router, evaluation_routes.router, user_data_routes.router):
         app.include_router(router)
     if assistant_paths:
         app.include_router(assistant_routes.router)

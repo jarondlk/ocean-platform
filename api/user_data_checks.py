@@ -1,0 +1,199 @@
+"""Check the tables a person uploads. Pure functions: no storage, network or cached data.
+
+user_data_layouts reads the files, as delimited text only. The result is a report of codes and
+counts that the page puts into words. Besides a few short example values it lists only
+the names detected, for matching to OCEAN's (see user_data_names), and the sites.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import re
+import unicodedata
+
+from api.user_data_layouts import CONTROL_NAME, FALSE, REQUIRED, TRUE, number as _number, read_detections, read_samples
+
+MAX_TEXT = 300
+EXAMPLES = 5
+MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
+LEVELS = ("error", "warning", "note")
+MAX_NAMES = 2000  # above any fish survey; OCEAN itself has about 1,300
+# The stored report has a fixed size limit (ck_user_dataset_json), shared by these lists and the answers.
+MAX_NAMES_TEXT = 90_000
+MAX_SITES_TEXT = 20_000
+KINDS = {"edna": ("samples", "detections")}
+NUMBERS = ("water_temp_c", "salinity", "volume_ml")
+TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
+DATE = re.compile(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?", re.I)
+
+
+class _Report:
+    def __init__(self):
+        self.problems: dict[tuple, dict] = {}
+        self.summary: dict = {}
+        self.names: list = []
+        self.sites: list = []
+
+    def add(self, code, file, *, level="error", column=None, row=None, value=None, to=None, count=1):
+        if column and (code, file, column) not in self.problems and sum(k[:2] == (code, file) for k in self.problems) >= MAX_SAME:
+            column = "…"
+        item = self.problems.setdefault((code, file, column), {"code": code, "level": level, "file": file,
+            **({"column": column[:60]} if column else {}), **({"to": to} if to else {}), "count": 0, "examples": []})
+        item["count"] += count
+        if row is not None and len(item["examples"]) < EXAMPLES:
+            item["examples"].append({"row": row, **({"value": value[:60]} if value else {})})
+
+    def result(self):
+        problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
+        return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
+                "names": self.names, "sites": self.sites}
+
+
+def _fitting(counts, limit):
+    """[[name, count]], most common first, as many as fit in `limit` characters of JSON."""
+    kept, size = [], 0
+    for item in sorted(([name, count] for name, count in counts), key=lambda n: (-n[1], n[0]))[:MAX_NAMES]:
+        size += len(json.dumps(item, ensure_ascii=False)) + 1
+        if size > limit:
+            break
+        kept.append(item)
+    return kept
+
+
+def parse_time(text: str, zone: str | None):
+    """(UTC time, None), or (None, why). A date without a time is read as midday on that day."""
+    text = unicodedata.normalize("NFKC", text).strip()
+    text = re.sub(r"(\d{1,2})時(\d{1,2})分", lambda m: f"{m[1]}:{int(m[2]):02d}", re.sub(r"(\d{4})年(\d{1,2})月(\d{1,2})日", r"\1/\2/\3 ", text)).strip()
+    match = DATE.fullmatch(re.sub(r"^(\d{4})(\d{2})(\d{2})(?=$|[T ])", r"\1-\2-\3", text))
+    if match is None:
+        return None, "bad_date"
+    year, _, month, day, hour, minute, second, offset = match.groups()
+    try:
+        value = datetime(int(year), int(month), int(day), int(hour or 12), int(minute or 0), int(second or 0))
+        if offset and offset.upper() != "Z":
+            digits = offset[1:].replace(":", "")
+            shift = timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+            shift = -shift if offset[0] == "-" else shift
+        elif offset:
+            shift = timedelta(0)
+        elif zone in TIME_ZONES:
+            shift = TIME_ZONES[zone]
+        elif hour is None:
+            shift = timedelta(0)
+        else:
+            return None, "needs_time_zone"
+        return (value - shift).replace(tzinfo=timezone.utc), None
+    except (ValueError, OverflowError):
+        return None, "bad_date"
+
+
+def _required(report, file, row, record):
+    good = True
+    for name in REQUIRED[file]:
+        value = record.get(name, "")
+        if not value:
+            report.add("empty_value", file, column=name, row=row)
+            good = False
+        elif len(value) > MAX_TEXT:
+            report.add("too_long", file, column=name, row=row)
+            good = False
+    return good
+
+
+def _samples(table, zone, report, now):
+    known, first, last, sites, controls, placed = {}, None, None, {}, 0, 0
+    for row, record in table:
+        file, identifier = "samples", record.get("sample_id", "")
+        good = _required(report, file, row, record)
+        if identifier:
+            if identifier in known:
+                report.add("duplicate_sample", file, column="sample_id", row=row, value=identifier)
+            known[identifier] = False
+        when = record.get("collected_at", "")
+        if when:
+            time, why = parse_time(when, zone)
+            if why:
+                report.add(why, file, column="collected_at", row=row, value=when)
+            elif time > now + timedelta(days=1):
+                report.add("future_date", file, column="collected_at", row=row, value=when)
+            else:
+                first, last = min(first or time, time), max(last or time, time)
+        lat, lon = record.get("lat", ""), record.get("lon", "")
+        if lat or lon:
+            a, b = _number(lat), _number(lon)
+            if a is None or b is None or not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
+                report.add("bad_coordinates", file, row=row, value=lat + ", " + lon)
+            else:
+                placed += 1
+        for name in NUMBERS:
+            if record.get(name) and _number(record[name]) is None:
+                report.add("bad_number", file, column=name, row=row, value=record[name])
+        flag = record.get("is_control", "").lower()
+        if flag not in TRUE | FALSE:
+            report.add("bad_flag", file, column="is_control", row=row, value=flag)
+        elif flag in TRUE:
+            controls += 1
+            if identifier:
+                known[identifier] = True
+        elif CONTROL_NAME.search(identifier) or CONTROL_NAME.search(record.get("site", "")):
+            # Only a warning: the person knows whether it is a blank.
+            report.add("maybe_control", file, level="warning", row=row, value=identifier)
+        if good:
+            sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
+    report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
+        first=first.date().isoformat() if first else None, last=last.date().isoformat() if last else None)
+    # A site name with line breaks can't be part of an address; sites with only controls have no rates.
+    report.sites = _fitting(((name, n) for name, n in sites.items() if n and not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
+    return known
+
+
+def _detections(table, samples, report):
+    seen, taxa, with_fish, reads_total = set(), {}, set(), 0
+    for row, record in table:
+        file = "detections"
+        if not _required(report, file, row, record):
+            continue
+        identifier, taxon, reads = record["sample_id"], record["taxon"], _number(record["reads"])
+        if samples is not None and identifier not in samples:
+            report.add("unknown_sample", file, column="sample_id", row=row, value=identifier)
+        if reads is None or reads < 0 or reads != int(reads):
+            report.add("bad_reads", file, column="reads", row=row, value=record["reads"])
+            continue
+        if (identifier, taxon) in seen:
+            report.add("duplicate_detection", file, row=row, value=identifier + ", " + taxon)
+        seen.add((identifier, taxon))
+        if reads > 0:
+            taxa.setdefault(taxon, set()).add(identifier)
+            with_fish.add(identifier)
+            reads_total += int(reads)
+    report.summary.update(detections=len(seen), taxa=len(taxa), reads=reads_total)
+    report.names = _fitting(((name, len(found)) for name, found in taxa.items()), MAX_NAMES_TEXT)
+    if samples:
+        water = {name for name, control in samples.items() if not control}
+        empty = len(water - with_fish)
+        report.summary["samples_without_detections"] = empty
+        if water and not empty:
+            # They are the denominator of every rate, and are easy to leave out of an export.
+            report.add("no_empty_samples", "samples", level="warning")
+
+
+def check(kind: str, files: dict[str, bytes], zone: str | None = None, *, now: datetime | None = None) -> dict:
+    """Check every file of a dataset together. `ok` is false while anything must be fixed or is missing."""
+    if kind not in KINDS:
+        raise ValueError("Unknown dataset type")
+    report = _Report()
+    for file in KINDS[kind]:
+        if file not in files:
+            report.add("missing_file", file)
+    table = read_samples(files["samples"], report) if "samples" in files else None
+    samples = _samples(table, zone, report, now or datetime.now(timezone.utc)) if table else None
+    found = read_detections(files["detections"], set(samples) if samples else None, report) if "detections" in files else None
+    if found:
+        records, covered = found
+        _detections(records, samples, report)
+        # A table with a column for each sample says nothing about a sample it has no column for.
+        for row, record in table or [] if covered is not None else []:
+            identifier = record["sample_id"]
+            if samples and identifier and not samples[identifier] and identifier not in covered:
+                report.add("sample_not_covered", "samples", level="warning", row=row, value=identifier)
+    return report.result()

@@ -96,3 +96,16 @@
 .ec-legend > span { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .ep-table.cmp-table { table-layout: fixed; } .ep-table.cmp-table th, .ep-table.cmp-table td { padding: 8px; white-space: normal; overflow-wrap: anywhere; } .cmp-table th:first-child { width: 38%; } .cmp-bar { min-width: 56px; } .cmp-n { display: block; margin: 0; } }
 @media (forced-colors: active) { .cmp-key, .cmp-bar > span, .ec-pair-bars > span { forced-color-adjust: none; } }
+
+/* The person's own data beside OCEAN's: a dashed edge here and dashed rings on the map. */
+.ep-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; font-size: 13px; cursor: pointer; }
+.ep-switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue-ink); }
+.ch-panel.ep-own { border: 1px dashed var(--blue-ink); display: grid; gap: 14px; min-width: 0; }
+.ep-own h2, .ep-own h3 { margin: 0; } .ep-own h3 { font-size: 14px; font-weight: 550; }
+.ep-own-set { display: grid; gap: 12px; min-width: 0; } .ep-own-set > p { margin: 0; font-size: 13px; }
+.ep-own-set + .ep-own-set { border-top: 1px solid var(--line); padding-top: 14px; }
+.ep-note p { margin: 0; overflow-wrap: anywhere; } .ep-note a { color: var(--blue-ink); }
+.ep-group { margin: 6px 0 0; font-size: 15px; font-weight: 550; }
+.cmap-own { fill: var(--blue-ink); fill-opacity: .15; stroke: var(--blue-ink); cursor: pointer; }
+/* In a column its 320px basis would be a height. */
+.ep-page > .ep-search { flex: none; width: 100%; }

@@ -1,0 +1,119 @@
+"""The same survey in different layouts is read the same way, and what is unclear is never guessed."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from api.user_data_checks import check
+from api.user_data_sites import site_page
+
+MOCK = Path(__file__).parent / "fixtures" / "my_data_mock"
+LAYOUTS = sorted(p.name for p in MOCK.iterdir() if p.is_dir() and not p.name.startswith("8"))
+SAMPLES = b"sample_id,site,collected_at\nA1,Bay,2024-06-01\nA2,Bay,2024-06-02\n"
+
+
+def files(folder):
+    return {f.stem: f.read_bytes() for f in (MOCK / folder).iterdir()}
+
+
+def run(detections, samples=SAMPLES):
+    return check("edna", {"samples": samples, "detections": detections}, "Asia/Tokyo")
+
+
+def codes(report, level=None):
+    return {p["code"] for p in report["problems"] if level in (None, p["level"])}
+
+
+def test_the_mock_survey_by_hand():
+    report = check("edna", files("1-template"), "Asia/Tokyo")
+    assert not report["problems"] and report["sites"] == [["Mock Bay", 3], ["Mock Cape", 3]]
+    assert report["summary"] == {"samples": 7, "sites": 2, "controls": 1, "with_coordinates": 7, "first": "2024-06-01", "last": "2024-07-01",
+                                 "detections": 12, "taxa": 4, "reads": 2847, "samples_without_detections": 1}
+
+
+@pytest.mark.parametrize("folder", LAYOUTS)
+def test_every_layout_gives_the_same_survey(folder):
+    reference, report = check("edna", files("1-template"), "Asia/Tokyo"), check("edna", files(folder), "Asia/Tokyo")
+    assert report["ok"], report["problems"]
+    assert {k: report[k] for k in ("summary", "names", "sites")} == {k: reference[k] for k in ("summary", "names", "sites")}
+    for site in ("Mock Bay", "Mock Cape"):
+        page, wanted = site_page(files(folder), "Asia/Tokyo", site, {}), site_page(files("1-template"), "Asia/Tokyo", site, {})
+        if folder[0] in "4567":  # these layouts carry no water temperature
+            assert page["temperature"] == [] and len(wanted.pop("temperature")) == 3
+            del page["temperature"]
+        assert page == wanted
+    # Whatever was read in another way than written is shown.
+    assert folder == LAYOUTS[0] or "read_as" in codes(report, "note")
+
+
+@pytest.mark.parametrize("folder", LAYOUTS)
+def test_detections_can_be_added_before_the_samples(folder):
+    report = check("edna", {"detections": files(folder)["detections"]}, "Asia/Tokyo")
+    assert codes(report, "error") == {"missing_file"} and report["summary"]["reads"] == 2847
+
+
+def test_mistakes_are_explained_not_guessed():
+    report = check("edna", files("8-mistakes"), "Asia/Tokyo")
+    found = {p["code"]: p for p in report["problems"]}
+    assert codes(report, "error") == {"bad_date", "unknown_sample_column", "bad_reads"}
+    assert found["bad_date"]["examples"][0]["value"].startswith("15/06/2024") and found["unknown_sample_column"]["column"] == "MK06"
+    assert found["maybe_control"]["examples"][0]["value"] == found["sample_not_covered"]["examples"][0]["value"] == "Blank1"
+
+
+def test_the_mock_files_are_what_the_script_writes(tmp_path):
+    copy = tmp_path / "make.py"
+    copy.write_text((MOCK / "make.py").read_text(encoding="utf-8"), encoding="utf-8")
+    subprocess.run([sys.executable, str(copy)], check=True)
+    for file in MOCK.glob("*/*sv"):
+        assert (tmp_path / file.relative_to(MOCK)).read_bytes() == file.read_bytes(), file
+
+
+@pytest.mark.parametrize("detections, names", [
+    (b"taxon,A1,A2\nMugil cephalus,3,\nMugil cephalus,2,1\n", [["Mugil cephalus", 2]]),
+    (b"Genus,Species,A1\nMugil,cephalus,3\nTakifugu,NA,1\nTakifugu,Takifugu niphobles,1\n", [["Mugil cephalus", 1], ["Takifugu", 1], ["Takifugu niphobles", 1]]),
+    (b"sample,taxonomy,reads\nA1,Eukaryota;Chordata;Mugilidae;Mugil;cephalus,3\nA1,k__A;f__Gobiidae;g__;s__,2\n", [["Gobiidae", 1], ["Mugil cephalus", 1]]),
+    # Placeholders name nothing; a rank above does.
+    (b"family,species,A1\nGobiidae,Unassigned,3\n,Unassigned,9\n", [["Gobiidae", 1]]),
+    # Measurements beside a community matrix are not fish.
+    (b"sample_id,site,pH,Mugil cephalus\nA1,Bay,8.1,3\nA2,Bay,8.0,0\n", [["Mugil cephalus", 1]]),
+])
+def test_names_come_from_the_most_exact_column(detections, names):
+    report = run(detections)
+    assert report["ok"], report["problems"]
+    assert report["names"] == names
+
+
+@pytest.mark.parametrize("detections, code", [
+    (b"taxon,A1,A2,A3\nMugil cephalus,1,1,1\n", "unknown_sample_column"),
+    (b"taxon,B1,B2\nMugil cephalus,x,y\n", "no_sample_columns"),
+    (b"taxon,A1,A1\nMugil cephalus,1,2\n", "duplicate_column"),
+    (b"taxon,A1\nMugil cephalus,0.25\n", "bad_reads"),
+    (b"eventID,scientificName,organismQuantity,organismQuantityType\nA1,Mugil cephalus,3,individuals\n", "not_reads"),
+    (b"sample_id,fish\nA1,Mugil cephalus\n", "missing_column"),
+    (b"sample_id,taxon,reads\nA1,,5\n", "empty_value"),
+    (b"sample_id,Mugil cephalus\nA1,4\nA1,4\n", "duplicate_detection"),
+    (b"sample_id,Mugil cephalus\nA9,4\n", "unknown_sample"),
+])
+def test_what_is_unclear_blocks_saving(detections, code):
+    assert code in codes(run(detections), "error")
+
+
+@pytest.mark.parametrize("header, value, controls", [
+    ("sample_type", "Seawater", 0), ("sample_type", "PCR negative control", 1), ("sample_type", "non-control", 0), ("control", "blank", 1), ("is_control", "", 0)])
+def test_sample_types_say_which_samples_are_controls(header, value, controls):
+    report = run(b"taxon,A1\nMugil cephalus,1\n", f"sample_id,site,collected_at,{header}\nA1,Bay,2024-06-01,{value}\n".encode())
+    assert "bad_flag" not in codes(report) and report["summary"]["controls"] == controls
+    assert ("read_as_control" in codes(report, "note")) == bool(controls)
+
+
+def test_an_unclear_control_flag_is_asked_about():
+    assert "bad_flag" in codes(run(b"taxon,A1\nMugil cephalus,1\n", b"sample_id,site,collected_at,is_control\nA1,Bay,2024-06-01,maybe\n"))
+
+
+def test_very_wide_files_stay_bounded():
+    header = ",".join(f"extra column {i} " + "x" * 60 for i in range(2500))
+    report = run(f"taxon,A1,{header}\nMugil cephalus,1,{','.join(['1'] * 2500)}\n".encode())
+    assert len(json.dumps(report)) < 20_000 and sum(p["count"] for p in report["problems"] if p["code"] == "unknown_sample_column") == 2500
+    assert "too_many_columns" in codes(run(("taxon," + ",".join(f"S{i}" for i in range(3001)) + "\nX,1\n").encode()))

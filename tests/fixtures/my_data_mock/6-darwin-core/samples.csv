@@ -1,0 +1,8 @@
+eventID,locality,eventDate,decimalLatitude,decimalLongitude,sampleType,countryCode
+MK01,Mock Bay,2024-06-01T09:30:00+09:00,38.31,141.52,environmental sample,JP
+MK02,Mock Bay,2024-06-15T10:05:00+09:00,38.31,141.52,environmental sample,JP
+MK03,Mock Bay,2024-07-01T09:40:00+09:00,38.31,141.52,environmental sample,JP
+MK04,Mock Cape,2024-06-01T13:10:00+09:00,38.25,141.6,environmental sample,JP
+MK05,Mock Cape,2024-06-15T13:30:00+09:00,38.25,141.6,environmental sample,JP
+MK06,Mock Cape,2024-07-01T14:00:00+09:00,38.25,141.6,environmental sample,JP
+MKNC1,Mock Bay,2024-06-01T15:00:00+09:00,38.31,141.52,negative control,JP

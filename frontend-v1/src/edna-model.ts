@@ -8,9 +8,17 @@ export type EdnaSiteRow = { id: string; name: string; codes: string[]; projects:
 export type EdnaTaxonRow = { name: string; rank: string; class: string | null; order: string | null; family: string | null; genus: string | null;
   samples_detected: number; sites: number; first: string | null; last: string | null; share?: number | null };
 export type ShareRow = { samples: number; detected: number; share: number | null };
+/** Set on a site from the person's own dataset. `unmatched`: names there that aren't matched to OCEAN's. */
+export type OwnSite = { dataset: string; name: string; unmatched: number; method: string; collectedBy: string };
+/** One OCEAN taxon in one of the person's datasets. `sites` lists only those where it was detected. */
+export type OwnTaxon = ShareRow & { dataset: string; dataset_name: string; method: string; collected_by: string; unmatched: number;
+  by_month: (ShareRow & { month: number })[];
+  sites: (ShareRow & { key: string; site: string; lat: number | null; lon: number | null; first: string; last: string })[] };
 export type EdnaSitePage = EdnaSiteRow & {
+  own?: OwnSite;
   samples_by_month: { month: string; samples: number }[];
-  taxa_found: { name: string; rank: string; family: string | null; samples_detected: number; share: number | null; first: string | null; last: string | null }[];
+  /** `own`: a name from the person's file that OCEAN doesn't have, or that isn't matched yet. */
+  taxa_found: { own?: boolean; name: string; rank: string | null; family: string | null; samples_detected: number; share: number | null; first: string | null; last: string | null }[];
   taxa_listed: number;
   temperature: { date: string; water_temp_c: number | null; sst_c: number | null }[];
   limits: string[]; sources: EdnaSource[];
@@ -93,6 +101,14 @@ export const compareUrl = (of: "sites" | "taxa", a?: string | null, b?: string |
   `/?view=catalogue&compare=${of}${a ? `&a=${encodeURIComponent(a)}` : ""}${b ? `&b=${encodeURIComponent(b)}` : ""}`;
 export const SITE_ID = /^[^\u0000-\u001f<>]{1,120}$/u;
 export const TAXON_NAME = /^[^\u0000-\u001f<>]{1,160}$/u;
+
+/** A site of the person's own data in an address: "my:", the dataset, and a key instead of the site's name, as addresses are logged. */
+const MY_SITE = /^my:([0-9a-f]{32}):([0-9a-f]{16})$/;
+export const mySiteId = (dataset: string, key: string) => `my:${dataset}:${key}`;
+export function parseMySite(id: string): { dataset: string; key: string } | null {
+  const found = MY_SITE.exec(id);
+  return found && { dataset: found[1], key: found[2] };
+}
 
 /** Case- and space-insensitive search over names. */
 export function matches(text: string, query: string): boolean {

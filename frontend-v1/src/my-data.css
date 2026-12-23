@@ -1,0 +1,86 @@
+/* My data: a person's own datasets. */
+.my-data { display: flex; flex-direction: column; gap: 16px; max-width: 920px; width: 100%; margin: 0 auto; padding: 24px var(--page-gutter) 48px; color: var(--text); min-width: 0; }
+.md-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.md-heading > div { min-width: 0; flex: 1 1 260px; }
+.md-heading h1 { font-size: 29px; font-weight: 550; margin: 0; line-height: 1.3; overflow-wrap: anywhere; }
+.md-heading p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.md-back { align-self: flex-start; }
+.md-muted { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 0; }
+.md-panel { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.md-panel h2 { margin: 0; font-size: 14px; font-weight: 550; }
+.md-panel > .button { align-self: flex-start; }
+.md-empty p { margin: 0; font-size: 13px; line-height: 1.6; max-width: 620px; color: var(--muted); }
+.md-private { display: flex; gap: 8px; margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.md-private svg, .md-problems svg, .md-good svg { flex: none; margin-top: 2px; }
+
+.md-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); background: var(--surface); }
+.md-list li + li { border-top: 1px solid var(--soft-line, var(--line)); }
+.md-row { display: grid; gap: 4px; padding: 13px 18px; color: inherit; text-decoration: none; }
+.md-row:hover { background: var(--blue-wash); }
+.md-row-name { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; overflow-wrap: anywhere; }
+.md-row-name strong { font-weight: 550; }
+.md-row-facts { font-size: 12px; color: var(--muted); }
+.md-status { display: inline-block; font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 4px; color: var(--blue-ink); background: var(--blue-wash); }
+.md-status.is-draft { color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.md-status.is-off { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+
+.md-field { display: grid; gap: 5px; font-size: 12px; color: var(--muted); min-width: 0; }
+.md-field input, .md-field select, .md-field textarea, .md-rename input { width: 100%; box-sizing: border-box; min-height: 40px; font: inherit; font-size: 13px; line-height: 1.5; color: var(--text); background: var(--canvas); border: 1px solid var(--control-line); border-radius: var(--box-radius); padding: 8px 10px; min-width: 0; }
+.md-field textarea { resize: vertical; }
+.md-field select { width: auto; justify-self: start; }
+.md-rename { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.md-rename input { flex: 1 1 220px; }
+
+.md-file { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--soft-line, var(--line)); }
+.md-file > div:first-child { min-width: 0; flex: 1 1 200px; }
+.md-file > .md-notice { flex-basis: 100%; }
+.md-file strong { display: block; font-size: 13px; font-weight: 550; }
+.md-file small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.md-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+.md-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px 18px; margin: 0; }
+.md-facts dt { font-size: 11px; color: var(--muted); }
+.md-facts dd { margin: 3px 0 0; font-size: 14px; }
+.md-problems { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.md-problems li { display: flex; gap: 10px; min-width: 0; }
+.md-problems li.is-error svg { color: var(--danger); }
+.md-problems li.is-warning svg { color: var(--warning); }
+.md-problems li > div { min-width: 0; }
+.md-problems p { margin: 0; font-size: 13px; line-height: 1.55; }
+.md-problems strong { font-weight: 550; margin-right: 4px; }
+.md-problems small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.md-good { display: flex; gap: 8px; margin: 0; font-size: 13px; }
+
+.md-names-sum { margin: 0; font-size: 13px; }
+.md-names-sum strong { font-weight: 550; }
+.md-names { list-style: none; margin: 0; padding: 0; }
+.md-names li { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 11px 0; border-top: 1px solid var(--soft-line, var(--line)); }
+.md-names li > div:first-child { min-width: 0; flex: 1 1 240px; }
+.md-names p { margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.md-names small { font-size: 12px; color: var(--muted); }
+.md-names.is-plain { max-height: 320px; overflow-y: auto; }
+.md-names.is-plain li { padding: 6px 0; }
+.md-sci { font-style: italic; }
+.md-sci.is-upright { font-style: normal; }
+.md-panel details > summary { cursor: pointer; font-size: 13px; }
+.md-panel details > summary ~ * { margin-top: 10px; }
+
+.md-finish { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.md-finish > .button { align-self: auto; }
+.md-finish .md-muted { flex: 1 1 260px; }
+.md-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0; padding: 10px 14px; font-size: 13px; line-height: 1.55; border: 1px solid var(--line); background: var(--blue-wash); }
+.md-notice p { margin: 0; flex: 1 1 260px; }
+.md-notice.is-error { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.text-button.md-danger { color: var(--danger); }
+.my-data .button.md-remove { color: var(--surface); background: var(--danger); border-color: var(--danger); }
+.my-data .button:disabled, .my-data .text-button:disabled { opacity: .5; cursor: not-allowed; }
+.md-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 720px) { .md-heading h1 { font-size: 24px; } }
+.md-read { margin-top: 14px; font-size: 13px; }
+.md-read summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+.md-read h3 { margin: 12px 0 6px; font-size: 13px; font-weight: 550; }
+.md-read ul { margin: 0 0 8px; padding-left: 18px; line-height: 1.55; }
+.md-read small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.md-read table { border-collapse: collapse; }
+.md-read th, .md-read td { padding: 4px 24px 4px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.md-read th { color: var(--muted); font-size: 12px; }

@@ -187,3 +187,38 @@ def test_a_based_save_of_a_chat_the_account_does_not_have_is_kept(client):
 def test_a_malformed_base_is_refused(client, base):
     client, _ = client
     assert post(client, 'save', chat(base=base)).status_code == 422
+
+
+def store_as(engine, chat_id, messages_json):
+    with engine.begin() as connection:
+        connection.execute(text('UPDATE assistant_chat SET messages_json = :m WHERE chat_id = :c'), {'m': messages_json, 'c': chat_id})
+
+
+def test_chats_say_which_format_they_are_in_and_are_still_stored_as_a_plain_list(client):
+    client, engine = client
+    assert post(client, 'save', chat(format=1)).json()['saved'] is True
+    opened = post(client, 'get', {'id': 'cabc123'}).json()['chat']
+    assert opened['format'] == 1 and opened['messages'] == chat()['messages']
+    with engine.connect() as connection:  # an API rolled back to an earlier release still opens it
+        assert connection.execute(text('SELECT messages_json FROM assistant_chat')).scalar_one().startswith('[')
+
+
+def test_a_chat_in_a_newer_format_opens_and_an_older_page_never_replaces_it(client):
+    client, engine = client
+    post(client, 'save', chat())
+    newer = '{"format":2,"messages":[{"role":"user","text":"Which fish?","new":true}]}'
+    store_as(engine, 'cabc123', newer)
+    opened = post(client, 'get', {'id': 'cabc123'}).json()['chat']
+    assert opened['format'] == 2 and opened['messages'] == [{'role': 'user', 'text': 'Which fish?', 'new': True}]
+    # Refused whether or not the page knows the current version, and however recent its clock.
+    for body in (chat(updated=99), chat(updated=99, base=opened['version'])):
+        answer = post(client, 'save', body).json()
+        assert answer['saved'] is False and answer['conflict'] is True and answer['chat']['version'] == opened['version']
+    assert post(client, 'get', {'id': 'cabc123'}).json()['chat'] == opened
+    assert post(client, 'delete', {'id': 'cabc123'}).json() == {'deleted': True}
+
+
+@pytest.mark.parametrize('value', [0, 2, 'x'])
+def test_a_format_this_api_does_not_know_is_refused(client, value):
+    client, _ = client
+    assert post(client, 'save', chat(format=value)).status_code == 422

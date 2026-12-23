@@ -51,6 +51,7 @@ ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
             "evidence:search",
             "data:read",
             "data:export",
+            "data:upload",
             "provenance:read",
             "evaluation:read",
             "evaluation:run",
@@ -69,6 +70,7 @@ ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
             "evidence:search",
             "data:read",
             "data:export",
+            "data:upload",
             "provenance:read",
             "evaluation:read",
             "evaluation:run",
@@ -467,6 +469,11 @@ def route_permission(method: str, path: str) -> Optional[str]:
     if path in {"/research/assistant/chats/list", "/research/assistant/chats/get",
                 "/research/assistant/chats/save", "/research/assistant/chats/delete"}:
         return "chat:use" if method == "POST" else None
+    if path.startswith("/my-data/"):
+        return "data:upload" if method == "POST" and path in {
+            "/my-data/list", "/my-data/create", "/my-data/upload", "/my-data/get",
+            "/my-data/update", "/my-data/download", "/my-data/delete",
+            "/my-data/sites", "/my-data/site", "/my-data/taxon"} else None
     if path.startswith('/research/experiment-executions'):
         if method == 'POST' and path in {'/research/experiment-executions/cancel', '/research/experiment-executions/artifact'}:
             return 'data:export'

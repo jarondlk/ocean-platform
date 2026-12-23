@@ -4,6 +4,9 @@
     .venv/bin/python -m evaluation.system.run --limit 10 --no-judge --out /tmp/try.json
     .venv/bin/python -m evaluation.system.run --out gs://BUCKET/evaluation/system_evaluation.json
 
+--own switches on an invented survey of one's own for every question and adds questions about it
+(evaluation/system/own.py). Compare it with a plain run, and write it to a separate file.
+
 The same command runs on a Mac (application-default or service-account credentials) or as a
 cloud job; --out accepts a local path or a gs:// URL. Earlier runs in the same output file
 are kept as a short history so the page can show a trend.
@@ -76,8 +79,8 @@ def git_revision() -> dict:
 class Runner:
     """One assistant per worker thread; tool functions are wrapped to capture their results."""
 
-    def __init__(self, data_root: Path, judge: bool):
-        self.data_root, self.use_judge = data_root, judge
+    def __init__(self, data_root: Path, judge: bool, own: bool = False):
+        self.data_root, self.use_judge, self.use_own = data_root, judge, own
         self.local = threading.local()
 
     def _assistant(self):
@@ -99,6 +102,12 @@ class Runner:
                 return call
 
             assistant.functions = {name: wrap(name, fn) for name, fn in assistant.functions.items()}
+            self.local.own = None
+            if self.use_own:
+                from evaluation.system import own
+
+                self.local.own = own.tools(assistant.tools)
+                self.local.own.functions = {name: wrap(name, fn) for name, fn in self.local.own.functions.items()}
             self.local.assistant = assistant
             self.local.judge = Judge(assistant.client) if self.use_judge else None
         return self.local.assistant
@@ -113,7 +122,7 @@ class Runner:
                 messages, usage, model_calls = [], {"input_tokens": 0, "output_tokens": 0}, 0
                 for turn in [*history, text]:
                     done, started, tool_seconds = None, time.perf_counter(), []
-                    for event in assistant.stream(assistant.history(messages), turn):
+                    for event in assistant.stream(assistant.history(messages), turn, getattr(self.local, "own", None)):
                         if event["type"] == "tool":  # when each lookup of this turn started
                             tool_seconds.append(round(time.perf_counter() - started, 2))
                         elif event["type"] == "done":
@@ -299,16 +308,23 @@ def main(argv=None) -> int:
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--difficulty", choices=("all", "core", "hard"), default="all")
+    parser.add_argument("--own", action="store_true", help="switch on an invented own dataset and add questions about it")
     args = parser.parse_args(argv)
 
     from assistant.agent import MODEL
 
     questions, meta = build(args.data, args.difficulty)
+    if args.own:
+        from evaluation.system.own import own_questions
+        from evaluation.system.questions import Data
+
+        questions = own_questions(Data(args.data)) + questions  # first, so --limit reaches them
+        meta = {**meta, "version": meta["version"] + "+own", "count": len(questions)}
     if args.limit:
         questions = questions[: args.limit]
     qdicts = [asdict(q) for q in questions]
     by_id = {q["id"]: q for q in qdicts}
-    runner = Runner(args.data, judge=not args.no_judge)
+    runner = Runner(args.data, judge=not args.no_judge, own=args.own)
     started = time.perf_counter()
     items: list[dict] = []
 

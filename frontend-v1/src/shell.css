@@ -122,3 +122,5 @@
 .runtime-entry-state p { max-width: 560px; color: var(--muted); overflow-wrap: anywhere; }
 .runtime-releases { margin-top: 32px; display: grid; gap: 12px; }
 .runtime-releases h2 { margin: 0; font-size: 16px; font-weight: 550; }
+/* Four tabs fit a phone without their icons. */
+@media (max-width: 480px) { .runtime-shell .primary-nav a svg { display: none; } }

@@ -1,0 +1,13 @@
+sample_id,taxon,reads
+MK01,Engraulis japonicus,1520
+MK02,Engraulis japonicus,90
+MK04,Engraulis japonicus,340
+MK06,Engraulis japonicus,12
+MKNC1,Engraulis japonicus,4
+MK01,Mugil cephalus,310
+MK03,Mugil cephalus,45
+MK02,Acanthopagrus schlegelii,220
+MK03,Acanthopagrus schlegelii,18
+MK06,Acanthopagrus schlegelii,77
+MK03,Takifugu,61
+MK04,Takifugu,150

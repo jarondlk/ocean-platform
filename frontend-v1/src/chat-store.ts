@@ -22,6 +22,8 @@ export type Chat = { id: string; title: string; created: number; updated: number
 /** `deleted` holds chats deleted here that the server has not yet confirmed. */
 export type ChatStore = { version: 2; activeId: string | null; chats: Chat[]; deleted?: string[] };
 export type ChatSummary = { id: string; title: string; created: number; updated: number; archived: boolean; version?: string };
+/** The newest message format this page can show. The account says which format a chat is in; a later one needs a newer page. */
+export const CHAT_FORMAT = 1;
 export const VERSION = /^[0-9a-f]{16}$/;
 export type KeyValueStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void; readonly length: number; key(index: number): string | null };
 
