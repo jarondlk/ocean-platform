@@ -9,6 +9,9 @@ export default {
   experimental: { cpus: 2, externalDir: true },
   async headers() {
     return [{ source: "/:path*", headers: [
+      // Browsers use HTTPS only for this exact host (legacy. is separate, so no includeSubDomains).
+      // Browsers remember it, so it starts at one day; raise it once live has run cleanly.
+      { key: "Strict-Transport-Security", value: "max-age=86400" },
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "Referrer-Policy", value: "same-origin" },
       { key: "X-Frame-Options", value: "DENY" },
