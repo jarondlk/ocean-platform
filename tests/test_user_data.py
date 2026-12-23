@@ -3,6 +3,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import uuid
 
 from fastapi.testclient import TestClient
@@ -33,7 +34,7 @@ def test_a_clean_dataset_is_summarised():
     report = run()
     assert report == {"ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
         "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1},
-        "names": [["Engraulis japonicus", 1]]}
+        "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]]}
 
 
 def test_the_downloadable_templates_pass_the_check():
@@ -291,7 +292,7 @@ def test_datasets_saved_before_matching_are_matched_when_opened(named):
     dataset = ready(client)
     with engine.begin() as connection:
         old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
-        del old["names"], old["answers"]
+        del old["names"], old["answers"], old["sites"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps(old)})
     assert states(post(client, "get", {"id": dataset})) == {"Engraulis japonicus": ("same", "Engraulis japonicus")}
 
@@ -314,3 +315,57 @@ def test_many_long_names_stay_inside_the_stored_limit(named):
     assert post(client, "update", {"id": dataset, "names": {n: None for n in shown}}).status_code == 422
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT length(report_json) FROM user_dataset")) <= 200_000
+
+
+BAYS = (b"sample_id,site,collected_at,is_control,project\nA1,Bay,2024-06-01 09:30,no,P\nA2,Bay,2024-06-20 09:30,no,P\nA3,Bay,2024-08-01 07:00,no,\n"
+        b"A4,Bay,2024-08-01 09:00,no,\nN1,Bay,2024-06-01 09:30,yes,P\nB1,Cape,2024-06-01,no,P\nN2,Tank,2024-06-01,yes,\n")
+FISH = (b"sample_id,taxon,reads\nA1,Engraulis japonicus,5\nA1,engraulis_japonicus,5\nA2,Engraulis japonicas,1\nA3,Pagrus major,9\n"
+        b"A3,Mugil cephalus,0\nN1,Mugil cephalus,7\nB1,Mugil cephalus,7\n")
+
+
+def test_a_site_counts_samples_not_rows_and_leaves_controls_out(named):
+    client, _ = named
+    dataset = draft(client)
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}})
+    upload(client, dataset, "samples", BAYS)
+    upload(client, dataset, "detections", FISH)
+
+    def site(name="Bay", **claims):
+        key = user_data_routes._site_key(SimpleNamespace(dataset_id=dataset), name)
+        return post(client, "site", {"id": dataset, "key": key}, **claims)
+    # A draft is not offered or opened.
+    assert post(client, "list").status_code == 200 and post(client, "sites").json() == {"sites": []} and site().status_code == 404
+    assert post(client, "update", {"id": dataset, "status": "ready"}).status_code == 200
+    assert [(s["site"], s["samples"], s["dataset_name"]) for s in post(client, "sites").json()["sites"]] == [("Bay", 4, "My bay"), ("Cape", 1, "My bay")]
+
+    def found(page):
+        return {t["name"]: (t["samples_detected"], t["share"], t["own"]) for t in page["taxa_found"]}
+    page = site().json()
+    # By hand: 4 water samples; two spellings of one name in A1 are one detection; the control N1 and zero reads never count.
+    assert (page["samples"], page["taxa"], page["unmatched"], page["projects"]) == (4, 3, 2, ["P"])
+    assert found(page) == {"Engraulis japonicus": (1, 0.25, False), "Engraulis japonicas": (1, 0.25, True), "Pagrus major": (1, 0.25, True)}
+    # Months are UTC, as on OCEAN's own pages: 07:00 in Japan on 1 August is still July.
+    assert page["samples_by_month"] == [{"month": "2024-06", "samples": 2}, {"month": "2024-07", "samples": 1}, {"month": "2024-08", "samples": 1}]
+    assert (page["first"], page["last"]) == ("2024-06-01", "2024-08-01")
+    # Accepting the suggestion moves that sample to OCEAN's name.
+    post(client, "update", {"id": dataset, "names": {"Engraulis japonicas": "Engraulis japonicus"}})
+    assert found(site().json()) == {"Engraulis japonicus": (2, 0.5, False), "Pagrus major": (1, 0.25, True)}
+    assert site("Tank").status_code == site("Nowhere").status_code == site(**OTHER).status_code == 404
+    assert post(client, "sites", **OTHER).json() == {"sites": []}
+    post(client, "update", {"id": dataset, "status": "off"})
+    assert post(client, "sites").json() == {"sites": []} and site().status_code == 404
+
+
+def test_site_names_keep_full_width_spaces():
+    report = run("sample_id,site,collected_at\nA1,松島\u3000湾,2024-06-01\n".encode(), DETECTIONS)
+    assert report["sites"] == [["松島\u3000湾", 1]]
+
+
+def test_a_site_page_has_the_fields_of_oceans_own():
+    from assistant.edna_pages import EdnaPages
+    import inspect
+    from api.user_data_sites import site_page
+    page = site_page({"samples": SAMPLES, "detections": DETECTIONS}, "Asia/Tokyo", "Bay", {})
+    source = inspect.getsource(EdnaPages.site) + inspect.getsource(EdnaPages._site_rows.func)
+    for field in set(page) - {"unmatched"} | set(page["taxa_found"][0]) - {"own"}:
+        assert f'"{field}"' in source, field

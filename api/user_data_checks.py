@@ -2,7 +2,7 @@
 
 A file is only ever read as delimited text. The result is a report of codes and
 counts that the page puts into words. Besides a few short example values it lists only
-the names detected, for matching to OCEAN's (see user_data_names).
+the names detected, for matching to OCEAN's (see user_data_names), and the sites.
 """
 from __future__ import annotations
 
@@ -18,7 +18,9 @@ MAX_COLUMNS = 60
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_NAMES = 2000  # above any fish survey; OCEAN itself has about 1,300
-MAX_NAMES_TEXT = 100_000  # the stored report has a fixed size limit (ck_user_dataset_json)
+# The stored report has a fixed size limit (ck_user_dataset_json), shared by these lists and the answers.
+MAX_NAMES_TEXT = 90_000
+MAX_SITES_TEXT = 20_000
 KINDS = {"edna": ("samples", "detections")}
 REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads")}
 KNOWN = {
@@ -37,6 +39,7 @@ class _Report:
         self.problems: dict[tuple, dict] = {}
         self.summary: dict = {}
         self.names: list = []
+        self.sites: list = []
 
     def add(self, code, file, *, level="error", column=None, row=None, value=None):
         item = self.problems.setdefault((code, file, column), {"code": code, "level": level, "file": file,
@@ -48,7 +51,7 @@ class _Report:
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (p["level"] != "error", p["file"] != "samples"))
         return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
-                "names": self.names}
+                "names": self.names, "sites": self.sites}
 
 
 def _table(content: bytes, file: str, report: _Report):
@@ -98,6 +101,17 @@ def _table(content: bytes, file: str, report: _Report):
     return None if missing or len(set(header)) != len(header) else (header, rows)
 
 
+def _fitting(counts, limit):
+    """[[name, count]], most common first, as many as fit in `limit` characters of JSON."""
+    kept, size = [], 0
+    for item in sorted(([name, count] for name, count in counts), key=lambda n: (-n[1], n[0]))[:MAX_NAMES]:
+        size += len(json.dumps(item, ensure_ascii=False)) + 1
+        if size > limit:
+            break
+        kept.append(item)
+    return kept
+
+
 def _number(text):
     try:
         value = float(text)
@@ -145,7 +159,7 @@ def _required(report, file, row, record):
 
 
 def _samples(table, zone, report, now):
-    known, first, last, sites, controls, placed = {}, None, None, set(), 0, 0
+    known, first, last, sites, controls, placed = {}, None, None, {}, 0, 0
     for row, record in table[1]:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
@@ -180,9 +194,11 @@ def _samples(table, zone, report, now):
             if identifier:
                 known[identifier] = True
         if good:
-            sites.add(record["site"])
+            sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
     report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
         first=first.date().isoformat() if first else None, last=last.date().isoformat() if last else None)
+    # A site name with line breaks can't be part of an address; sites with only controls have no rates.
+    report.sites = _fitting(((name, n) for name, n in sites.items() if n and not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
     return known
 
 
@@ -206,12 +222,7 @@ def _detections(table, samples, report):
             with_fish.add(identifier)
             reads_total += int(reads)
     report.summary.update(detections=len(seen), taxa=len(taxa), reads=reads_total)
-    size = 0
-    for item in sorted(([name, len(found)] for name, found in taxa.items()), key=lambda n: (-n[1], n[0]))[:MAX_NAMES]:
-        size += len(json.dumps(item, ensure_ascii=False)) + 1
-        if size > MAX_NAMES_TEXT:
-            break
-        report.names.append(item)
+    report.names = _fitting(((name, len(found)) for name, found in taxa.items()), MAX_NAMES_TEXT)
     if samples:
         water = {name for name, control in samples.items() if not control}
         empty = len(water - with_fish)

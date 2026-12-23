@@ -35,6 +35,8 @@ def policy_for_request(method: str, path: str) -> Optional[RateLimitPolicy]:
         return RateLimitPolicy('assistant_saved_chats', 120)
     if method == 'POST' and path in {'/my-data/upload', '/my-data/download'}:
         return RateLimitPolicy('my_data_files', 20)
+    if method == 'POST' and path == '/my-data/site':
+        return RateLimitPolicy('my_data_site', 30)  # reads the dataset's files each time
     if method == 'POST' and path == '/research/experiment-executions/cancel':
         return RateLimitPolicy('experiment_cancel', 30)
     if method == 'POST' and path == '/research/experiment-executions/artifact':

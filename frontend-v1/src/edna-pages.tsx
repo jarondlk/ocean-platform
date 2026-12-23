@@ -143,7 +143,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
       <NameNote locale={locale} />
       <div style={{ margin: "12px 0" }}><SearchBox value={query} onChange={setQuery} label={say(locale, "Search by scientific name or family", "学名・科名で検索")} /></div>
       {taxa.length ? <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Scientific name", "学名")}</th><th scope="col">{say(locale, "Family", "科")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出サンプル")}</th><th scope="col">{say(locale, "First and last detected", "初検出・最終検出")}</th></tr></thead>
-        <tbody>{taxa.slice(0, LIST_LIMIT).map((t) => <tr key={t.name}><td>{link(go, taxonUrl(t.name), <span className="ep-sci">{t.name}</span>)}{t.rank !== "species" && <span className="ep-rank">{rankLabel(t.rank, locale)}</span>}</td><td>{t.family ?? "—"}</td>
+        <tbody>{taxa.slice(0, LIST_LIMIT).map((t) => <tr key={t.name}><td>{link(go, taxonUrl(t.name), <span className="ep-sci">{t.name}</span>)}{t.rank && t.rank !== "species" && <span className="ep-rank">{rankLabel(t.rank, locale)}</span>}</td><td>{t.family ?? "—"}</td>
           <td className="num">{number(t.samples_detected, locale)} / {number(page.samples, locale)} ({percent(t.share, locale)})</td><td>{span(t.first, t.last, locale)}</td></tr>)}</tbody></table></div>
         : <p className="ep-more">{say(locale, "No taxon matches this search.", "検索に一致する分類群はありません。")}</p>}
       {taxa.length > LIST_LIMIT && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${taxa.length}. Search to narrow the list.`, `${taxa.length} 件中 ${LIST_LIMIT} 件を表示。検索で絞り込めます。`)}</p>}
@@ -155,7 +155,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
 export function Limits({ page, locale }: { page: { limits: string[]; sources: { name: string; url: string | null }[] }; locale: Locale }) {
   return <details className="cd-technical"><summary>{say(locale, "Sources and limits", "出典と制約")}</summary>
     <ul className="ep-limits">{page.sources.map((s) => <li key={s.name}>{s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</a> : s.name}</li>)}</ul>
-    {locale === "ja" && <p className="ep-more">{"以下の制約は英語で記載しています。"}</p>}
+    {locale === "ja" && page.limits.length > 0 && <p className="ep-more">{"以下の制約は英語で記載しています。"}</p>}
     <ul className="ep-limits">{page.limits.map((l) => <li key={l}>{l}</li>)}</ul></details>;
 }
 

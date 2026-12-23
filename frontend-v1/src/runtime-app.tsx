@@ -11,6 +11,7 @@ import { HomeView } from "./home-view";
 import { AdminArea } from "./system-evaluation";
 import { MyData } from "./my-data-page";
 import { createCatalogueClient } from "./catalogue-service";
+import { createMyDataClient } from "./my-data";
 import {
   backgroundRuntimeDecision, capabilityReady, capabilityVisible, createRuntimeTransport, destinationFromLocation, shouldRevalidateRuntime,
   destinationPath, getCapability, parseRuntimeBootstrap, routeAccessible,
@@ -44,6 +45,7 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
   // The authenticated host explicitly supplies a same-origin session transport.
   // Preview and other callers retain the original credential-free defaults.
   const hostCatalogue = useMemo(() => fetcher ? createCatalogueClient({ fetcher }) : undefined, [fetcher]);
+  const hostMyData = useMemo(() => fetcher ? createMyDataClient(fetcher) : undefined, [fetcher]);
   const [runtime, setRuntime] = useState<RuntimeState>({ status: "loading" });
   const [destination, setDestination] = useState<View>(() => canonical(initialDestination));
   const [starter, setStarter] = useState<string | undefined>();
@@ -169,7 +171,7 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
       detail={language(locale, "Your role doesn't include this page. Ask an administrator if you need it.", "このページはあなたのロールでは利用できません。必要な場合は管理者に依頼してください。")} />
     : destination === "home" ? <HomeView locale={locale} onAsk={ask} onBrowse={() => navigate({ id: "catalogue", href: destinationPath("catalogue"), label: label("catalogue", locale) })} canAsk={capabilityReady(bootstrap, "research")} canBrowse={capabilityReady(bootstrap, "catalogue")} />
     : destination === "research" && capabilityReady(bootstrap, destination) ? <section className="runtime-destination assistant-page"><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} userId={bootstrap.identity.id} locale={locale} fetcher={fetcher} onAccessLost={reload} starter={starter} onStarterUsed={() => setStarter(undefined)} /></section>
-    : destination === "catalogue" && capabilityReady(bootstrap, destination) ? <ContextCatalog key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} client={hostCatalogue} onAccessLost={reload} onAsk={capabilityReady(bootstrap, "research") ? ask : undefined} />
+    : destination === "catalogue" && capabilityReady(bootstrap, destination) ? <ContextCatalog key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} client={hostCatalogue} mine={capabilityReady(bootstrap, "data") ? hostMyData : undefined} onAccessLost={reload} onAsk={capabilityReady(bootstrap, "research") ? ask : undefined} />
     : destination === "data" && capabilityReady(bootstrap, destination) && fetcher ? <MyData key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} />
     : destination === "administration" && capabilityReady(bootstrap, destination) && fetcher ? <AdminArea key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} />
     : destination === "settings" && capabilityReady(bootstrap, destination) ? <section className="runtime-page"><PageHeading destination={destination} locale={locale} /><div className="runtime-preferences"><label>{language(locale, "Language", "言語")}<select value={locale} onChange={(event) => setPreferences((current) => ({ ...current, locale: event.target.value as Locale }))}><option value="en">English</option><option value="ja">日本語</option></select></label><label>{language(locale, "Theme", "テーマ")}<select value={preferences.theme} onChange={(event) => setPreferences((current) => ({ ...current, theme: event.target.value as "light" | "dark" }))}><option value="light">{language(locale, "Light", "ライト")}</option><option value="dark">{language(locale, "Dark", "ダーク")}</option></select></label></div></section>

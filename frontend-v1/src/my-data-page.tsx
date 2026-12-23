@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
   type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Role } from "./my-data";
-import { rankLabel } from "./edna-model";
+import { compareUrl, mySiteId, rankLabel } from "./edna-model";
 import "./my-data.css";
 
 type Go = (url: string) => void;
@@ -205,10 +205,11 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
       <p className="md-muted">{!complete ? say(locale, "Add both files to finish.", "両方のファイルを追加すると完了できます。") : errors.length ? say(locale, "Fix the problems above to finish.", "上の問題を修正すると完了できます。")
         : say(locale, "The files are ready to save.", "ファイルを保存できます。")}</p>
       <button type="button" className="button primary" disabled={!data.report.ok || !!busy} onClick={() => void run("status", () => client.update(id, { status: "ready", ...(unsaved.current ? { details: unsaved.current } : {}) }))}>{say(locale, "Save dataset", "データセットを保存")}</button></section>}
-    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, "Your data doesn't appear on the site, species or chat pages yet. That is the next step in development.",
-      "あなたのデータは、地点・種のページやチャットにはまだ表示されません。今後対応予定です。")}</p>
+    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so its sites can't be compared." : "You can compare your sites with OCEAN's. Your data doesn't appear on the site and species pages or in Ask OCEAN yet.",
+      data.status === "off" ? "このデータセットはオフのため、地点を比較できません。" : "自分の地点をOCEANの地点と比較できます。地点・種のページや「OCEANに質問」にはまだ表示されません。")}</p>
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}
     {failed("status")}
+    {data.status === "ready" && !!data.sites?.length && <Sites data={data} locale={locale} />}
     <section className="md-delete">{confirming ? <div className="md-notice is-error" role="alertdialog" aria-label={say(locale, "Delete this dataset?", "このデータセットを削除しますか？")}>
       <p>{say(locale, "Delete this dataset and its files? This can't be undone. Copies may remain in database backups until those expire.", "このデータセットとファイルを削除しますか？元に戻せません。データベースのバックアップには、期限が切れるまでコピーが残る場合があります。")}</p>
       <div className="md-actions"><button type="button" className="button md-remove" disabled={!!busy} onClick={() => void remove()}>{say(locale, "Delete", "削除")}</button>
@@ -216,6 +217,13 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
       : <button type="button" className="text-button md-danger" disabled={!!busy} onClick={() => setConfirming(true)}><Trash2 size={14} aria-hidden="true" />{say(locale, "Delete dataset", "データセットを削除")}</button>}{failed("delete")}</section>
     <PrivateNote locale={locale} />
   </>;
+}
+
+/** The dataset's sites, each a click from the comparison page. */
+function Sites({ data, locale }: { data: Dataset; locale: Locale }) {
+  return <section className="md-panel" aria-labelledby="md-sites"><h2 id="md-sites">{say(locale, "Your sites", "自分の地点")}</h2>
+    <ul className="md-names is-plain">{data.sites!.map(({ key, site, samples }) => <li key={key}><p>{site} <small>{say(locale, `${count(samples)} ${samples === 1 ? "sample" : "samples"}`, `${count(samples)} 試料`)}</small></p>
+      <Link go={jump} url={compareUrl("sites", mySiteId(data.id, key))} className="text-button">{say(locale, "Compare", "比較する")}<span className="md-sr"> {site}</span></Link></li>)}</ul></section>;
 }
 
 function FileButton({ label, hint, disabled, onChange }: { label: string; hint: string; disabled: boolean; onChange: (event: ChangeEvent<HTMLInputElement>) => void }) {

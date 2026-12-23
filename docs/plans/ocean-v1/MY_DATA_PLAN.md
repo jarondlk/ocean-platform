@@ -197,6 +197,11 @@ ANEMONE sites, temperature lookup. **First live release.**
 Done when: a person with no uploads gets exactly the same results as before, and hand-counted
 rates match for a test upload.
 
+*Built so far (2026-12-23):* sites of datasets that are ready can be picked on the comparison page,
+against OCEAN's sites or each other. Names not matched to OCEAN's are "Unknown" on OCEAN's side, never
+0%. Checked by uploading a copy of three OCEAN sites: every count and share equals OCEAN's own page.
+Page addresses carry a key instead of the site's name, as addresses are logged.
+
 **3. Connect it to the chat (L).** Per-person tools, source labels, opt-in, "ask about this
 dataset" button. **Second live release.**
 Done when: the evaluation scores no worse than the baseline without uploads, new questions with

@@ -1,5 +1,6 @@
 /** A person's own datasets: calls to the service, page addresses, and the check report in words. */
 import type { Locale } from "./model.ts";
+import { mySiteId, parseSite, type EdnaSitePage } from "./edna-model.ts";
 import templates from "./my-data-templates.json" with { type: "json" };
 
 export type Role = "samples" | "detections";
@@ -14,7 +15,8 @@ export type KnownName = { name: string; rank: string; family: string | null };
 /** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
 export type NameAnswers = Record<string, string | null>;
-export type Dataset = DatasetRow & { names?: NameRow[] | null; details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
+export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number };
+export type Dataset = DatasetRow & { sites?: { key: string; site: string; samples: number }[]; names?: NameRow[] | null; details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
 export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
@@ -45,6 +47,11 @@ export function createMyDataClient(fetcher: Fetcher) {
     upload: (id: string, role: Role, filename: string, content: string) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content }, dataset),
     update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
+    sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
+    site: (id: string, key: string) => call<EdnaSitePage>(fetcher, "site", { id, key }, v => {
+      const address = mySiteId(id, key);
+      try { return parseSite({ ...v, id: address, own: { dataset: id, name: v.dataset_name, unmatched: v.unmatched }, limits: [], sources: [{ name: v.dataset_name, url: null }] }, address); } catch { return undefined; }
+    }),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };
 }
@@ -58,6 +65,8 @@ const ID = /^[0-9a-f]{32}$/;
 export const listUrl = () => "/?view=data";
 export const addUrl = () => "/?view=data&add=edna";
 export const datasetUrl = (id: string) => `/?view=data&dataset=${id}`;
+/** Open an address in another tab of the application: every tab listens for address changes. */
+export const jump = (url: string) => { window.history.pushState(null, "", url); window.dispatchEvent(new PopStateEvent("popstate")); };
 export type Place = { page: "list" } | { page: "add" } | { page: "dataset"; id: string };
 export function placeFrom(search: string): Place {
   const query = new URLSearchParams(search), id = query.get("dataset") ?? "";
