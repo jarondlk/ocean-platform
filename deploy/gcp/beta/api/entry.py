@@ -16,7 +16,7 @@ PROJECT = 'ocean-v1-beta-20261101'
 DATABASE = 'ocean_v1_beta'
 # Each database has its own migration role; the dev site never shares credentials with the live one.
 MIGRATORS = {DATABASE: 'ocean_v1_migrator', 'ocean_v1_dev': 'ocean_v1_dev_migrator'}
-HEAD = '20261203_0023'
+HEAD = '20261223_0024'
 ROOT = Path(__file__).resolve().parent
 EXECUTION_FLAGS = (
     'ENABLE_V1_RESEARCH_CONTROLLER', 'ENABLE_V1_RESEARCH_DISPATCH',

@@ -49,6 +49,18 @@ test("the account's saved chats are forwarded; only a chat save may carry a larg
   assert.equal((await proxyRequest(post("/research/assistant/chats/save", "x".repeat(900_001)), SETTINGS, session, fetcher)).status, 413);
   assert.deepEqual(seen, ["http://127.0.0.1:8000/research/assistant/chats/save"]);
 });
+test("a person's own files may be large, going up and coming back; other requests about them may not", async () => {
+  for (const name of ["list", "create", "upload", "get", "update", "download", "delete"]) { assert(proxyPath(`/my-data/${name}`, "POST")); assert.equal(proxyPath(`/my-data/${name}`, "GET"), false); }
+  assert.equal(proxyPath("/my-data/export", "POST"), false);
+  const large = "x".repeat(9 * 1024 * 1024); let calls = 0;
+  const fetcher = (async () => { calls++; return new Response(large, { headers: { "Content-Type": "application/json" } }); }) as typeof fetch;
+  assert.equal((await proxyRequest(post("/my-data/download"), SETTINGS, session, fetcher)).status, 200);
+  assert.equal((await proxyRequest(post("/my-data/get"), SETTINGS, session, fetcher)).status, 502);
+  assert.equal((await proxyRequest(post("/my-data/upload", large), SETTINGS, session, (async () => new Response("{}")) as typeof fetch)).status, 200);
+  assert.equal((await proxyRequest(post("/my-data/update", large), SETTINGS, session, fetcher)).status, 413);
+  assert.equal((await proxyRequest(post("/my-data/upload", "x".repeat(13_985_110)), SETTINGS, session, fetcher)).status, 413);
+  assert.equal(calls, 2);
+});
 test("people administration is forwarded as POST only, and nothing else under /admin", () => {
   for (const path of ["/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke", "/admin/evaluation/latest"]) {
     assert(proxyPath(path, "POST")); assert.equal(proxyPath(path, "GET"), false); assert.equal(proxyPath(path, "PATCH"), false);

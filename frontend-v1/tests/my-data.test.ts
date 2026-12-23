@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, placeFrom, problemText, TEMPLATES, type Problem } from "../src/my-data.ts";
+
+const id = "0123456789abcdef0123456789abcdef";
+const dataset = { id, name: "Bay", kind: "edna", status: "draft", version: 1, created: "", updated: "", summary: {}, bytes: 0, details: {}, report: { ok: false, problems: [], summary: {} }, files: [] };
+
+test("page addresses round-trip and anything unexpected opens the list", () => {
+  assert.deepEqual(placeFrom(datasetUrl(id).slice(1)), { page: "dataset", id });
+  assert.deepEqual(placeFrom(addUrl().slice(1)), { page: "add" });
+  for (const search of [listUrl().slice(1), "?view=data&dataset=../x", "?view=data&dataset=ABC", ""]) assert.deepEqual(placeFrom(search), { page: "list" });
+});
+
+test("every code the check can report has its own words in both languages", () => {
+  const source = readFileSync(new URL("../../api/user_data_checks.py", import.meta.url), "utf8");
+  const codes = new Set([...source.matchAll(/report\.add\("([a-z_]+)"/g), ...source.matchAll(/None, "([a-z_]+)"/g)].map(m => m[1]));
+  assert.ok(codes.size > 18, String(codes.size));
+  for (const code of codes) for (const locale of ["en", "ja"] as const) {
+    const text = problemText({ code, level: "error", file: "samples", column: "reads", count: 2, examples: [] }, locale);
+    assert.doesNotMatch(text, /needs a look|確認が必要な点/, code); assert.doesNotMatch(text, /undefined|#/, code);
+  }
+  assert.match(problemText({ code: "new_code", level: "error", file: "samples", count: 1, examples: [] }, "en"), /needs a look/);
+});
+
+test("problems count rows and point at examples", () => {
+  const problem: Problem = { code: "bad_reads", level: "error", file: "detections", count: 1200, examples: [{ row: 3, value: "1.5" }, { row: 9 }] };
+  assert.match(problemText(problem, "en"), /^1,200 rows/); assert.match(problemText({ ...problem, count: 1 }, "en"), /^1 row where/);
+  assert.equal(examplesText(problem, "en"), "Rows 3 (1.5), 9…"); assert.equal(examplesText({ ...problem, count: 1, examples: [{ row: 3 }] }, "en"), "Row 3");
+});
+
+test("the client sends only POST requests and turns refusals into plain reasons", async () => {
+  const calls: [string, any][] = [];
+  const client = (response: () => Response) => createMyDataClient(async (path, init) => { calls.push([path, init]); return response(); });
+  const good = await client(() => Response.json({ dataset })).upload(id, "samples", "x".repeat(300), "YQ==");
+  assert.ok(good.ok); assert.equal(calls[0][0], "/my-data/upload"); assert.equal(calls[0][1].method, "POST");
+  assert.equal(JSON.parse(calls[0][1].body).filename.length, 255);
+  const refused = (status: number, code = "") => client(() => Response.json({ error: { code } }, { status })).get(id);
+  for (const [status, code, reason] of [[401, "", "access"], [403, "", "access"], [404, "", "missing"], [413, "", "too_large"], [429, "", "busy"], [409, "storage_full", "storage_full"], [409, "odd", "unavailable"], [503, "", "unavailable"]] as const)
+    assert.deepEqual(await refused(status, code), { ok: false, reason });
+  assert.deepEqual(await client(() => Response.json({})).get(id), { ok: false, reason: "unavailable" });
+  assert.deepEqual(await createMyDataClient(async () => { throw new Error("offline"); }).list(), { ok: false, reason: "unavailable" });
+  assert.notEqual(failureText("missing", "en"), failureText("missing", "ja"));
+});
+
+test("templates include a sample with no detections, and sizes read naturally", () => {
+  const ids = (text: string) => new Set(text.trim().split("\r\n").slice(1).map(line => line.split(",")[0]));
+  const detected = ids(TEMPLATES.detections); assert.ok([...ids(TEMPLATES.samples)].some(sample => !detected.has(sample)));
+  assert.deepEqual([500, 2048, 5 * 1024 * 1024].map(fileSize), ["500 B", "2 KB", "5.0 MB"]);
+});

@@ -10,7 +10,7 @@ import { REQUIRED_PERMISSIONS, RUNTIME_DESTINATIONS, RUNTIME_VERSION, type Runti
 import { createAdminStub } from "./admin-dev";
 import "../../../src/catalogue-browser.css";
 
-const permissions = ["chat:use", "data:read", "profile:read", "feedback:write", "users:manage"];
+const permissions = ["chat:use", "data:read", "data:upload", "profile:read", "feedback:write", "users:manage"];
 const pending = new Set(["tools", "feedback"]);
 const bootstrap = {
   version: RUNTIME_VERSION, deployment: "v1" as const,

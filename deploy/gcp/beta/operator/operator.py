@@ -28,7 +28,7 @@ TARGETS = {
     "ocean_v1_dev": ("ocean_v1_dev_migrator", "ocean_v1_dev_serving", "ocean_v1_dev_setup_probe"),
 }
 MIGRATOR, SERVING, PROBE_ROLE = TARGETS[DATABASE]
-HEAD = "20261203_0023"
+HEAD = "20261223_0024"
 ROLES = (MIGRATOR, SERVING)
 INVITE_DAYS = 7
 FLAGS = (
@@ -962,6 +962,8 @@ def finalize(connection):
         "alembic_version": {"SELECT"},
         "rate_limit_bucket": {"SELECT", "INSERT", "UPDATE"},
         "assistant_chat": {"SELECT", "INSERT", "UPDATE", "DELETE"},
+        "user_dataset": {"SELECT", "INSERT", "UPDATE", "DELETE"},
+        "user_dataset_file": {"SELECT", "INSERT", "UPDATE", "DELETE"},
     }
     verify_serving_privileges(connection, allowed)
     if connection.scalar(

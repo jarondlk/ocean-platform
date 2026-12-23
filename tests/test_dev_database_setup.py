@@ -49,7 +49,8 @@ def test_owner_invitation_is_dev_only():
 
 
 @pytest.mark.parametrize('path', ['migrations/versions/20261202_0022_assistant_chats.py',
-                                  'migrations/versions/20261203_0023_admin_grants.py'])
+                                  'migrations/versions/20261203_0023_admin_grants.py',
+                                  'migrations/versions/20261223_0024_user_datasets.py'])
 def test_migrations_grant_to_the_serving_role_of_the_database_being_migrated(path):
     migration = load('migration', path)
     sql = migration._grant_if_role('GRANT SELECT ON TABLE app_user TO %I')
