@@ -8,9 +8,13 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
 - /my-data/upload   {"id", "role", "filename", "content"} -> {"dataset"} (content is base64; drafts only)
 - /my-data/get      {"id"}                              -> {"dataset"}
-- /my-data/update   {"id", "name"?, "status"?, "details"?} -> {"dataset"}
+- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
 - /my-data/delete   {"id"}                              -> {"deleted"}
+
+"names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
+Matches are worked out on each read against the names OCEAN has now, so only the answers are stored
+(in the report, as "answers").
 
 A draft can be put to use ("ready") only when its check report has no errors.
 Drafts untouched for a week are deleted the next time their owner lists datasets.
@@ -21,6 +25,7 @@ from __future__ import annotations
 import base64
 import binascii
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import gzip
 import hashlib
 import json
@@ -35,7 +40,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from api.user_data_checks import KINDS, check
+from api import edna_routes
+from api.user_data_checks import KINDS, MAX_NAMES, check
+from api.user_data_names import KnownNames
 from db.app_models import AppUser, UserDataset, UserDatasetFile
 
 logger = logging.getLogger("ocean.userdata")
@@ -47,6 +54,7 @@ MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
 MAX_TOTAL = 50 * 1024 * 1024
 DRAFT_DAYS = 7
+MAX_ANSWERS_TEXT = 60_000  # with the names, stays inside the stored report's limit
 DATASET_ID = r"^[0-9a-f]{32}$"
 
 
@@ -97,6 +105,7 @@ class Update(DatasetId):
     name: Optional[str] = Field(default=None, max_length=120)
     status: Optional[Literal["ready", "off"]] = None
     details: Optional[Details] = None
+    names: Optional[dict[str, Optional[str]]] = Field(default=None, max_length=MAX_NAMES)
 
     @field_validator("name")
     @classmethod
@@ -115,6 +124,21 @@ def _iso(value: datetime) -> str:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
 
 
+@lru_cache(maxsize=1)
+def _names_of(pages):
+    return KnownNames(pages.taxa()["taxa"])
+
+
+def known_names() -> KnownNames | None:
+    """The names on OCEAN's species pages, or None when they can't be read: the files are still accepted."""
+    try:
+        pages = edna_routes.pages()
+        return None if pages is None else _names_of(pages)
+    except (OSError, ValueError, KeyError) as failure:
+        logger.error("species names unavailable: %s", type(failure).__name__)
+        return None
+
+
 def _files(session, user_id, dataset_id=None):
     """File facts without their contents, which are only read to check or download them."""
     query = select(UserDatasetFile.dataset_id, UserDatasetFile.version, UserDatasetFile.role, UserDatasetFile.filename,
@@ -126,11 +150,14 @@ def _files(session, user_id, dataset_id=None):
 
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report = json.loads(row.report_json)
+    taxa, answers = report.pop("names", []), report.pop("answers", {})
+    known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
             **({"details": json.loads(row.details_json), "report": report,
+                "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
 
 
@@ -151,8 +178,25 @@ def _contents(session, row):
 
 
 def _recheck(session, row, contents):
-    row.report_json = json.dumps(check(row.kind, contents, json.loads(row.details_json).get("time_zone")),
-                                 ensure_ascii=False, separators=(",", ":"))
+    answers = json.loads(row.report_json).get("answers", {})
+    _store(row, {**check(row.kind, contents, json.loads(row.details_json).get("time_zone")), "answers": answers})
+
+
+def _store(row, report):
+    row.report_json = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+
+
+def _answer_names(row, new) -> bool:
+    """Keep the answers for names in the file. False when an answer is not one of OCEAN's names or there is no room."""
+    report, known = json.loads(row.report_json), known_names()
+    if known is None or any(name is not None and name not in known.rows for name in new.values()):
+        return False
+    present = {name for name, _ in report.get("names", [])}
+    answers = {name: answer for name, answer in {**report.get("answers", {}), **new}.items() if name in present}
+    if len(json.dumps(answers, ensure_ascii=False)) > MAX_ANSWERS_TEXT:
+        return False
+    _store(row, {**report, "answers": answers})
+    return True
 
 
 def _answer(session, row, user_id):
@@ -250,7 +294,11 @@ async def upload_file(request: Request):
 async def get_dataset(request: Request):
     def work(session, user_id, body):
         row = _one(session, user_id, body.id)
-        return _error(*NOT_FOUND) if row is None else _answer(session, row, user_id)
+        if row is None:
+            return _error(*NOT_FOUND)
+        if "names" not in json.loads(row.report_json):  # checked before names were matched
+            _recheck(session, row, _contents(session, row))
+        return _answer(session, row, user_id)
     return await _handle(request, DatasetId, work)
 
 
@@ -267,6 +315,8 @@ async def update_dataset(request: Request):
             row.details_json = json.dumps(body.details.model_dump(), ensure_ascii=False, separators=(",", ":"))
             if body.details.time_zone != before:
                 _recheck(session, row, _contents(session, row))
+        if body.names is not None and not _answer_names(row, body.names):
+            return _error(422, "invalid_names", "These names could not be saved")
         if body.name is not None:
             row.name = body.name
         if body.status is not None:

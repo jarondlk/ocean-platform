@@ -12,6 +12,7 @@ from sqlalchemy import text
 from api import user_data_routes
 from api.auth import ROLE_PERMISSIONS, route_permission
 from api.user_data_checks import check, parse_time
+from api.user_data_names import KnownNames
 from db.app_models import AppUser
 from tests.test_v1_host import app, headers, independent  # noqa: F401  (fixture)
 
@@ -31,7 +32,8 @@ def run(samples=SAMPLES, detections=DETECTIONS, zone="Asia/Tokyo"):
 def test_a_clean_dataset_is_summarised():
     report = run()
     assert report == {"ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
-        "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1}}
+        "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1},
+        "names": [["Engraulis japonicus", 1]]}
 
 
 def test_the_downloadable_templates_pass_the_check():
@@ -228,3 +230,87 @@ def test_missing_tables_report_unavailable_and_logs_carry_no_contents(client, ca
     response = post(client, "create", {"name": "Secret bay", "kind": "edna"})
     assert response.status_code == 503 and response.json()["error"]["code"] == "my_data_unavailable"
     assert "Secret bay" not in caplog.text
+
+
+TAXA = [{"name": n, "rank": r, "family": f} for n, r, f in (
+    ("Engraulis japonicus", "species", "Engraulidae"), ("Mugil cephalus", "species", "Mugilidae"), ("Sebastes", "genus", "Sebastidae"),
+    ("Sebastes inermis", "species", "Sebastidae"), ("Gobiidae", "family", "Gobiidae"), ("Cobitis sp. BIWAE type A", "species", "Cobitidae"))]
+
+
+@pytest.mark.parametrize("written, status, name", [
+    ("Engraulis japonicus", "same", "Engraulis japonicus"), ("engraulis_Japonicus ", "same", "Engraulis japonicus"),
+    ("Cobitis sp. BIWAE type A", "same", "Cobitis sp. BIWAE type A"),
+    ("Engraulis japonicas", "ask", "Engraulis japonicus"), ("Mugil cephalus Linnaeus, 1758", "ask", "Mugil cephalus"),
+    # An unsettled species is only ever its genus, however close the letters are.
+    ("Sebastes sp.", "ask", "Sebastes"), ("Sebastes spp", "ask", "Sebastes"), ("Sebastes cf. inermis", "ask", "Sebastes"),
+    ("Sebastes inermis/cheni", "ask", "Sebastes"), ("Cobitis sp. BIWAE type B", "unknown", None), ("Gobiidae sp.", "unknown", None),
+    ("Sebastes schlegelii", "unknown", None), ("カタクチイワシ", "unknown", None), ("/", "unknown", None), ("___", "unknown", None),
+])
+def test_names_match_only_when_the_same_and_otherwise_ask(written, status, name):
+    row, = KnownNames(TAXA).match([[written, 3]], {})
+    assert (row["name"], row["samples"], row["status"]) == (written, 3, status)
+    assert (row["match"] or row["suggestion"] or {"name": None})["name"] == name
+    assert (row["match"] is None) == (status != "same")
+
+
+@pytest.fixture
+def named(client, monkeypatch):
+    monkeypatch.setattr(user_data_routes, "known_names", lambda: KnownNames(TAXA))
+    return client
+
+
+TYPO = b"sample_id,taxon,reads\nA1,Engraulis japonicas,12\nA1,Pagrus major,4\nA2,Pagrus major,4\nA1,Mugil cephalus,0\n"
+
+
+def states(answer):
+    assert answer.status_code == 200, answer.text
+    return {n["name"]: (n["status"], (n["match"] or {}).get("name")) for n in answer.json()["dataset"]["names"]}
+
+
+def test_answers_about_names_are_kept_and_never_change_the_file(named):
+    client, _ = named
+    dataset = draft(client)
+    upload(client, dataset, "samples", SAMPLES)
+    assert states(upload(client, dataset, "detections", TYPO)) == {"Pagrus major": ("unknown", None), "Engraulis japonicas": ("ask", None)}
+
+    def answer(names):
+        return post(client, "update", {"id": dataset, "names": names})
+    assert states(answer({"Engraulis japonicas": "Engraulis japonicus"}))["Engraulis japonicas"] == ("used", "Engraulis japonicus")
+    # Checking again, saving and editing details all keep the answer.
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}})
+    saved = post(client, "update", {"id": dataset, "status": "ready"})
+    assert states(saved)["Engraulis japonicas"] == ("used", "Engraulis japonicus") and "answers" not in saved.json()["dataset"]["report"]
+    assert states(answer({"Engraulis japonicas": None, "Not in the file": None})) == {"Pagrus major": ("unknown", None), "Engraulis japonicas": ("kept", None)}
+    assert base64.b64decode(post(client, "download", {"id": dataset, "role": "detections"}).json()["content"]) == TYPO
+    assert answer({"Engraulis japonicas": "Made up"}).status_code == 422
+    assert post(client, "update", {"id": dataset, "names": {"Pagrus major": "Mugil cephalus"}}, **OTHER).status_code == 404
+
+
+def test_datasets_saved_before_matching_are_matched_when_opened(named):
+    client, engine = named
+    dataset = ready(client)
+    with engine.begin() as connection:
+        old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
+        del old["names"], old["answers"]
+        connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps(old)})
+    assert states(post(client, "get", {"id": dataset})) == {"Engraulis japonicus": ("same", "Engraulis japonicus")}
+
+
+def test_files_are_accepted_when_the_species_list_is_unavailable(client, monkeypatch):
+    client, _ = client
+    monkeypatch.setattr(user_data_routes, "known_names", lambda: None)
+    dataset = ready(client)
+    assert post(client, "get", {"id": dataset}).json()["dataset"]["names"] is None
+    assert post(client, "update", {"id": dataset, "names": {"Engraulis japonicus": None}}).status_code == 422
+
+
+def test_many_long_names_stay_inside_the_stored_limit(named):
+    client, engine = named
+    dataset = draft(client)
+    names = [f"{i:04d}" + '"' * 290 for i in range(3000)]
+    rows = "".join('A1,"%s",1\n' % n.replace('"', '""') for n in names)
+    shown = states(upload(client, dataset, "detections", ("sample_id,taxon,reads\n" + rows).encode()))
+    assert 100 < len(shown) < 3000
+    assert post(client, "update", {"id": dataset, "names": {n: None for n in shown}}).status_code == 422
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT length(report_json) FROM user_dataset")) <= 200_000

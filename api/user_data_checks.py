@@ -1,14 +1,15 @@
 """Read and check the tables a person uploads. Pure functions: no storage, network or cached data.
 
 A file is only ever read as delimited text. The result is a report of codes and
-counts that the page puts into words; it never contains more than a few short
-example values from the file.
+counts that the page puts into words. Besides a few short example values it lists only
+the names detected, for matching to OCEAN's (see user_data_names).
 """
 from __future__ import annotations
 
 import csv
 from datetime import datetime, timedelta, timezone
 import io
+import json
 import math
 import re
 
@@ -16,6 +17,8 @@ MAX_ROWS = 300_000
 MAX_COLUMNS = 60
 MAX_TEXT = 300
 EXAMPLES = 5
+MAX_NAMES = 2000  # above any fish survey; OCEAN itself has about 1,300
+MAX_NAMES_TEXT = 100_000  # the stored report has a fixed size limit (ck_user_dataset_json)
 KINDS = {"edna": ("samples", "detections")}
 REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads")}
 KNOWN = {
@@ -33,6 +36,7 @@ class _Report:
     def __init__(self):
         self.problems: dict[tuple, dict] = {}
         self.summary: dict = {}
+        self.names: list = []
 
     def add(self, code, file, *, level="error", column=None, row=None, value=None):
         item = self.problems.setdefault((code, file, column), {"code": code, "level": level, "file": file,
@@ -43,7 +47,8 @@ class _Report:
 
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (p["level"] != "error", p["file"] != "samples"))
-        return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary}
+        return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
+                "names": self.names}
 
 
 def _table(content: bytes, file: str, report: _Report):
@@ -182,7 +187,7 @@ def _samples(table, zone, report, now):
 
 
 def _detections(table, samples, report):
-    seen, taxa, with_fish, reads_total = set(), set(), set(), 0
+    seen, taxa, with_fish, reads_total = set(), {}, set(), 0
     for row, record in table[1]:
         file = "detections"
         if not _required(report, file, row, record):
@@ -197,10 +202,16 @@ def _detections(table, samples, report):
             report.add("duplicate_detection", file, row=row, value=identifier + ", " + taxon)
         seen.add((identifier, taxon))
         if reads > 0:
-            taxa.add(taxon)
+            taxa.setdefault(taxon, set()).add(identifier)
             with_fish.add(identifier)
             reads_total += int(reads)
     report.summary.update(detections=len(seen), taxa=len(taxa), reads=reads_total)
+    size = 0
+    for item in sorted(([name, len(found)] for name, found in taxa.items()), key=lambda n: (-n[1], n[0]))[:MAX_NAMES]:
+        size += len(json.dumps(item, ensure_ascii=False)) + 1
+        if size > MAX_NAMES_TEXT:
+            break
+        report.names.append(item)
     if samples:
         water = {name for name, control in samples.items() if not control}
         empty = len(water - with_fish)

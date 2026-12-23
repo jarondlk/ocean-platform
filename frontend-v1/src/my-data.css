@@ -51,6 +51,20 @@
 .md-problems small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .md-good { display: flex; gap: 8px; margin: 0; font-size: 13px; }
 
+.md-names-sum { margin: 0; font-size: 13px; }
+.md-names-sum strong { font-weight: 550; }
+.md-names { list-style: none; margin: 0; padding: 0; }
+.md-names li { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 11px 0; border-top: 1px solid var(--soft-line, var(--line)); }
+.md-names li > div:first-child { min-width: 0; flex: 1 1 240px; }
+.md-names p { margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.md-names small { font-size: 12px; color: var(--muted); }
+.md-names.is-plain { max-height: 320px; overflow-y: auto; }
+.md-names.is-plain li { padding: 6px 0; }
+.md-sci { font-style: italic; }
+.md-sci.is-upright { font-style: normal; }
+.md-panel details > summary { cursor: pointer; font-size: 13px; }
+.md-panel details > summary ~ * { margin-top: 10px; }
+
 .md-finish { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .md-finish > .button { align-self: auto; }
 .md-finish .md-muted { flex: 1 1 260px; }
