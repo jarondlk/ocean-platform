@@ -185,8 +185,11 @@ Done when: a real file from a user goes in, problems are explained clearly enoug
 help, and a second account sees nothing.
 
 *Built so far (2026-12-23):* the tab, templates, private storage (migration `20261223_0024`), checks of
-the template layout, the list, rename, turn off, download and delete. *Still to do in this phase:*
-species name matching, wide tables and the finer checks, once real files are available; replacing a
+the template layout, the list, rename, turn off, download and delete. Species names are
+compared with OCEAN's on the dataset's page: the same name apart from case and spacing matches, a close
+one is suggested for the person to accept or decline, and the rest are listed as not in OCEAN. Older
+names of the same species (synonyms) are not recognised. *Still to do in this phase:*
+wide tables and the finer checks, once real files are available; replacing a
 saved dataset's files with a new version; a map on the check step; ANEMONE's own column names.
 
 **2. Connect it to the pages (M–L).** The switch on site and species pages, comparison with

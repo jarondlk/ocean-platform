@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
-import { addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
-  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type Place, type Role } from "./my-data";
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
+  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Role } from "./my-data";
+import { rankLabel } from "./edna-model";
 import "./my-data.css";
 
 type Go = (url: string) => void;
@@ -198,6 +199,7 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
           </div>{failed(role)}</div>; })}
     </section>
     {data.files.length > 0 && <Check data={data} locale={locale} />}
+    {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
     <DetailsForm key={data.id} data={data} locale={locale} busy={!!busy} saving={busy === "details"} failure={failed("details")} unsaved={unsaved} onSave={(details) => run("details", () => client.update(id, { details }))} />
     {draft && <section className="md-panel md-finish">
       <p className="md-muted">{!complete ? say(locale, "Add both files to finish.", "両方のファイルを追加すると完了できます。") : errors.length ? say(locale, "Fix the problems above to finish.", "上の問題を修正すると完了できます。")
@@ -236,7 +238,39 @@ export function Check({ data, locale }: { data: Dataset; locale: Locale }) {
       {p.level === "error" ? <CircleAlert size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
       <div><p><strong>{roleName(p.file, locale)}</strong> {problemText(p, locale)}</p>{p.code !== "needs_time_zone" && p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
     {!problems.length && data.report.ok && <p className="md-good"><CircleCheck size={16} aria-hidden="true" />{say(locale, "No problems found.", "問題は見つかりませんでした。")}</p>}
-    {data.report.summary.taxa !== undefined && <p className="md-muted">{say(locale, "Species names are kept as you wrote them and aren't checked yet.", "種名は記載のまま保存され、まだ照合されていません。")}</p>}
+  </section>;
+}
+
+/** The names in the file beside OCEAN's. Only the person accepts a different name; the file never changes. */
+export function Names({ rows, total, locale, busy, failure, onAnswer }: { rows: NameRow[] | null | undefined; total: number; locale: Locale; busy: boolean; failure: ReactNode; onAnswer: (names: NameAnswers) => void }) {
+  const heading = <h2 id="md-names">{say(locale, "Species names", "種名の照合")}</h2>;
+  if (!rows) return <section className="md-panel" aria-labelledby="md-names">{heading}
+    <p className="md-muted">{say(locale, "The names couldn't be compared with OCEAN's right now. They are kept as you wrote them. Reload the page to try again.", "現在、OCEANの種名と照合できません。種名は記載のまま保存されています。ページを再読み込みしてお試しください。")}</p></section>;
+  const having = (...states: NameRow["status"][]) => rows.filter(row => states.includes(row.status));
+  const ask = having("ask"), answered = having("used", "kept"), unknown = having("unknown"), matched = having("same", "used");
+  const samples = (row: NameRow) => say(locale, `in ${count(row.samples)} ${row.samples === 1 ? "sample" : "samples"}`, `${count(row.samples)} 試料`);
+  const sci = (name: string) => <em className={/[a-z]/i.test(name) ? "md-sci" : "md-sci is-upright"}>{name}</em>;
+  const rank = (value: string) => rankLabel(value, locale).toLowerCase();
+  const use = (row: NameRow) => <button type="button" className="button secondary" disabled={busy} onClick={() => onAnswer({ [row.name]: row.suggestion!.name })}>{say(locale, "Use OCEAN's name", "OCEANの種名を使う")}<span className="md-sr"> {row.suggestion!.name}</span></button>;
+  const keep = (row: NameRow) => <button type="button" className="text-button" disabled={busy} onClick={() => onAnswer({ [row.name]: null })}>{say(locale, "Keep as written", "記載のまま")}<span className="md-sr"> {row.name}</span></button>;
+  return <section className="md-panel" aria-labelledby="md-names" aria-live="polite">{heading}
+    <p className="md-names-sum">{say(locale, `${count(matched.length)} of ${count(rows.length)} names match OCEAN's.`, `${count(rows.length)}件中${count(matched.length)}件がOCEANの種名と一致しています。`)}
+      {ask.length > 0 && <> <strong>{say(locale, `${count(ask.length)} ${ask.length === 1 ? "needs" : "need"} your answer.`, `${count(ask.length)}件の確認が必要です。`)}</strong></>}</p>
+    <p className="md-muted">{say(locale, "Your file isn't changed. You can save the dataset before answering, and change an answer later.", "ファイルの内容は変わりません。回答前でもデータセットを保存でき、回答は後から変更できます。")}</p>
+    {ask.length > 0 && <ul className="md-names">{ask.map(row => <li key={row.name}>
+      <div><p>{sci(row.name)} <small>{samples(row)}</small></p><p>{say(locale, "Did you mean ", "もしかして：")}{sci(row.suggestion!.name)}{row.suggestion!.rank !== "species" && ` (${rank(row.suggestion!.rank)})`}{say(locale, "?", "")}</p></div>
+      <div className="md-actions">{use(row)}{keep(row)}</div></li>)}</ul>}
+    {ask.length > 3 && <button type="button" className="button secondary" disabled={busy} onClick={() => onAnswer(acceptAll(rows))}>{say(locale, "Use all suggestions", "すべての候補を使う")}</button>}
+    {failure}
+    {answered.length > 0 && <details open={answered.length <= 5}><summary>{say(locale, `Answered (${count(answered.length)})`, `回答済み（${count(answered.length)}）`)}</summary><ul className="md-names">{answered.map(row => <li key={row.name}>
+      <div><p>{sci(row.name)} <small>{samples(row)}</small></p><p>{row.status === "used" ? <>{say(locale, "Counts as ", "OCEANの種名：")}{sci(row.match!.name)}</> : say(locale, "Kept as written", "記載のまま")}</p></div>
+      <div className="md-actions">{row.status === "used" ? keep(row) : use(row)}</div></li>)}</ul></details>}
+    {unknown.length > 0 && <details open={unknown.length <= 20}><summary>{say(locale, `Not in OCEAN (${count(unknown.length)})`, `OCEANにない種名（${count(unknown.length)}）`)}</summary>
+      <p className="md-muted">{say(locale, "These are kept as written. OCEAN has no record of them, or knows them by another name.", "記載のまま保存されます。OCEANに記録がないか、別の名前で登録されています。")}</p>
+      <ul className="md-names is-plain">{unknown.map(row => <li key={row.name}><p>{sci(row.name)} <small>{samples(row)}</small></p></li>)}</ul></details>}
+    {matched.length > 0 && <details><summary>{say(locale, `Matching (${count(matched.length)})`, `一致（${count(matched.length)}）`)}</summary>
+      <ul className="md-names is-plain">{matched.map(row => <li key={row.name}><p>{sci(row.match!.name)} <small>{[row.match!.rank !== "species" ? rank(row.match!.rank) : "", row.match!.family !== row.match!.name ? row.match!.family : "", samples(row)].filter(Boolean).join(" · ")}</small></p></li>)}</ul></details>}
+    {total > rows.length && <p className="md-muted">{say(locale, `Only the ${count(rows.length)} most common of ${count(total)} names were compared.`, `${count(total)}件のうち、検出の多い${count(rows.length)}件のみ照合しました。`)}</p>}
   </section>;
 }
 

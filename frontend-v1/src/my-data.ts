@@ -10,7 +10,11 @@ export type Summary = { samples?: number; sites?: number; controls?: number; wit
   detections?: number; taxa?: number; reads?: number; samples_without_detections?: number };
 export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
 export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; version: number; created: string; updated: string; summary: Summary; bytes: number };
-export type Dataset = DatasetRow & { details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
+export type KnownName = { name: string; rank: string; family: string | null };
+/** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
+export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
+export type NameAnswers = Record<string, string | null>;
+export type Dataset = DatasetRow & { names?: NameRow[] | null; details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
 export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
@@ -39,12 +43,16 @@ export function createMyDataClient(fetcher: Fetcher) {
     create: (name: string) => call(fetcher, "create", { name, kind: "edna" }, dataset),
     get: (id: string) => call(fetcher, "get", { id }, dataset),
     upload: (id: string, role: Role, filename: string, content: string) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content }, dataset),
-    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details }) => call(fetcher, "update", { id, ...change }, dataset),
+    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };
 }
 export type MyDataClient = ReturnType<typeof createMyDataClient>;
+
+const MAX_ANSWERS = 300; // keeps one request well under the host's 64 KB
+export const acceptAll = (names: readonly NameRow[]): NameAnswers =>
+  Object.fromEntries(names.filter(row => row.status === "ask" && row.suggestion).slice(0, MAX_ANSWERS).map(row => [row.name, row.suggestion!.name]));
 
 const ID = /^[0-9a-f]{32}$/;
 export const listUrl = () => "/?view=data";

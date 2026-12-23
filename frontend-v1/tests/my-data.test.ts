@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, placeFrom, problemText, TEMPLATES, type Problem } from "../src/my-data.ts";
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, placeFrom, problemText, TEMPLATES, type NameRow, type Problem } from "../src/my-data.ts";
 
 const id = "0123456789abcdef0123456789abcdef";
 const dataset = { id, name: "Bay", kind: "edna", status: "draft", version: 1, created: "", updated: "", summary: {}, bytes: 0, details: {}, report: { ok: false, problems: [], summary: {} }, files: [] };
@@ -47,4 +47,15 @@ test("templates include a sample with no detections, and sizes read naturally", 
   const ids = (text: string) => new Set(text.trim().split("\r\n").slice(1).map(line => line.split(",")[0]));
   const detected = ids(TEMPLATES.detections); assert.ok([...ids(TEMPLATES.samples)].some(sample => !detected.has(sample)));
   assert.deepEqual([500, 2048, 5 * 1024 * 1024].map(fileSize), ["500 B", "2 KB", "5.0 MB"]);
+});
+
+test("accepting every suggestion answers only open ones and stays a small request", async () => {
+  const known = (name: string) => ({ name, rank: "species", family: null });
+  const row = (name: string, status: NameRow["status"], suggestion: string | null): NameRow => ({ name, samples: 1, status, match: null, suggestion: suggestion ? known(suggestion) : null });
+  assert.deepEqual(acceptAll([row("a", "ask", "A"), row("b", "kept", "B"), row("c", "unknown", null), row("d", "same", null)]), { a: "A" });
+  const many = acceptAll(Array.from({ length: 2000 }, (_, i) => row(`${i} ${"x".repeat(100)}`, "ask", "Sebastes inermis")));
+  assert.ok(JSON.stringify(many).length < 60_000);
+  let sent: any;
+  await createMyDataClient(async (_path, init) => { sent = JSON.parse(String(init?.body)); return Response.json({ dataset }); }).update(id, { names: { a: null } });
+  assert.deepEqual(sent, { id, names: { a: null } });
 });
