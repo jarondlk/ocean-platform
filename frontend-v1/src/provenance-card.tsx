@@ -60,7 +60,7 @@ export function ProvenanceCard({ client, locale, technical, ...target }: Target 
   return <section className="pv-card" aria-label={say(locale, "Where this data comes from", "このデータの出典")}>
     <header><h3>{entry.title[locale]}</h3><span className={entry.reviewed ? "pv-review" : "pv-review pv-pending"}>{entry.reviewed
       ? say(locale, `Record last reviewed ${entry.reviewed.on} by ${entry.reviewed.by}`, `記録の最終確認：${entry.reviewed.on}（${entry.reviewed.by}）`)
-      : say(locale, "Record not yet reviewed", "記録は未確認です")}</span></header>
+      : say(locale, "Source details not yet checked", "記録は未確認です")}</span></header>
     <dl className="pv-facts">
       <div><dt>{say(locale, "Who made it", "作成者")}</dt><dd>{text(entry.made_by)}</dd></div>
       <div><dt>{say(locale, "Original source", "元の出典")}</dt><dd>{source.url

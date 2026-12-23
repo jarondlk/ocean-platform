@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronRight, Database, FolderTree, Info, RotateCcw, Search, X } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
-import { FAMILIES, distinctNames, datasetUrl, familyDescription, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, reviewLabel, yearValue,
+import { reviewLabel, reviewState } from "./review";
+import { FAMILIES, distinctNames, datasetUrl, familyDescription, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
 import { EdnaEntry } from "./edna-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
@@ -102,7 +103,7 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
     const years = all.flatMap((d) => d.period ? [Number(d.period.start.slice(0, 4)), Number(d.period.end.slice(0, 4))] : []);
     return years.length ? [Math.min(...years), Math.max(...years)] as const : null;
   }, [all]);
-  const reviewed = all.filter((d) => d.review === "approved").length;
+  const reviewed = all.filter((d) => reviewState(d.snapshot_id, d.review) !== "none").length;
   const families = FAMILIES.filter((f) => all.some((d) => d.family === f));
   const shown = all.filter((d) => (family === "all" || d.family === family) && (!project || d.project === project) && matchesSearch(d, query));
   const groups = groupSummary(summary, shown);
@@ -114,7 +115,7 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
       <Stat label={say(locale, "Sources", "データの種類")} value={String(families.length)} detail={families.map((f) => familyName(f, locale)).join(" · ")} />
       <Stat label={say(locale, "Datasets", "データセット")} value={String(all.length)} detail={say(locale, `in ${summary.snapshots.length} sealed collections`, `${summary.snapshots.length} つの確定コレクション`)} />
       <Stat label={say(locale, "Years covered", "対象期間")} value={span ? `${span[0]}–${span[1]}` : "—"} detail={say(locale, "earliest to latest record", "最初から最後の記録まで")} />
-      <Stat label={say(locale, "Scientifically reviewed", "科学的レビュー済み")} value={say(locale, `${reviewed} of ${all.length}`, `${all.length} 件中 ${reviewed}`)} detail={reviewed === 0 ? say(locale, "everything here is unreviewed beta data", "すべて未レビューのベータデータです") : ""} tone={reviewed === 0 ? "warn" : undefined} />
+      <Stat label={say(locale, "Internally reviewed", "内部レビュー済み")} value={say(locale, `${reviewed} of ${all.length}`, `${all.length} 件中 ${reviewed}`)} detail={reviewed === 0 ? say(locale, "everything here is unreviewed beta data", "すべて未レビューのベータデータです") : ""} tone={reviewed === 0 ? "warn" : undefined} />
     </dl>
     <EdnaEntry locale={locale} go={go} />
 
@@ -203,9 +204,10 @@ function FamilyBlock({ group, locale, go, open }: { group: FamilyGroup; locale: 
 
 function DatasetRow({ dataset, name, locale, go }: { dataset: SummaryDataset; name: string; locale: Locale; go: (url: string) => void }) {
   const url = datasetUrl(dataset);
+  const review = reviewState(dataset.snapshot_id, dataset.review);
   return <li><a href={url} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); go(url); }}>
     <Database size={17} aria-hidden="true" />
     <span className="ch-name"><strong>{name}</strong><span>{formatPeriod(dataset.period, locale)} · {recordSummary(dataset, locale)}</span></span>
-    <span className={`ch-status ${dataset.review === "approved" ? "is-ok" : ""}`}>{reviewLabel(dataset.review, locale)}</span>
+    <span className={`ch-status ${review !== "none" ? "is-ok" : ""}`}>{reviewLabel(review, locale)}</span>
     <ChevronRight size={16} aria-hidden="true" /></a></li>;
 }

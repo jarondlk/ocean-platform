@@ -3,7 +3,8 @@
 import { useMemo, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, RotateCcw, Wrench } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
-import { datasetName, familyDescription, familyName, formatPeriod, formatPoint, recordSummary, reviewLabel, technicalUrl, type CatalogueSummary, type SummaryDataset } from "./catalogue-summary";
+import { collectionLabel, reviewLabel, reviewState } from "./review";
+import { datasetName, familyDescription, familyName, formatPeriod, formatPoint, recordSummary, technicalUrl, type CatalogueSummary, type SummaryDataset } from "./catalogue-summary";
 import { CatalogueMap } from "./catalogue-map";
 import { mapLayers, useCatalogueSummary } from "./catalogue-home";
 import { ProvenanceCard } from "./provenance-card";
@@ -29,6 +30,7 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
   const layers = useMemo(() => mapLayers(summary, [dataset], locale), [summary, dataset, locale]);
   const hasMap = layers.sites.length + layers.areas.length + layers.places.length > 0;
   const cls = FAMILY_CLASS[dataset.family];
+  const review = reviewState(dataset.snapshot_id, dataset.review);
   const open = (section?: string) => go(technicalUrl(dataset, section));
   const where = dataset.family === "edna_metabarcoding" ? dataset.sites ? say(locale, `${layers.sites.length} sample sites`, `${layers.sites.length} 地点`)
       : say(locale, `${layers.sites.length} sites across project ${dataset.project ?? ""}`, `プロジェクト ${dataset.project ?? ""} 全体で ${layers.sites.length} 地点`)
@@ -43,14 +45,14 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
       {dataset.runs?.length ? <p className="cd-subtitle">{dataset.title[locale]}{dataset.runs.length > 3 ? ` · ${say(locale, "runs", "実行")}: ${dataset.runs.join(", ")}` : ""}</p> : null}
       <p>{familyDescription(dataset.family, locale)}.</p>
     </header>
-    {dataset.review !== "approved" && <p className="cd-warning">{dataset.family === "edna_metabarcoding"
-      ? say(locale, "Not reviewed. This is an inventory of which samples exist. Read counts are sequencing signals, not fish numbers, and controls are included in the raw tables.", "未レビューです。どのサンプルがあるかを示す目録です。リード数はシーケンスの信号で魚の数ではありません。生のテーブルには対照も含まれます。")
-      : say(locale, "Not reviewed. Treat this as beta data: check the limits under “Where it came from” before relying on it.", "未レビューです。ベータデータとして扱い、利用前に「出典」の制約を確認してください。")}</p>}
+    {review !== "approved" && <p className="cd-warning">{reviewLabel(review, locale)}{say(locale, ". ", "。")}{dataset.family === "edna_metabarcoding"
+      ? say(locale, "This is an inventory of which samples exist. Read counts are sequencing signals, not fish numbers, and controls are included in the raw tables.", "どのサンプルがあるかを示す目録です。リード数はシーケンスの信号で魚の数ではありません。生のテーブルには対照も含まれます。")
+      : say(locale, "Treat this as beta data: check the limits under “Where it came from” before relying on it.", "ベータデータとして扱い、利用前に「出典」の制約を確認してください。")}</p>}
     <dl className="cd-facts">
       <div><dt>{say(locale, "When", "時期")}</dt><dd>{formatPeriod(dataset.period, locale)}</dd></div>
       <div><dt>{say(locale, "What", "内容")}</dt><dd>{recordSummary(dataset, locale)}</dd></div>
       <div><dt>{say(locale, "Where", "場所")}</dt><dd>{where}</dd></div>
-      <div><dt>{say(locale, "Status", "状態")}</dt><dd>{reviewLabel(dataset.review, locale)}</dd></div>
+      <div><dt>{say(locale, "Status", "状態")}</dt><dd>{reviewLabel(review, locale)}</dd></div>
     </dl>
     <div className="ch-visuals">
       <section className="ch-panel"><h2>{say(locale, "Records per month", "月ごとの記録数")}</h2>{dataset.months.length ? <MonthBars dataset={dataset} locale={locale} />
@@ -62,7 +64,7 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
       <div className="cd-actions"><button className="button secondary" onClick={() => open("tables")}>{say(locale, "Open the tables", "テーブルを開く")}<ArrowRight size={15} /></button><button className="button secondary" onClick={() => open("coverage")}>{say(locale, "Coverage details", "カバレッジの詳細")}</button></div></section>
     <section className="ch-panel"><h2>{say(locale, "Where it came from", "出典")}</h2><ProvenanceCard client={client} node={{ source_family: dataset.family }} projectId={dataset.project ?? undefined} locale={locale} /></section>
     <details className="cd-technical"><summary><Wrench size={14} aria-hidden="true" />{say(locale, "Technical details", "技術的な詳細")}</summary>
-      <dl className="cd-facts"><div><dt>{say(locale, "Catalogue ID", "カタログID")}</dt><dd><code>{dataset.id}</code></dd></div><div><dt>{say(locale, "Collection", "コレクション")}</dt><dd>{dataset.collection?.[locale] ?? "—"}</dd></div><div><dt>{say(locale, "Data version", "データの版")}</dt><dd><code>{dataset.snapshot_id}</code></dd></div><div><dt>{say(locale, "Availability", "利用状況")}</dt><dd>{dataset.availability ?? "—"}</dd></div></dl>
+      <dl className="cd-facts"><div><dt>{say(locale, "Catalogue ID", "カタログID")}</dt><dd><code>{dataset.id}</code></dd></div><div><dt>{say(locale, "Collection", "コレクション")}</dt><dd>{(dataset.collection && collectionLabel(dataset.snapshot_id, dataset.collection, locale)) ?? "—"}</dd></div><div><dt>{say(locale, "Data version", "データの版")}</dt><dd><code>{dataset.snapshot_id}</code></dd></div><div><dt>{say(locale, "Availability", "利用状況")}</dt><dd>{dataset.availability ?? "—"}</dd></div></dl>
       <button className="text-button" onClick={() => open()}>{say(locale, "Open in the catalogue tree (methods, provenance references, related records)", "カタログのツリーで開く（手法・来歴の参照・関連記録）")}<ArrowRight size={14} /></button></details>
   </section>;
 }
