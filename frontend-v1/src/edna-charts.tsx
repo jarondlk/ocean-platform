@@ -69,3 +69,23 @@ export function TemperatureChart({ points, title, locale, sstLabel, line = false
       rows={points.map((p) => [p.date, p.water ?? "—", p.sst ?? "—"])} />
   </figure>;
 }
+
+
+export type PairColumn = { key: string; label: string; a: number | null; b: number | null; n?: number };
+
+/** Two things side by side in each group (year or month), on one scale. `max` fixes the top of the scale; otherwise it is the largest value. */
+export function PairColumns({ columns, names, title, format, locale, max, sci = false }: { columns: PairColumn[]; names: [string, string]; title: string; format: (value: number | null) => string; locale: Locale; max?: number; sci?: boolean }) {
+  const top = max ?? Math.max(1, ...columns.flatMap((c) => [c.a ?? 0, c.b ?? 0]));
+  const height = (v: number | null) => v ? `${Math.max(2, (v / top) * 100)}%` : 0;
+  const counted = columns.some((c) => c.n != null);
+  return <figure className="ec-figure">
+    <div className="ec-legend" aria-hidden="true">{names.map((n, i) => <span key={n}><span className={`cmp-key cmp-key-${i ? "b" : "a"}`} /><span className={sci ? "ep-sci" : undefined}>{n}</span></span>)}</div>
+    <div className="ec-pair-axis" aria-hidden="true"><span>{say(locale, `Top of scale: ${format(top)}`, `目盛りの上端：${format(top)}`)}</span></div>
+    <div className="ec-pairs" aria-hidden="true">{columns.map((c) => <div key={c.key} className="ec-pair" title={`${c.label}\n${names[0]}: ${format(c.a)}\n${names[1]}: ${format(c.b)}${c.n != null ? `\nn=${c.n}` : ""}`}>
+      <span className="ec-pair-bars"><span className="cmp-fill-a" style={{ height: height(c.a) }} /><span className="cmp-fill-b" style={{ height: height(c.b) }} /></span>
+      <span className="ec-label">{c.label}</span>{c.n != null && <span className="ec-n">n={c.n}</span>}</div>)}</div>
+    <figcaption>{title}{counted ? say(locale, ". n = samples examined.", "。n = 調べたサンプル数。") : say(locale, ".", "。")}</figcaption>
+    <DataTable caption={title} head={[say(locale, "Group", "区分"), ...(counted ? [say(locale, "Samples", "サンプル")] : []), ...names]}
+      rows={columns.map((c) => [c.label, ...(counted ? [number(c.n ?? 0, locale)] : []), format(c.a), format(c.b)])} />
+  </figure>;
+}

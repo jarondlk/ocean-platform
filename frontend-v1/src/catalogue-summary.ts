@@ -170,12 +170,18 @@ export function technicalUrl(d: Pick<SummaryDataset, "snapshot_id" | "id">, sect
   return `/?${query.toString()}`;
 }
 export type CatalogueMode = { kind: "home" } | { kind: "dataset"; id: string; snapshotId: string | null } | { kind: "browser" }
-  | { kind: "sites" } | { kind: "site"; id: string } | { kind: "taxa" } | { kind: "taxon"; name: string };
+  | { kind: "sites" } | { kind: "site"; id: string } | { kind: "taxa" } | { kind: "taxon"; name: string }
+  | { kind: "compare"; of: "sites" | "taxa"; a: string | null; b: string | null };
 /** Which catalogue page an address shows: the overview, a dataset page, or the detailed browser. */
 export function catalogueMode(search: string): CatalogueMode {
   const query = new URLSearchParams(search);
   const dataset = query.get("dataset");
   const site = query.get("site"), taxon = query.get("taxon");
+  const compare = query.get("compare");
+  if (compare === "sites" || compare === "taxa") {
+    const name = (key: string) => { const v = query.get(key); return v && (compare === "sites" ? SITE_ID : TAXON_NAME).test(v) ? v : null; };
+    return { kind: "compare", of: compare, a: name("a"), b: name("b") };
+  }
   if (site && SITE_ID.test(site)) return { kind: "site", id: site };
   if (taxon && TAXON_NAME.test(taxon)) return { kind: "taxon", name: taxon };
   if (query.get("sites") === "1") return { kind: "sites" };
