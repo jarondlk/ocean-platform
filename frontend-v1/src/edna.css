@@ -59,3 +59,40 @@
 .release-note p { margin: 0; font-size: 13px; line-height: 1.55; }
 .release-note .release-meta { font-size: 12px; color: var(--muted); }
 .release-note ul { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
+
+/* Comparison page. The two colours follow the side (first, second) and pass the colour-vision and contrast checks in both themes. */
+.ec-figure, .ep-page { --cmp-a: #008573; --cmp-b: #b4531a; }
+:root[data-theme="dark"] .ec-figure, :root[data-theme="dark"] .ep-page { --cmp-a: #1fa093; --cmp-b: #c9733a; }
+.cmp-key { display: inline-block; width: 10px; height: 10px; margin-right: 7px; flex-shrink: 0; }
+.cmp-key-a, .cmp-fill-a { background: var(--cmp-a); } .cmp-key-b, .cmp-fill-b { background: var(--cmp-b); }
+.cmp-kind, .cmp-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.cmp-kind a, .cmp-filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.cmp-kind a[aria-current], .cmp-filters button[aria-pressed="true"] { background: var(--selected); border-color: var(--blue-ink); }
+.cmp-kind a:hover, .cmp-filters button:hover { border-color: var(--blue-ink); }
+.cmp-filters { margin-top: 12px; } .cmp-filters span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cmp-search { margin: 12px 0; }
+.cmp-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.cmp-picker { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.cmp-picker label { display: flex; align-items: center; font-size: 12px; font-weight: 550; }
+.cmp-picker input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.cmp-picker input:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
+.cmp-help { margin: 0; font-size: 12px; color: var(--danger); }
+.cmp-cautions { margin: 6px 0 0; padding-left: 18px; }
+.cmp-facts th[scope="row"] { white-space: normal; overflow-wrap: anywhere; font-size: 12px; font-weight: 400; color: var(--muted); }
+.ep-table.cmp-facts { table-layout: fixed; min-width: 0; }
+.cmp-facts td, .cmp-facts thead th { width: 38%; white-space: normal; overflow-wrap: anywhere; }
+.cmp-facts thead th { font-size: 13px; }
+.cmp-table caption { text-align: left; white-space: normal; padding: 10px 12px; font-size: 12px; color: var(--muted); }
+.ep-table.cmp-table thead th.num { white-space: normal; overflow-wrap: anywhere; }
+.cmp-bar { display: block; height: 6px; margin: 2px 0 5px; min-width: 90px; background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.cmp-bar > span { display: block; height: 100%; border-radius: 0 3px 3px 0; }
+.cmp-n { margin-left: 5px; font-size: 11px; color: var(--muted); }
+.ec-pairs { display: flex; gap: 4px; overflow-x: auto; }
+.ec-pair { flex: 1 0 32px; min-width: 32px; display: grid; justify-items: center; gap: 3px; }
+.ec-pair-bars { width: 100%; height: 130px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--control-line); }
+.ec-pair-bars > span { width: 38%; max-width: 20px; border-radius: 3px 3px 0 0; }
+.ec-pair-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.ec-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; font-size: 12px; color: var(--text); }
+.ec-legend > span { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .ep-table.cmp-table { table-layout: fixed; } .ep-table.cmp-table th, .ep-table.cmp-table td { padding: 8px; white-space: normal; overflow-wrap: anywhere; } .cmp-table th:first-child { width: 38%; } .cmp-bar { min-width: 56px; } .cmp-n { display: block; margin: 0; } }
+@media (forced-colors: active) { .cmp-key, .cmp-bar > span, .ec-pair-bars > span { forced-color-adjust: none; } }

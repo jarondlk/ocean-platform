@@ -1,21 +1,21 @@
 "use client";
 /** eDNA sampling sites and taxa in the Context Catalog: lists, one page per site and one per taxon. Computed from the data, no model involved. */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, MapPin, MessageSquare, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, Columns2, MapPin, MessageSquare, RotateCcw, Search } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { CountColumns, ShareColumns, TemperatureChart } from "./edna-charts";
-import { formatDay, formatMonth, matches, monthName, monthRange, number, percent, rankLabel, say, siteUrl, sitesUrl, span, taxaUrl, taxonUrl,
+import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, number, percent, rankLabel, say, siteUrl, sitesUrl, span, taxaUrl, taxonUrl,
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
 import type { Locale } from "./model";
 import "./catalogue-home.css";
 import "./edna.css";
 
-type Go = (url: string) => void;
+export type Go = (url: string) => void;
 type Load<T> = { status: "loading" } | { status: "error" } | { status: "missing" } | { status: "ready"; value: T };
 const LIST_LIMIT = 200;
 
-function useLoad<T>(load: ((signal: AbortSignal) => Promise<T>) | undefined, key: string): Load<T> & { retry: () => void } {
+export function useLoad<T>(load: ((signal: AbortSignal) => Promise<T>) | undefined, key: string): Load<T> & { retry: () => void } {
   const [state, setState] = useState<Load<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -32,7 +32,7 @@ function useLoad<T>(load: ((signal: AbortSignal) => Promise<T>) | undefined, key
   return { ...state, retry: () => setAttempt((n) => n + 1) };
 }
 
-function link(go: Go, url: string, children: ReactNode, className?: string) {
+export function link(go: Go, url: string, children: ReactNode, className?: string) {
   return <a className={className} href={url} onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); go(url); }}>{children}</a>;
 }
 
@@ -42,11 +42,11 @@ export function NameNote({ locale }: { locale: Locale }) {
     "名称はANEMONEが付与した学名です。英語名・和名はまだ掲載していません。")}</p>;
 }
 
-function Back({ go, url, label }: { go: Go; url: string; label: string }) {
+export function Back({ go, url, label }: { go: Go; url: string; label: string }) {
   return link(go, url, <><ArrowLeft size={15} aria-hidden="true" />{label}</>, "text-button cd-back");
 }
 
-function Status<T>({ state, locale, missing }: { state: Load<T> & { retry: () => void }; locale: Locale; missing: string }) {
+export function Status<T>({ state, locale, missing }: { state: Load<T> & { retry: () => void }; locale: Locale; missing: string }) {
   if (state.status === "loading") return <div className="ch-notice" role="status"><span className="ch-spinner" aria-hidden="true" /><strong>{say(locale, "Loading…", "読み込み中…")}</strong></div>;
   if (state.status === "missing") return <div className="ch-notice" role="alert"><strong>{missing}</strong></div>;
   return <div className="ch-notice ch-notice-error" role="alert"><div><strong>{say(locale, "This page couldn't be loaded", "このページを読み込めませんでした")}</strong><p>{say(locale, "Try again in a moment.", "少し待ってから再試行してください。")}</p></div>
@@ -59,7 +59,7 @@ function Coverage({ coverage, locale }: { coverage: EdnaCoverage; locale: Locale
     `${span(coverage.first, coverage.last, locale)}、${number(coverage.sites, locale)} 地点の ${number(coverage.samples, locale)} サンプル。陰性対照は除いています。`)}</p>;
 }
 
-function SearchBox({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+export function SearchBox({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return <label className="ep-search"><Search size={15} aria-hidden="true" /><input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={label} /></label>;
 }
 
@@ -74,6 +74,7 @@ export function EdnaEntry({ locale, go }: { locale: Locale; go: Go }) {
   return <nav className="ep-entry" aria-label={say(locale, "eDNA sites and taxa", "環境DNAの地点と分類群")}>
     {link(go, sitesUrl(), <><strong><MapPin size={15} aria-hidden="true" />{say(locale, "eDNA sampling sites", "環境DNAの採水地点")}</strong><span>{say(locale, "Each site's sampling history, the fish detected there and its water temperature.", "各地点の採水の履歴、検出された魚、水温。")}</span></>)}
     {link(go, taxaUrl(), <><strong><Search size={15} aria-hidden="true" />{say(locale, "Species and other taxa", "種とその他の分類群")}</strong><span>{say(locale, "Where and when each taxon was detected, by year, by month and by site.", "各分類群がいつどこで検出されたか（年・月・地点別）。")}</span></>)}
+    {link(go, compareUrl("sites"), <><strong><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare two sites or two taxa", "2つの地点・分類群を比較")}</strong><span>{say(locale, "See side by side what was detected, how often and when.", "検出された魚とその頻度・時期を並べて比べます。")}</span></>)}
   </nav>;
 }
 
@@ -127,7 +128,8 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
       <div><dt>{say(locale, "Sampled", "採水期間")}</dt><dd>{span(page.first, page.last, locale)}</dd></div>
       <div><dt>{say(locale, "Project", "プロジェクト")}</dt><dd>{page.projects.join(", ") || "—"}</dd></div>
     </dl>
-    {onAsk && <div className="ep-actions"><button className="button secondary" onClick={() => onAsk(say(locale, `What fish were detected at ${page.name}, and how did that change over time?`, `${page.name}で検出された魚と、その時間的な変化を教えてください。`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this site", "この地点についてOCEANに質問")}</button></div>}
+    <div className="ep-actions">{link(go, compareUrl("sites", page.id), <><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare with another site", "別の地点と比較")}</>, "button secondary")}
+      {onAsk && <button className="button secondary" onClick={() => onAsk(say(locale, `What fish were detected at ${page.name}, and how did that change over time?`, `${page.name}で検出された魚と、その時間的な変化を教えてください。`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this site", "この地点についてOCEANに質問")}</button>}</div>
     <div className="ch-visuals">
       <section className="ch-panel"><h2>{say(locale, "Samples per month", "月ごとのサンプル数")}</h2>
         <CountColumns rows={months.map((m) => ({ key: m.month, label: formatMonth(m.month, locale), value: m.samples }))} unit={say(locale, "samples", "サンプル")} locale={locale}
@@ -150,7 +152,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
   </>;
 }
 
-function Limits({ page, locale }: { page: { limits: string[]; sources: { name: string; url: string | null }[] }; locale: Locale }) {
+export function Limits({ page, locale }: { page: { limits: string[]; sources: { name: string; url: string | null }[] }; locale: Locale }) {
   return <details className="cd-technical"><summary>{say(locale, "Sources and limits", "出典と制約")}</summary>
     <ul className="ep-limits">{page.sources.map((s) => <li key={s.name}>{s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</a> : s.name}</li>)}</ul>
     {locale === "ja" && <p className="ep-more">{"以下の制約は英語で記載しています。"}</p>}
@@ -210,7 +212,8 @@ function TaxonView({ page, locale, go, onAsk }: { page: EdnaTaxonPage; locale: L
     </dl>
     <p className="ep-note">{say(locale, "Shares are samples with a detection out of all samples taken, so years or months with more sampling don't look richer. A detection means DNA was found, not how many fish were there.",
       "割合は採水したサンプルのうち検出があった割合です。採水の多い年や月が多く見えないようにしています。検出はDNAが見つかったことを示し、魚の数ではありません。")}</p>
-    {onAsk && <div className="ep-actions"><button className="button secondary" onClick={() => onAsk(say(locale, `Where and when was ${page.name} detected, and how has that changed?`, `${page.name}はいつどこで検出され、どのように変化しましたか？`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this taxon", "この分類群についてOCEANに質問")}</button></div>}
+    <div className="ep-actions">{link(go, compareUrl("taxa", page.name), <><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare with another taxon", "別の分類群と比較")}</>, "button secondary")}
+      {onAsk && <button className="button secondary" onClick={() => onAsk(say(locale, `Where and when was ${page.name} detected, and how has that changed?`, `${page.name}はいつどこで検出され、どのように変化しましたか？`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this taxon", "この分類群についてOCEANに質問")}</button>}</div>
     <div className="ch-visuals">
       <section className="ch-panel"><h2>{say(locale, "By year", "年別")}</h2><ShareColumns locale={locale} title={say(locale, `Share of samples with ${page.name}, by year`, `${page.name}が検出されたサンプルの割合（年別）`)}
         columns={page.by_year.map((r) => ({ key: String(r.year), label: String(r.year), samples: r.samples, detected: r.detected, share: r.share }))} /></section>

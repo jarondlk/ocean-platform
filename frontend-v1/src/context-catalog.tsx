@@ -6,6 +6,7 @@ import { CatalogueDataset } from "./catalogue-dataset";
 import { CatalogueHome } from "./catalogue-home";
 import { catalogueMode, type CatalogueMode } from "./catalogue-summary";
 import { createCatalogueClient } from "./catalogue-service";
+import { EdnaCompare } from "./edna-compare-page";
 import { EdnaSite, EdnaSites, EdnaTaxa, EdnaTaxon } from "./edna-pages";
 
 export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (question: string) => void }) {
@@ -32,5 +33,6 @@ export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (questio
     : mode.kind === "site" ? <EdnaSite key={mode.id} client={client} locale={props.locale} go={go} id={mode.id} onAsk={props.onAsk} />
     : mode.kind === "taxa" ? <EdnaTaxa client={client} locale={props.locale} go={go} />
     : mode.kind === "taxon" ? <EdnaTaxon key={mode.name} client={client} locale={props.locale} go={go} name={mode.name} onAsk={props.onAsk} />
+    : mode.kind === "compare" ? <EdnaCompare key={mode.of} client={client} locale={props.locale} go={go} of={mode.of} a={mode.a} b={mode.b} />
     : <CatalogueBrowser {...browserProps} client={client} onOverview={() => go("/?view=catalogue")} />}</div>;
 }

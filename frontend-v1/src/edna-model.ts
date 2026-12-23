@@ -89,6 +89,8 @@ export const sitesUrl = () => "/?view=catalogue&sites=1";
 export const taxaUrl = () => "/?view=catalogue&taxa=1";
 export const siteUrl = (id: string) => `/?view=catalogue&site=${encodeURIComponent(id)}`;
 export const taxonUrl = (name: string) => `/?view=catalogue&taxon=${encodeURIComponent(name)}`;
+export const compareUrl = (of: "sites" | "taxa", a?: string | null, b?: string | null) =>
+  `/?view=catalogue&compare=${of}${a ? `&a=${encodeURIComponent(a)}` : ""}${b ? `&b=${encodeURIComponent(b)}` : ""}`;
 export const SITE_ID = /^[^\u0000-\u001f<>]{1,120}$/u;
 export const TAXON_NAME = /^[^\u0000-\u001f<>]{1,160}$/u;
 

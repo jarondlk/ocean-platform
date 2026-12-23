@@ -63,6 +63,12 @@ def test_sites_merge_years_and_leave_out_controls(data):
     assert pages.site("Nowhere") is None
 
 
+def test_a_site_page_lists_every_taxon_so_sites_can_be_compared(tmp_path):
+    folder = write(tmp_path / "many", [sample("s1", "2020-Bise", "2020-06-03")], [det("s1", f"Fish {i}") for i in range(600)])
+    page = EdnaPages(OceanData(folder)).site("Bise")
+    assert page["taxa"] == page["taxa_listed"] == len(page["taxa_found"]) == 600
+
+
 def test_taxon_page_counts_effort_by_year_month_and_site(data):
     page = EdnaPages(OceanData(data)).taxon("Engraulis japonicus")
     assert page["samples_detected"] == 2 and page["samples_total"] == 3 and page["share"] == round(2 / 3, 4)
