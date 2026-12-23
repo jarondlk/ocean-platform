@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calendarMonths, compareSiteTaxa, compareTaxonSites, contains, countGroups, pairShares, seasonOverlap, siteCautions } from "../src/edna-compare.ts";
+import { calendarMonths, compareSiteTaxa, compareTaxonSites, contains, countGroups, pairShares, seasonOverlap, siteCautions, siteNames } from "../src/edna-compare.ts";
 import { catalogueMode } from "../src/catalogue-summary.ts";
-import { compareUrl, type EdnaSitePage, type EdnaTaxonPage } from "../src/edna-model.ts";
+import { compareUrl, mySiteId, parseMySite, type EdnaSitePage, type EdnaTaxonPage } from "../src/edna-model.ts";
 
 const site = (name: string, samples: number, taxa: Record<string, number>, months: Record<string, number>, extra: Partial<EdnaSitePage> = {}): EdnaSitePage => {
   const found = Object.entries(taxa).map(([n, d]) => ({ name: n, rank: "species", family: "F", samples_detected: d, share: d / samples, first: null, last: null }));
@@ -56,4 +56,28 @@ test("comparison addresses round-trip; unsafe names are dropped", () => {
   assert.deepEqual(mode(compareUrl("taxa", "Engraulis japonicus")), { kind: "compare", of: "taxa", a: "Engraulis japonicus", b: null });
   assert.deepEqual(mode("/?view=catalogue&compare=taxa&a=%3Cb%3E&b="), { kind: "compare", of: "taxa", a: null, b: null });
   assert.deepEqual(mode("/?view=catalogue&compare=other"), { kind: "home" });
+});
+
+test("a name OCEAN doesn't have is unknown there, never missing", () => {
+  const months = { "2020-06": 10 }, dataset = "0123456789abcdef0123456789abcdef", own = { dataset, name: "Survey", unmatched: 1 };
+  const ocean = site("Bay", 10, { x: 5, y: 1 }, months), mine = site("Bay", 10, { x: 5, odd: 9 }, months, { own });
+  mine.taxa_found[1].own = true;
+  const rows = compareSiteTaxa(mine, ocean), odd = rows.find((r) => r.key === "odd")!;
+  assert.equal(odd.group, "unknown"); assert.equal(odd.b, null); assert.equal(odd.own, true); assert.equal(rows.at(-1), odd);
+  assert.equal(rows.find((r) => r.key === "y")!.group, "b"); assert.equal(compareSiteTaxa(ocean, mine).find((r) => r.key === "odd")!.a, null);
+  assert.deepEqual(siteCautions(mine, ocean), [{ kind: "methods" }, { kind: "names", site: "Bay", names: 1 }]);
+  assert.deepEqual(siteNames(mine, ocean, "my data"), ["Bay (my data)", "Bay"]);
+  // Two of the person's own sites are comparable name by name; the same survey needs no caution about methods.
+  const other = site("Cape", 10, { x: 5 }, months, { own: { ...own, unmatched: 0 } });
+  assert.equal(compareSiteTaxa(mine, other).find((r) => r.key === "odd")!.group, "a");
+  assert.deepEqual(siteCautions(mine, other), []);
+  assert.deepEqual(siteCautions(mine, { ...other, own: { ...other.own!, dataset: "f".repeat(32) } }), [{ kind: "methods" }]);
+  assert.deepEqual(siteNames(mine, other, "my data"), ["Bay (Survey)", "Cape (Survey)"]);
+});
+test("addresses carry a person's own site as a key, never its name", () => {
+  const id = mySiteId("0123456789abcdef0123456789abcdef", "0123456789abcdef");
+  assert.deepEqual(catalogueMode(new URL(compareUrl("sites", id, "Bay"), "http://x").search), { kind: "compare", of: "sites", a: id, b: "Bay" });
+  assert.deepEqual(parseMySite(id), { dataset: "0123456789abcdef0123456789abcdef", key: "0123456789abcdef" });
+  assert.equal(parseMySite("my:123:Bay"), null); assert.equal(parseMySite("Bay"), null);
+  assert.equal(parseMySite("my:0123456789abcdef0123456789abcdef:Bay"), null);
 });

@@ -10,9 +10,9 @@ export const FEW_SAMPLES = 10;
 export const SEASON_OVERLAP = 0.5;
 
 export type Cell = { detected: number; samples: number; share: number | null };
-/** `unknown`: the site's taxon list was cut short, so a missing taxon can't be read as "not detected". */
+/** `unknown`: a missing taxon can't be read as "not detected": the site's list was cut short, or OCEAN doesn't know the name. */
 export type Group = "both" | "a" | "b" | "unknown";
-export type CompareRow = { key: string; rank: string | null; family: string | null; a: Cell | null; b: Cell | null; group: Group };
+export type CompareRow = { key: string; own?: boolean; rank: string | null; family: string | null; a: Cell | null; b: Cell | null; group: Group };
 export type Pair = { key: string; a: Cell; b: Cell };
 
 const cell = (detected: number, samples: number): Cell => ({ detected, samples, share: samples ? detected / samples : null });
@@ -37,11 +37,12 @@ export const isCut = (page: EdnaSitePage) => page.taxa_found.length < page.taxa;
 
 export function compareSiteTaxa(a: EdnaSitePage, b: EdnaSitePage): CompareRow[] {
   const inA = new Map(a.taxa_found.map((t) => [t.name, t])), inB = new Map(b.taxa_found.map((t) => [t.name, t]));
-  const missing = (page: EdnaSitePage) => isCut(page) ? null : cell(0, page.samples);
+  // OCEAN may know the same fish by another name, so it can't be said to be missing there.
+  const missing = (page: EdnaSitePage, own?: boolean) => isCut(page) || own && !page.own ? null : cell(0, page.samples);
   return ordered([...new Set([...inA.keys(), ...inB.keys()])].map((key) => {
     const x = inA.get(key), y = inB.get(key), info = (x ?? y)!;
-    const left = x ? cell(x.samples_detected, a.samples) : missing(a), right = y ? cell(y.samples_detected, b.samples) : missing(b);
-    return { key, rank: info.rank, family: info.family, a: left, b: right, group: groupOf(left, right) };
+    const left = x ? cell(x.samples_detected, a.samples) : missing(a, info.own), right = y ? cell(y.samples_detected, b.samples) : missing(b, info.own);
+    return { key, ...(info.own ? { own: true } : {}), rank: info.rank, family: info.family, a: left, b: right, group: groupOf(left, right) };
   }));
 }
 
@@ -58,9 +59,12 @@ export function seasonOverlap(a: EdnaSitePage, b: EdnaSitePage): number {
   return x.reduce((sum, n, i) => sum + Math.min(n / total(x), y[i] / total(y)), 0);
 }
 
-export type SiteCaution = { kind: "few"; site: string; samples: number } | { kind: "season"; shared: number } | { kind: "years" } | { kind: "cut"; site: string; listed: number; taxa: number };
+export type SiteCaution = { kind: "few"; site: string; samples: number } | { kind: "season"; shared: number } | { kind: "years" } | { kind: "cut"; site: string; listed: number; taxa: number }
+  | { kind: "methods" } | { kind: "names"; site: string; names: number };
 export function siteCautions(a: EdnaSitePage, b: EdnaSitePage): SiteCaution[] {
   const out: SiteCaution[] = [];
+  if (a.own?.dataset !== b.own?.dataset) out.push({ kind: "methods" });
+  for (const [p, other] of [[a, b], [b, a]]) if (p.own?.unmatched && !other.own) out.push({ kind: "names", site: p.name, names: p.own.unmatched });
   for (const p of [a, b]) if (p.samples < FEW_SAMPLES) out.push({ kind: "few", site: p.name, samples: p.samples });
   if (seasonOverlap(a, b) < SEASON_OVERLAP) {
     const y = calendarMonths(b);
@@ -95,4 +99,10 @@ export function compareTaxonSites(a: EdnaTaxonPage, b: EdnaTaxonPage): CompareRo
 export function contains(a: EdnaTaxonPage, b: EdnaTaxonPage): { broad: string; narrow: string } | null {
   const holds = (x: EdnaTaxonPage, y: EdnaTaxonPage) => x.name !== y.name && ["genus", "family", "order", "class"].includes(x.rank) && y[x.rank as "genus"] === x.name;
   return holds(a, b) ? { broad: a.name, narrow: b.name } : holds(b, a) ? { broad: b.name, narrow: a.name } : null;
+}
+
+/** Names that tell the two apart, as a person's site may be called the same as OCEAN's or as one in another of their datasets. */
+export function siteNames(a: EdnaSitePage, b: EdnaSitePage, mine: string): [string, string] {
+  const name = (p: EdnaSitePage) => !p.own ? p.name : `${p.name} (${a.own && b.own ? p.own.name : mine})`;
+  return [name(a), name(b)];
 }

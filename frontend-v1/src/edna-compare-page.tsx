@@ -3,20 +3,29 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { CatalogueClient } from "./catalogue-service";
 import { PairColumns } from "./edna-charts";
-import { calendarMonths, compareSiteTaxa, compareTaxonSites, contains, countGroups, FEW_SAMPLES, pairShares, siteCautions, type Cell, type CompareRow, type Group, type SiteCaution } from "./edna-compare";
-import { compareUrl, matches, monthName, number, percent, rankLabel, say, siteUrl, span, taxonUrl, type EdnaSitePage, type EdnaTaxonPage } from "./edna-model";
+import { calendarMonths, compareSiteTaxa, compareTaxonSites, contains, countGroups, FEW_SAMPLES, pairShares, siteCautions, siteNames, type Cell, type CompareRow, type Group, type SiteCaution } from "./edna-compare";
+import { compareUrl, matches, monthName, mySiteId, number, parseMySite, percent, rankLabel, say, siteUrl, span, taxonUrl, type EdnaSitePage, type EdnaTaxonPage } from "./edna-model";
 import { Back, Limits, link, NameNote, SearchBox, Status, useLoad, type Go } from "./edna-pages";
 import type { Locale } from "./model";
+import { datasetUrl, jump, type MyDataClient } from "./my-data";
 
 type Of = "sites" | "taxa";
+/** `value` goes in the address; `label` is what the person types or picks. */
+type Option = { value: string; label: string };
+type Names = { options: Option[]; own: number; ownFailed: boolean };
 const ROWS = 100;
 
-export function EdnaCompare({ client, locale, go, of, a, b }: { client: CatalogueClient; locale: Locale; go: Go; of: Of; a: string | null; b: string | null }) {
+export function EdnaCompare({ client, mine, locale, go, of, a, b }: { client: CatalogueClient; mine?: MyDataClient; locale: Locale; go: Go; of: Of; a: string | null; b: string | null }) {
   const sites = of === "sites";
-  const names = useLoad<string[]>(sites
-    ? client.ednaSites && (async (s) => (await client.ednaSites!(s)).sites.map((r) => r.id))
-    : client.ednaTaxa && (async (s) => (await client.ednaTaxa!(s)).taxa.map((r) => r.name)), "names");
-  const options = names.status === "ready" ? names.value : [];
+  const same = (n: string): Option => ({ value: n, label: n });
+  const names = useLoad<Names>(sites
+    ? client.ednaSites && (async (s) => {
+      const [ocean, own] = await Promise.all([client.ednaSites!(s), mine?.sites()]);
+      const rows = own?.ok ? own.value : [];
+      return { own: rows.length, ownFailed: own?.ok === false, options: [...rows.map((r) => ({ value: mySiteId(r.dataset, r.key), label: `${r.site} (${say(locale, "my data", "マイデータ")}: ${r.dataset_name})` })), ...ocean.sites.map((r) => same(r.id))] };
+    })
+    : client.ednaTaxa && (async (s) => ({ own: 0, ownFailed: false, options: (await client.ednaTaxa!(s)).taxa.map((r) => same(r.name)) })), `names:${locale}`);
+  const options = names.status === "ready" ? names.value.options : [];
   return <section className="catalogue-home ep-page" aria-label={say(locale, "Compare eDNA results", "環境DNAの結果を比較")}>
     <Back go={go} url="/?view=catalogue" label={say(locale, "Context Catalog", "コンテキストカタログ")} />
     <header className="cd-heading"><h1>{sites ? say(locale, "Compare two sites", "2つの地点を比較") : say(locale, "Compare two taxa", "2つの分類群を比較")}</h1>
@@ -28,21 +37,27 @@ export function EdnaCompare({ client, locale, go, of, a, b }: { client: Catalogu
         {k === "sites" ? say(locale, "Sites", "地点") : say(locale, "Species and other taxa", "種とその他の分類群")}</a>)}
     </nav>
     {names.status === "loading" || names.status === "ready" ? <div className="cmp-pickers">
-      <datalist id="cmp-options">{options.map((n) => <option key={n} value={n} />)}</datalist>
+      <datalist id="cmp-options">{options.map((o) => <option key={o.value} value={o.label} />)}</datalist>
       {(["a", "b"] as const).map((side) => <Picker key={`${side}:${side === "a" ? a : b}`} side={side} value={side === "a" ? a : b} options={options} of={of} locale={locale}
         onPick={(v) => go(side === "a" ? compareUrl(of, v, b) : compareUrl(of, a, v))} />)}
     </div> : <Status state={names} locale={locale} missing="" />}
+    {names.status === "ready" && names.value.own > 0 && <p className="ep-more">{say(locale, "Your own sites are in the list too, marked “my data”. Only you can see them.", "自分の地点も「マイデータ」として一覧に含まれます。あなただけが見られます。")}</p>}
+    {names.status === "ready" && names.value.ownFailed && <p className="ep-more" role="status">{say(locale, "Your own sites couldn't be loaded. Reload the page to try again.", "自分の地点を読み込めませんでした。ページを再読み込みしてください。")}</p>}
     {!a || !b ? <p className="ep-more">{sites ? say(locale, "Choose two sites to compare.", "比較する地点を2つ選んでください。") : say(locale, "Choose two taxa to compare.", "比較する分類群を2つ選んでください。")}</p>
       : a === b ? <p className="ep-more" role="status">{say(locale, "Both sides are the same. Choose a different one to compare.", "両方とも同じものが選ばれています。別のものを選んでください。")}</p>
-      : sites ? <SitesResult key={`${a}\n${b}`} client={client} locale={locale} go={go} a={a} b={b} /> : <TaxaResult key={`${a}\n${b}`} client={client} locale={locale} go={go} a={a} b={b} />}
+      : sites ? <SitesResult key={`${a}\n${b}`} client={client} mine={mine} locale={locale} go={go} a={a} b={b} /> : <TaxaResult key={`${a}\n${b}`} client={client} locale={locale} go={go} a={a} b={b} />}
   </section>;
 }
 
-function Picker({ side, value, options, of, locale, onPick }: { side: "a" | "b"; value: string | null; options: string[]; of: Of; locale: Locale; onPick: (v: string) => void }) {
-  const [text, setText] = useState(value ?? "");
+function Picker({ side, value, options, of, locale, onPick }: { side: "a" | "b"; value: string | null; options: Option[]; of: Of; locale: Locale; onPick: (v: string) => void }) {
+  const shown = options.find((o) => o.value === value)?.label ?? (value && !parseMySite(value) ? value : "");
+  const [text, setText] = useState(shown);
+  // The names arrive after the page: show the site's label unless the person has started typing.
+  const [last, setLast] = useState(shown);
+  if (shown !== last) { setLast(shown); if (text === last) setText(shown); }
   const [unknown, setUnknown] = useState(false);
-  const find = (v: string) => options.find((o) => o.toLowerCase() === v.trim().toLowerCase());
-  const commit = (v: string) => { const hit = find(v); if (hit && hit !== value) onPick(hit); setUnknown(Boolean(v.trim()) && !hit && options.length > 0); };
+  const find = (v: string) => options.find((o) => o.label.toLowerCase() === v.trim().toLowerCase());
+  const commit = (v: string) => { const hit = find(v); if (hit && hit.value !== value) onPick(hit.value); setUnknown(Boolean(v.trim()) && !hit && v !== shown && options.length > 0); };
   const n = side === "a" ? 1 : 2;
   const label = of === "sites" ? say(locale, `Site ${n}`, `地点${n}`) : say(locale, `Taxon ${n}`, `分類群${n}`);
   return <div className="cmp-picker"><label htmlFor={`cmp-${side}`}><Swatch side={side} />{label}</label>
@@ -52,7 +67,7 @@ function Picker({ side, value, options, of, locale, onPick }: { side: "a" | "b";
         const v = e.target.value; setText(v); setUnknown(false);
         // Picking a suggestion replaces the text in one go; typed names wait for Enter, so "Takifugu" doesn't win over "Takifugu niphobles".
         const type = (e.nativeEvent as InputEvent).inputType;
-        if ((!type || type === "insertReplacementText") && options.includes(v)) commit(v);
+        if ((!type || type === "insertReplacementText") && options.some((o) => o.label === v)) commit(v);
       }}
       onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(text); }} onBlur={() => commit(text)} />
     {unknown && <p id={`cmp-${side}-help`} className="cmp-help" role="alert">{say(locale, "No exact match. Pick a name from the suggestions.", "一致する名前がありません。候補から選んでください。")}</p>}
@@ -62,7 +77,7 @@ function Picker({ side, value, options, of, locale, onPick }: { side: "a" | "b";
 const Swatch = ({ side }: { side: "a" | "b" }) => <span className={`cmp-key cmp-key-${side}`} aria-hidden="true" />;
 
 function Failure({ state, of, locale }: { state: Parameters<typeof Status>[0]["state"]; of: Of; locale: Locale }) {
-  return <Status state={state} locale={locale} missing={of === "sites" ? say(locale, "One of these sites is not in the eDNA data.", "いずれかの地点は環境DNAデータにありません。")
+  return <Status state={state} locale={locale} missing={of === "sites" ? say(locale, "One of these sites isn't available. If it is yours, its dataset may be turned off or deleted.", "いずれかの地点は利用できません。自分の地点の場合、データセットがオフになっているか削除された可能性があります。")
     : say(locale, "One of these taxa is not in the eDNA data.", "いずれかの分類群は環境DNAデータにありません。")} />;
 }
 
@@ -78,23 +93,38 @@ function cautionText(c: SiteCaution, locale: Locale): string {
     case "season": return c.shared === 0
       ? say(locale, "The two sites were never sampled in the same calendar month, so differences may come from the season.", "2つの地点は同じ月に採水されたことがありません。違いは季節によるものかもしれません。")
       : say(locale, "The two sites were mostly sampled at different times of year, so differences may come from the season.", "2つの地点は主に異なる時期に採水されています。違いは季節によるものかもしれません。");
+    case "methods": return say(locale, "These samples come from different surveys. Differences can come from the sampling and laboratory methods, such as the volume filtered and the primers, and not only from the fish.", "これらは異なる調査のサンプルです。違いは魚だけでなく、ろ過量やプライマーなど採水・分析方法の違いによる可能性があります。");
+    case "names": return say(locale, `${number(c.names, locale)} ${c.names === 1 ? "name" : "names"} at ${c.site} ${c.names === 1 ? "isn't" : "aren't"} matched to OCEAN's, so the same fish can look missing on one side. Those names are marked as unknown at the other site.`, `${c.site}の${number(c.names, locale)}件の種名はOCEANの種名と一致していません。同じ魚が片方で検出なしに見える場合があります。該当する種名は、もう一方の地点で「不明」と表示します。`);
     case "years": return say(locale, "The two sampling periods don't overlap, so differences may come from changes over time.", "2つの採水期間は重なっていません。違いは時間的な変化によるものかもしれません。");
     case "cut": return say(locale, `Only the ${c.listed} most often detected of ${c.taxa} taxa at ${c.site} are listed. Others are marked as unknown there.`, `${c.site}の${c.taxa}分類群のうち、検出の多い${c.listed}分類群のみを掲載しています。それ以外は「不明」と表示します。`);
   }
 }
 
-function SitesResult({ client, locale, go, a, b }: { client: CatalogueClient; locale: Locale; go: Go; a: string; b: string }) {
-  const state = useLoad<[EdnaSitePage, EdnaSitePage]>(client.ednaSite && ((s) => Promise.all([client.ednaSite!(a, s), client.ednaSite!(b, s)])), "pair");
+function SitesResult({ client, mine, locale, go, a, b }: { client: CatalogueClient; mine?: MyDataClient; locale: Locale; go: Go; a: string; b: string }) {
+  const open = async (id: string, signal: AbortSignal): Promise<EdnaSitePage> => {
+    const own = parseMySite(id);
+    if (!own) return client.ednaSite!(id, signal);
+    const result = await mine?.site(own.dataset, own.key);
+    if (result?.ok) return result.value;
+    throw Object.assign(new Error("site unavailable"), { status_code: !result || result.reason === "missing" ? 404 : 503 });
+  };
+  const state = useLoad<[EdnaSitePage, EdnaSitePage]>(client.ednaSite && ((s) => Promise.all([open(a, s), open(b, s)])), "pair");
   if (state.status !== "ready") return <Failure state={state} of="sites" locale={locale} />;
   return <SitesView a={state.value[0]} b={state.value[1]} locale={locale} go={go} />;
 }
 
 function SitesView({ a, b, locale, go }: { a: EdnaSitePage; b: EdnaSitePage; locale: Locale; go: Go }) {
   const rows = useMemo(() => compareSiteTaxa(a, b), [a, b]);
-  const cautions = siteCautions(a, b), x = calendarMonths(a), y = calendarMonths(b);
+  const names = siteNames(a, b, say(locale, "my data", "マイデータ"));
+  const head = (p: EdnaSitePage, name: string) => p.own ? link(jump, datasetUrl(p.own.dataset), name) : link(go, siteUrl(p.id), name);
+  const source = (p: EdnaSitePage) => p.own ? say(locale, `Your data: ${p.own.name}. Not reviewed by OCEAN.`, `あなたのデータ：${p.own.name}（OCEANの確認なし）`) : "ANEMONE";
+  // What applies to OCEAN's side is stated whenever one side is OCEAN's.
+  const ocean = [a, b].filter((p) => !p.own), sources = [...new Map([a, b].flatMap((p) => p.sources).map((s) => [s.name, s])).values()];
+  const cautions = siteCautions({ ...a, name: names[0] }, { ...b, name: names[1] }), x = calendarMonths(a), y = calendarMonths(b);
   return <>
     {cautions.length > 0 && <div className="cd-warning" role="note"><strong>{say(locale, "Compare with care", "比較の際の注意")}</strong><ul className="cmp-cautions">{cautions.map((c) => { const t = cautionText(c, locale); return <li key={t}>{t}</li>; })}</ul></div>}
-    <Facts locale={locale} head={[link(go, siteUrl(a.id), a.name), link(go, siteUrl(b.id), b.name)]} rows={[
+    <Facts locale={locale} head={[head(a, names[0]), head(b, names[1])]} rows={[
+      ...(ocean.length < 2 ? [[say(locale, "Source", "データ元"), source(a), source(b)] as [string, ReactNode, ReactNode]] : []),
       [say(locale, "Samples", "サンプル"), number(a.samples, locale), number(b.samples, locale)],
       [say(locale, "Taxa detected", "検出された分類群"), number(a.taxa, locale), number(b.taxa, locale)],
       [say(locale, "Sampled", "採水期間"), span(a.first, a.last, locale), span(b.first, b.last, locale)],
@@ -102,11 +132,11 @@ function SitesView({ a, b, locale, go }: { a: EdnaSitePage; b: EdnaSitePage; loc
     <p className="ep-note">{say(locale, "More samples find more taxa, so the number of taxa alone doesn't show which site is richer. The table below compares the share of samples instead. A detection means DNA was found, not how many fish were there; no detection doesn't prove a fish was absent.",
       "サンプルが多いほど多くの分類群が見つかるため、分類群の数だけではどちらの地点が豊かかは分かりません。下の表ではサンプルに占める割合を比べています。検出はDNAが見つかったことを示し、魚の数ではありません。検出されなくても、いなかったとは限りません。")}</p>
     <section className="ch-panel"><h2>{say(locale, "Samples by month (all years)", "月別のサンプル数（全年）")}</h2>
-      <PairColumns locale={locale} names={[a.name, b.name]} title={say(locale, "Samples taken in each calendar month", "各月に採取したサンプル数")} format={(v) => number(v ?? 0, locale)}
+      <PairColumns locale={locale} names={names} title={say(locale, "Samples taken in each calendar month", "各月に採取したサンプル数")} format={(v) => number(v ?? 0, locale)}
         columns={x.map((n, i) => ({ key: String(i), label: monthName(i + 1, locale), a: n, b: y[i] }))} /></section>
-    <section className="ch-panel"><h2>{say(locale, "Taxa detected", "検出された分類群")}</h2><NameNote locale={locale} />
-      <PairTable rows={rows} names={[a.name, b.name]} of="sites" locale={locale} go={go} /></section>
-    <Limits page={a} locale={locale} />
+    <section className="ch-panel"><h2>{say(locale, "Taxa detected", "検出された分類群")}</h2>{ocean.length > 0 && <NameNote locale={locale} />}
+      <PairTable rows={rows} names={names} of="sites" locale={locale} go={go} /></section>
+    <Limits page={{ sources, limits: ocean[0]?.limits ?? [] }} locale={locale} />
   </>;
 }
 
@@ -168,8 +198,8 @@ function PairTable({ rows, names, of, locale, go }: { rows: CompareRow[]; names:
     <div className="cmp-search"><SearchBox value={query} onChange={setQuery} label={sites ? say(locale, "Search by scientific name or family", "学名・科名で検索") : say(locale, "Search sites by name", "地点名で検索")} /></div>
     {shown.length ? <div className="ep-table-wrap"><table className="ep-table cmp-table">
       <caption>{say(locale, "Share of samples with a detection, largest difference first.", "検出があったサンプルの割合（差の大きい順）。")}{!sites && say(locale, ` Sites with fewer than ${FEW_SAMPLES} samples come last.`, `サンプルが${FEW_SAMPLES}件未満の地点は最後に並べています。`)}</caption>
-      <thead><tr><th scope="col">{sites ? say(locale, "Scientific name", "学名") : say(locale, "Site", "地点")}</th>{names.map((n, i) => <th key={n} scope="col" className="num"><Swatch side={i ? "b" : "a"} /><span className={sites ? undefined : "ep-sci"}>{n}</span></th>)}</tr></thead>
-      <tbody>{shown.slice(0, limit).map((r) => <tr key={r.key}><td>{sites ? <>{link(go, taxonUrl(r.key), <span className="ep-sci">{r.key}</span>)}{r.rank && r.rank !== "species" && <span className="ep-rank">{rankLabel(r.rank, locale)}</span>}</> : link(go, siteUrl(r.key), r.key)}</td>
+      <thead><tr><th scope="col">{sites ? say(locale, "Scientific name", "学名") : say(locale, "Site", "地点")}</th>{names.map((n, i) => <th key={i} scope="col" className="num"><Swatch side={i ? "b" : "a"} /><span className={sites ? undefined : "ep-sci"}>{n}</span></th>)}</tr></thead>
+      <tbody>{shown.slice(0, limit).map((r) => <tr key={r.key}><td>{sites ? <>{r.own ? <span className="ep-sci">{r.key}</span> : link(go, taxonUrl(r.key), <span className="ep-sci">{r.key}</span>)}{r.rank && r.rank !== "species" && <span className="ep-rank">{rankLabel(r.rank, locale)}</span>}</> : link(go, siteUrl(r.key), r.key)}</td>
         <Share cell={r.a} side="a" locale={locale} /><Share cell={r.b} side="b" locale={locale} /></tr>)}</tbody></table></div>
       : <p className="ep-more">{say(locale, "Nothing matches this filter.", "条件に一致するものはありません。")}</p>}
     {shown.length > limit && <p className="ep-more cmp-search">{say(locale, `Showing ${ROWS} of ${number(shown.length, locale)}.`, `${number(shown.length, locale)} 件中 ${ROWS} 件を表示。`)} <button type="button" className="text-button" onClick={() => setAll(true)}>{say(locale, "Show all", "すべて表示")}</button></p>}

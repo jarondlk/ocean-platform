@@ -11,10 +11,14 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
 - /my-data/delete   {"id"}                              -> {"deleted"}
+- /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
+- /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
 
 "names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
 Matches are worked out on each read against the names OCEAN has now, so only the answers are stored
 (in the report, as "answers").
+
+A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
 
 A draft can be put to use ("ready") only when its check report has no errors.
 Drafts untouched for a week are deleted the next time their owner lists datasets.
@@ -43,18 +47,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from api import edna_routes
 from api.user_data_checks import KINDS, MAX_NAMES, check
 from api.user_data_names import KnownNames
+from api.user_data_sites import site_page
 from db.app_models import AppUser, UserDataset, UserDatasetFile
 
 logger = logging.getLogger("ocean.userdata")
 router = APIRouter(prefix="/my-data", tags=["my-data"])
 UPLOAD_PATH = "/my-data/upload"
-PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete")})
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site")})
 MAX_FILE = 10 * 1024 * 1024
 MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
 MAX_TOTAL = 50 * 1024 * 1024
 DRAFT_DAYS = 7
-MAX_ANSWERS_TEXT = 60_000  # with the names, stays inside the stored report's limit
+MAX_ANSWERS_TEXT = 50_000  # with the names, stays inside the stored report's limit
 DATASET_ID = r"^[0-9a-f]{32}$"
 
 
@@ -85,6 +90,10 @@ class DatasetId(_Strict):
 
 class FileId(DatasetId):
     role: Literal["samples", "detections"]
+
+
+class SiteOf(DatasetId):
+    key: str = Field(pattern=r"^[0-9a-f]{16}$")
 
 
 class Upload(FileId):
@@ -148,15 +157,20 @@ def _files(session, user_id, dataset_id=None):
     return session.execute(query.order_by(UserDatasetFile.role.desc())).all()
 
 
+def _site_key(row: UserDataset, site: str) -> str:
+    return hashlib.sha256(f"{row.dataset_id}:{site}".encode()).hexdigest()[:16]
+
+
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report = json.loads(row.report_json)
-    taxa, answers = report.pop("names", []), report.pop("answers", {})
+    taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
             **({"details": json.loads(row.details_json), "report": report,
+                "sites": [{"key": _site_key(row, name), "site": name, "samples": n} for name, n in sites],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
 
@@ -197,6 +211,12 @@ def _answer_names(row, new) -> bool:
         return False
     _store(row, {**report, "answers": answers})
     return True
+
+
+def _current(session, row):
+    """Check again a dataset saved before the report listed its names and sites."""
+    if not {"names", "sites"} <= json.loads(row.report_json).keys():
+        _recheck(session, row, _contents(session, row))
 
 
 def _answer(session, row, user_id):
@@ -296,8 +316,7 @@ async def get_dataset(request: Request):
         row = _one(session, user_id, body.id)
         if row is None:
             return _error(*NOT_FOUND)
-        if "names" not in json.loads(row.report_json):  # checked before names were matched
-            _recheck(session, row, _contents(session, row))
+        _current(session, row)
         return _answer(session, row, user_id)
     return await _handle(request, DatasetId, work)
 
@@ -349,3 +368,37 @@ def _remove(session, user_id, dataset_id) -> bool:
 @router.post("/delete")
 async def delete_dataset(request: Request):
     return await _handle(request, DatasetId, lambda session, user_id, body: {"deleted": _remove(session, user_id, body.id)})
+
+
+@router.post("/sites")
+async def list_sites(request: Request):
+    def work(session, user_id, _body):
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+                               .order_by(UserDataset.name, UserDataset.dataset_id)).all()
+        result = []
+        for row in rows:
+            _current(session, row)
+            result += [{"dataset": row.dataset_id, "dataset_name": row.name, "key": _site_key(row, site), "site": site, "samples": samples}
+                       for site, samples in json.loads(row.report_json)["sites"]]
+        return {"sites": result}
+    return await _handle(request, Empty, work)
+
+
+@router.post("/site")
+async def open_site(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id)
+        if row is None or row.status != "ready":
+            return _error(*NOT_FOUND)
+        report, known = json.loads(row.report_json), known_names()
+        site = next((name for name, _ in report.get("sites", []) if _site_key(row, name) == body.key), None)
+        if site is None:
+            return _error(*NOT_FOUND)
+        if known is None:  # without it every name would look unmatched
+            return _error(503, "my_data_unavailable", "Species names are unavailable right now")
+        names = {n["name"]: n["match"] for n in known.match(report.get("names", []), report.get("answers", {})) if n["match"]}
+        page = site_page(_contents(session, row), json.loads(row.details_json).get("time_zone"), site, names)
+        if page is None:
+            return _error(*NOT_FOUND)
+        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key}
+    return await _handle(request, SiteOf, work)

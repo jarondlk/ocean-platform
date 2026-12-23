@@ -472,7 +472,8 @@ def route_permission(method: str, path: str) -> Optional[str]:
     if path.startswith("/my-data/"):
         return "data:upload" if method == "POST" and path in {
             "/my-data/list", "/my-data/create", "/my-data/upload", "/my-data/get",
-            "/my-data/update", "/my-data/download", "/my-data/delete"} else None
+            "/my-data/update", "/my-data/download", "/my-data/delete",
+            "/my-data/sites", "/my-data/site"} else None
     if path.startswith('/research/experiment-executions'):
         if method == 'POST' and path in {'/research/experiment-executions/cancel', '/research/experiment-executions/artifact'}:
             return 'data:export'
