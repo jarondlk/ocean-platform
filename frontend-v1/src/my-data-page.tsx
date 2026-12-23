@@ -6,7 +6,7 @@ import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
   type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Role } from "./my-data";
-import { compareUrl, mySiteId, rankLabel } from "./edna-model";
+import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import "./my-data.css";
 
 type Go = (url: string) => void;
@@ -205,8 +205,8 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
       <p className="md-muted">{!complete ? say(locale, "Add both files to finish.", "両方のファイルを追加すると完了できます。") : errors.length ? say(locale, "Fix the problems above to finish.", "上の問題を修正すると完了できます。")
         : say(locale, "The files are ready to save.", "ファイルを保存できます。")}</p>
       <button type="button" className="button primary" disabled={!data.report.ok || !!busy} onClick={() => void run("status", () => client.update(id, { status: "ready", ...(unsaved.current ? { details: unsaved.current } : {}) }))}>{say(locale, "Save dataset", "データセットを保存")}</button></section>}
-    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so its sites can't be compared." : "You can compare your sites with OCEAN's. Your data doesn't appear on the site and species pages or in Ask OCEAN yet.",
-      data.status === "off" ? "このデータセットはオフのため、地点を比較できません。" : "自分の地点をOCEANの地点と比較できます。地点・種のページや「OCEANに質問」にはまだ表示されません。")}</p>
+    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so it isn't used on any page." : "This dataset is in use: open or compare your sites below, or switch on “Also show my data” on a species page. Ask OCEAN doesn't use it yet.",
+      data.status === "off" ? "このデータセットはオフのため、どのページでも使用されません。" : "このデータセットは使用中です。下の一覧から地点を開いたり比較したりできます。種のページでは「自分のデータも表示」をオンにしてください。「OCEANに質問」ではまだ使用されません。")}</p>
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}
     {failed("status")}
     {data.status === "ready" && !!data.sites?.length && <Sites data={data} locale={locale} />}
@@ -222,7 +222,7 @@ function One({ id, locale, client, go, lost }: Props & { id: string }) {
 /** The dataset's sites, each a click from the comparison page. */
 function Sites({ data, locale }: { data: Dataset; locale: Locale }) {
   return <section className="md-panel" aria-labelledby="md-sites"><h2 id="md-sites">{say(locale, "Your sites", "自分の地点")}</h2>
-    <ul className="md-names is-plain">{data.sites!.map(({ key, site, samples }) => <li key={key}><p>{site} <small>{say(locale, `${count(samples)} ${samples === 1 ? "sample" : "samples"}`, `${count(samples)} 試料`)}</small></p>
+    <ul className="md-names is-plain">{data.sites!.map(({ key, site, samples }) => <li key={key}><p><Link go={jump} url={siteUrl(mySiteId(data.id, key))}>{site}</Link> <small>{say(locale, `${count(samples)} ${samples === 1 ? "sample" : "samples"}`, `${count(samples)} 試料`)}</small></p>
       <Link go={jump} url={compareUrl("sites", mySiteId(data.id, key))} className="text-button">{say(locale, "Compare", "比較する")}<span className="md-sr"> {site}</span></Link></li>)}</ul></section>;
 }
 

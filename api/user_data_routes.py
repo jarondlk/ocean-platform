@@ -13,6 +13,7 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/delete   {"id"}                              -> {"deleted"}
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
 - /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
+- /my-data/taxon    {"name"}                            -> where one of OCEAN's taxa was found, by dataset that is ready
 
 "names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
 Matches are worked out on each read against the names OCEAN has now, so only the answers are stored
@@ -47,13 +48,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from api import edna_routes
 from api.user_data_checks import KINDS, MAX_NAMES, check
 from api.user_data_names import KnownNames
-from api.user_data_sites import site_page
+from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
 
 logger = logging.getLogger("ocean.userdata")
 router = APIRouter(prefix="/my-data", tags=["my-data"])
 UPLOAD_PATH = "/my-data/upload"
-PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site")})
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon")})
 MAX_FILE = 10 * 1024 * 1024
 MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
@@ -94,6 +95,10 @@ class FileId(DatasetId):
 
 class SiteOf(DatasetId):
     key: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class Taxon(_Strict):
+    name: str = Field(min_length=1, max_length=160)
 
 
 class Upload(FileId):
@@ -396,9 +401,42 @@ async def open_site(request: Request):
             return _error(*NOT_FOUND)
         if known is None:  # without it every name would look unmatched
             return _error(503, "my_data_unavailable", "Species names are unavailable right now")
-        names = {n["name"]: n["match"] for n in known.match(report.get("names", []), report.get("answers", {})) if n["match"]}
+        names = {name: known.rows[match] for name, match in known.matched(report.get("names", []), report.get("answers", {})).items()}
         page = site_page(_contents(session, row), json.loads(row.details_json).get("time_zone"), site, names)
         if page is None:
             return _error(*NOT_FOUND)
-        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key}
+        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, **_origin(row)}
     return await _handle(request, SiteOf, work)
+
+
+def _origin(row) -> dict:
+    """What the person said about how the data came to be, to show beside its results."""
+    details = json.loads(row.details_json)
+    return {"method": details.get("method", ""), "collected_by": details.get("collected_by", "")}
+
+
+@router.post("/taxon")
+async def find_taxon(request: Request):
+    def work(session, user_id, body):
+        known = known_names()
+        if known is None:
+            return _error(503, "my_data_unavailable", "Species names are unavailable right now")
+        if body.name not in known.rows:
+            return _error(404, "not_found", "This taxon is not in OCEAN's data")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+                               .order_by(UserDataset.name, UserDataset.dataset_id)).all()
+        result = []
+        for row in rows:
+            _current(session, row)
+            report = json.loads(row.report_json)
+            matched = known.matched(report["names"], report.get("answers", {}))
+            written, summary = {name for name, match in matched.items() if match == body.name}, report["summary"]
+            # The files are only read when the dataset has the taxon.
+            found = taxon_in(_contents(session, row), json.loads(row.details_json).get("time_zone"), written) if written else None
+            samples = summary["samples"] - summary["controls"]
+            found = found or {"samples": samples, "detected": 0, "share": 0.0 if samples else None, "by_month": [], "sites": []}
+            result.append({"dataset": row.dataset_id, "dataset_name": row.name, **_origin(row), **found,
+                           "sites": [{"key": _site_key(row, site["site"]), **site} for site in found["sites"]],
+                           "unmatched": summary["taxa"] - len(matched)})
+        return {"name": body.name, "datasets": result}
+    return await _handle(request, Taxon, work)

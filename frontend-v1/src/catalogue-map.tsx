@@ -7,7 +7,7 @@ import "leaflet/dist/leaflet.css";
 
 export type MapSite = { lat: number; lon: number; count: number; label: string; key?: string };
 export type MapArea = { south: number; north: number; west: number; east: number; label: string; family: Family };
-export type MapPlace = { lat: number; lon: number; label: string; family: Family };
+export type MapPlace = { lat: number; lon: number; label: string; family: Family; key?: string; own?: boolean };
 export type MapLayers = { sites: MapSite[]; areas: MapArea[]; places: MapPlace[] };
 
 const TILES = "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png";
@@ -46,7 +46,8 @@ export function CatalogueMap({ layers, locale, label, onPick, height = 360 }: { 
         dot.addTo(map); bounds.extend(dot.getLatLng());
       }
       for (const place of layers.places) {
-        const ring = L.circleMarker([place.lat, place.lon], { className: `cmap-place cmap-${FAMILY_CLASS[place.family]}`, radius: 9, weight: 2, dashArray: "3 3" });
+        const ring = L.circleMarker([place.lat, place.lon], { className: `cmap-place cmap-${place.own ? "own" : FAMILY_CLASS[place.family]}`, radius: 9, weight: 2, dashArray: "3 3" });
+        if (place.key) ring.on("click", () => pick.current?.(place.key!));
         ring.bindTooltip(escape(place.label)).addTo(map); bounds.extend(ring.getLatLng());
       }
       if (bounds.isValid()) map!.fitBounds(bounds, { padding: [24, 24], maxZoom: 11 });

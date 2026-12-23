@@ -59,7 +59,7 @@ test("comparison addresses round-trip; unsafe names are dropped", () => {
 });
 
 test("a name OCEAN doesn't have is unknown there, never missing", () => {
-  const months = { "2020-06": 10 }, dataset = "0123456789abcdef0123456789abcdef", own = { dataset, name: "Survey", unmatched: 1 };
+  const months = { "2020-06": 10 }, dataset = "0123456789abcdef0123456789abcdef", own = { dataset, name: "Survey", unmatched: 1, method: "", collectedBy: "" };
   const ocean = site("Bay", 10, { x: 5, y: 1 }, months), mine = site("Bay", 10, { x: 5, odd: 9 }, months, { own });
   mine.taxa_found[1].own = true;
   const rows = compareSiteTaxa(mine, ocean), odd = rows.find((r) => r.key === "odd")!;

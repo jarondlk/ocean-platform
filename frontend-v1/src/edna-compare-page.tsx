@@ -6,8 +6,9 @@ import { PairColumns } from "./edna-charts";
 import { calendarMonths, compareSiteTaxa, compareTaxonSites, contains, countGroups, FEW_SAMPLES, pairShares, siteCautions, siteNames, type Cell, type CompareRow, type Group, type SiteCaution } from "./edna-compare";
 import { compareUrl, matches, monthName, mySiteId, number, parseMySite, percent, rankLabel, say, siteUrl, span, taxonUrl, type EdnaSitePage, type EdnaTaxonPage } from "./edna-model";
 import { Back, Limits, link, NameNote, SearchBox, Status, useLoad, type Go } from "./edna-pages";
+import { openOwnSite } from "./edna-own";
 import type { Locale } from "./model";
-import { datasetUrl, jump, type MyDataClient } from "./my-data";
+import type { MyDataClient } from "./my-data";
 
 type Of = "sites" | "taxa";
 /** `value` goes in the address; `label` is what the person types or picks. */
@@ -101,13 +102,7 @@ function cautionText(c: SiteCaution, locale: Locale): string {
 }
 
 function SitesResult({ client, mine, locale, go, a, b }: { client: CatalogueClient; mine?: MyDataClient; locale: Locale; go: Go; a: string; b: string }) {
-  const open = async (id: string, signal: AbortSignal): Promise<EdnaSitePage> => {
-    const own = parseMySite(id);
-    if (!own) return client.ednaSite!(id, signal);
-    const result = await mine?.site(own.dataset, own.key);
-    if (result?.ok) return result.value;
-    throw Object.assign(new Error("site unavailable"), { status_code: !result || result.reason === "missing" ? 404 : 503 });
-  };
+  const open = (id: string, signal: AbortSignal): Promise<EdnaSitePage> => parseMySite(id) ? openOwnSite(mine, id) : client.ednaSite!(id, signal);
   const state = useLoad<[EdnaSitePage, EdnaSitePage]>(client.ednaSite && ((s) => Promise.all([open(a, s), open(b, s)])), "pair");
   if (state.status !== "ready") return <Failure state={state} of="sites" locale={locale} />;
   return <SitesView a={state.value[0]} b={state.value[1]} locale={locale} go={go} />;
@@ -116,7 +111,7 @@ function SitesResult({ client, mine, locale, go, a, b }: { client: CatalogueClie
 function SitesView({ a, b, locale, go }: { a: EdnaSitePage; b: EdnaSitePage; locale: Locale; go: Go }) {
   const rows = useMemo(() => compareSiteTaxa(a, b), [a, b]);
   const names = siteNames(a, b, say(locale, "my data", "マイデータ"));
-  const head = (p: EdnaSitePage, name: string) => p.own ? link(jump, datasetUrl(p.own.dataset), name) : link(go, siteUrl(p.id), name);
+  const head = (p: EdnaSitePage, name: string) => link(go, siteUrl(p.id), name);
   const source = (p: EdnaSitePage) => p.own ? say(locale, `Your data: ${p.own.name}. Not reviewed by OCEAN.`, `あなたのデータ：${p.own.name}（OCEANの確認なし）`) : "ANEMONE";
   // What applies to OCEAN's side is stated whenever one side is OCEAN's.
   const ocean = [a, b].filter((p) => !p.own), sources = [...new Map([a, b].flatMap((p) => p.sources).map((s) => [s.name, s])).values()];

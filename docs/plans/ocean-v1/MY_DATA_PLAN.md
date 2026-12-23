@@ -209,6 +209,12 @@ against OCEAN's sites or each other. Names not matched to OCEAN's are "Unknown" 
 0%. Checked by uploading a copy of three OCEAN sites: every count and share equals OCEAN's own page.
 Page addresses carry a key instead of the site's name, as addresses are logged.
 
+Own sites have a page like OCEAN's, with the water temperature from the file. A switch, off until the
+person turns it on and only there for someone with a dataset in use, adds their sites to the site list and
+their detections to a species page: a panel per dataset with its method, and dashed rings on the map.
+Datasets are never added to each other or to OCEAN's numbers. *Still to do in this phase:* temperature
+lookup, and own sites on the map of the site list.
+
 **3. Connect it to the chat (L).** Per-person tools, source labels, opt-in, "ask about this
 dataset" button. **Second live release.**
 Done when: the evaluation scores no worse than the baseline without uploads, new questions with

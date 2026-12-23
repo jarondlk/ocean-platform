@@ -68,7 +68,9 @@ test("a person's own site opens as a site page marked as theirs", async () => {
   const page = { name: "Bay", samples: 2, samples_by_month: [], taxa_found: [], temperature: [], dataset: id, dataset_name: "Survey", unmatched: 3 };
   const client = createMyDataClient(async (path) => Response.json(path.endsWith("/sites") ? { sites: [{ dataset: id, dataset_name: "Survey", key: "0123456789abcdef", site: "Bay", samples: 2 }] } : page));
   const opened = await client.site(id, "0123456789abcdef"); assert.ok(opened.ok);
-  assert.equal(opened.value.id, `my:${id}:0123456789abcdef`); assert.deepEqual(opened.value.own, { dataset: id, name: "Survey", unmatched: 3 });
+  assert.equal(opened.value.id, `my:${id}:0123456789abcdef`); assert.deepEqual(opened.value.own, { dataset: id, name: "Survey", unmatched: 3, method: "", collectedBy: "" });
   const sites = await client.sites(); assert.ok(sites.ok && sites.value.length === 1);
+  const found = createMyDataClient(async () => Response.json({ name: "Mugil cephalus", datasets: [] }));
+  assert.deepEqual(await found.taxon("Mugil cephalus"), { ok: true, value: [] }); assert.equal((await found.taxon("Another fish")).ok, false);
   assert.deepEqual(await createMyDataClient(async () => Response.json({ name: "Bay" })).site(id, "Bay"), { ok: false, reason: "unavailable" });
 });
