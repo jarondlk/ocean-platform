@@ -1,4 +1,5 @@
 """Satellite temperature for a person's own samples: only when asked, only place and day, one batch at a time."""
+import base64
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
@@ -134,6 +135,42 @@ def test_a_server_that_is_down_is_noticed_at_once_and_its_address_not_logged(mon
     assert satellite.look_up(wanted, {}) == ({}, False)
     assert len(asked) < satellite.BATCH  # the rest of the batch isn't tried
     assert "satellite lookups failed: ConnectTimeout" in caplog.text and "erddap" not in caplog.text and "2024" not in caplog.messages[0]
+
+
+def replace(client, dataset, samples):  # noqa: F811
+    post(client, "upload", {"id": dataset, "role": "samples", "filename": "new.csv", "content": base64.b64encode(samples).decode(), "replace": True})
+    return post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+
+
+def test_replacing_files_keeps_temperatures_only_where_place_and_day_are_the_same(client, server):  # noqa: F811
+    client, engine = client
+    dataset = ready(client)
+    assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 2
+    asked = len(server.asked)
+    new = replace(client, dataset, SAMPLES.replace(b"38.3,141.5", b"38.4,141.5", 1) + b"A9,Bay,2024-07-05,38.3,141.5\n")
+    assert new["version"] == 2 and new["satellite"] == {"total": 3, "done": 1, "found": 1, "later": 0}
+    assert len(server.asked) == asked  # replacing files never asks NOAA by itself
+    # A page still showing the old files doesn't send the new places either.
+    stale = post(client, "satellite", {"id": dataset, "on": True, "version": 1}).json()["dataset"]
+    assert stale["version"] == 2 and stale["satellite"]["done"] == 1 and len(server.asked) == asked
+    assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 3
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT DISTINCT version FROM user_dataset_file").scalars().all() == [2]
+
+
+def test_values_for_files_replaced_during_a_lookup_are_not_kept(client, server, monkeypatch):  # noqa: F811
+    client, engine = client
+    dataset = ready(client)
+    real = satellite.look_up
+
+    def meanwhile(wanted, known):
+        replace(client, dataset, SAMPLES.replace(b"38.3,141.5", b"38.4,141.5"))
+        return real(wanted, known)
+    monkeypatch.setattr(satellite, "look_up", meanwhile)
+    answer = look(client, dataset).json()["dataset"]
+    assert answer["version"] == 2 and answer["satellite"]["done"] == 0
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT count(*) FROM user_dataset_file WHERE role = 'satellite'").scalar() == 0
 
 
 @pytest.mark.parametrize("change", ["remove", "off", "delete"])

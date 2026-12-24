@@ -113,6 +113,11 @@ def upload(client, dataset, role, content, **claims):
         "content": base64.b64encode(content).decode()}, **claims)
 
 
+def upload_new(client, dataset, role, content, **claims):
+    return post(client, "upload", {"id": dataset, "role": role, "filename": "new-" + role + ".csv", "replace": True,
+        "content": base64.b64encode(content).decode()}, **claims)
+
+
 def draft(client, **claims):
     return post(client, "create", {"name": " My  bay ", "kind": "edna"}, **claims).json()["dataset"]["id"]
 
@@ -158,8 +163,91 @@ def test_no_route_reaches_another_persons_dataset(client):
     for name, body in (("get", {}), ("update", {"name": "Mine"}), ("download", {"role": "samples"})):
         assert post(client, name, {"id": dataset, **body}, **OTHER).status_code == 404, name
     assert upload(client, dataset, "samples", SAMPLES, **OTHER).status_code == 404
+    assert upload_new(client, dataset, "samples", SAMPLES, **OTHER).status_code == 404
+    for action in ("check", "use", "cancel"):
+        assert post(client, "replace", {"id": dataset, "action": action}, **OTHER).status_code == 404
     assert post(client, "delete", {"id": dataset}, **OTHER).json() == {"deleted": False}
     assert post(client, "get", {"id": dataset}).json() == before
+
+
+def stored(engine):
+    with engine.connect() as connection:
+        return connection.execute(text("SELECT version, role, filename FROM user_dataset_file ORDER BY version, role")).all()
+
+
+def test_new_files_wait_until_they_are_used(named):
+    client, engine = named
+    dataset = draft(client)
+    upload(client, dataset, "samples", SAMPLES)
+    upload(client, dataset, "detections", b"sample_id,taxon,reads\nA1,Engraulis japonicas,1\nA1,Mugil cephalas,1\n")
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo", "notes": "mine"}, "names": {"Engraulis japonicas": None, "Mugil cephalas": None}})
+    post(client, "update", {"id": dataset, "status": "ready"})
+    post(client, "update", {"id": dataset, "chat": True})
+    before = post(client, "get", {"id": dataset}).json()["dataset"]
+    assert before["replacement"] is None and before["version"] == 1
+    # A corrected samples file that no longer has A1: checked with the detections that stay.
+    waiting = upload_new(client, dataset, "samples", b"sample_id,site,collected_at\nB1,Cape,2024-06-01\n").json()["dataset"]
+    assert {k: v for k, v in waiting.items() if k != "replacement"} == {k: v for k, v in before.items() if k != "replacement"}
+    assert codes(waiting["replacement"]["report"]) >= {"unknown_sample"} and not waiting["replacement"]["report"]["ok"]
+    assert [f["role"] for f in waiting["replacement"]["files"]] == ["samples"]
+    assert post(client, "replace", {"id": dataset, "action": "use"}).json()["error"]["code"] == "has_problems"
+    assert [s["site"] for s in post(client, "sites").json()["sites"]] == ["Bay"]
+    # With matching detections it can be used; until then every page keeps the saved files.
+    fixed = upload_new(client, dataset, "detections", b"sample_id,taxon,reads\nB1,Engraulis japonicas,5\nB1,Mugil cephalus,2\n").json()["dataset"]
+    assert fixed["replacement"]["report"]["ok"] and fixed["summary"] == before["summary"] and fixed["replacement"]["report"]["summary"]["taxa"] == 2
+    assert base64.b64decode(post(client, "download", {"id": dataset, "role": "samples"}).json()["content"]) == SAMPLES
+    used = post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+    assert (used["version"], used["status"], used["chat"], used["replacement"], used["details"]["notes"]) == (2, "ready", True, None, "mine")
+    assert used["summary"] == fixed["replacement"]["report"]["summary"] and [s["site"] for s in used["sites"]] == ["Cape"]
+    assert states(post(client, "get", {"id": dataset})) == {"Engraulis japonicas": ("kept", None), "Mugil cephalus": ("same", "Mugil cephalus")}
+    with engine.connect() as connection:  # an answer for a name that is gone isn't kept
+        assert json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))["answers"] == {"Engraulis japonicas": None}
+    assert stored(engine) == [(2, "detections", "new-detections.csv"), (2, "samples", "new-samples.csv")]
+    # Asking again, as from another tab, changes nothing.
+    assert post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"] == used
+
+
+def test_one_new_file_joins_the_one_that_stays(client):
+    client, engine = client
+    dataset = ready(client)
+    assert upload_new(client, dataset, "detections", DETECTIONS + b"A2,Mugil cephalus,4\n").json()["dataset"]["replacement"]["report"]["ok"]
+    assert post(client, "list").json()["usage"]["bytes"] == len(SAMPLES) + 2 * len(DETECTIONS) + len(b"A2,Mugil cephalus,4\n")
+    assert post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]["summary"]["taxa"] == 2
+    assert stored(engine) == [(2, "detections", "new-detections.csv"), (2, "samples", "samples.csv")]
+
+
+def test_new_files_can_have_their_own_time_zone_or_be_dropped(client):
+    client, engine = client
+    dataset = ready(client)
+
+    def zone(action, **more):
+        found = post(client, "replace", {"id": dataset, "action": action, **more}).json()["dataset"]
+        return found["details"]["time_zone"], found["replacement"] and found["replacement"]["time_zone"], found["summary"]["first"]
+    morning = b"sample_id,site,collected_at\nA1,Bay,2024-06-01 03:00\nA2,Bay,2024-07-01 03:00\n"
+    assert upload_new(client, dataset, "samples", morning).json()["dataset"]["replacement"]["report"]["summary"]["first"] == "2024-05-31"
+    assert zone("check", time_zone="UTC") == ("Asia/Tokyo", "UTC", "2024-06-01")
+    assert "waiting_zone" not in json.dumps(post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}}).json())
+    assert zone("cancel") == ("Asia/Tokyo", None, "2024-06-01") and len(stored(engine)) == 2
+    upload_new(client, dataset, "samples", morning)  # the zone chosen for the dropped file is forgotten
+    assert zone("check", time_zone=None)[1] is None
+    assert post(client, "replace", {"id": dataset, "action": "use"}).json()["error"]["code"] == "has_problems"
+    zone("check", time_zone="UTC")
+    assert zone("use") == ("UTC", None, "2024-06-01")
+
+
+def test_only_saved_datasets_have_files_replaced_and_forgotten_ones_go(client):
+    client, engine = client
+    unfinished, dataset = draft(client), ready(client)
+    assert upload_new(client, unfinished, "samples", SAMPLES).status_code == 409
+    assert post(client, "replace", {"id": unfinished, "action": "use"}).status_code == 404
+    upload_new(client, dataset, "samples", SAMPLES)
+    assert len(stored(engine)) == 3
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE user_dataset_file SET uploaded_at = :t"), {"t": datetime.now(timezone.utc) - timedelta(days=8)})
+    post(client, "list")
+    assert [row[0] for row in stored(engine)] == [1, 1]
+    upload_new(client, dataset, "samples", SAMPLES)
+    assert post(client, "delete", {"id": dataset}).json() == {"deleted": True} and stored(engine) == []
 
 
 def test_viewers_and_unknown_actions_are_refused(client):

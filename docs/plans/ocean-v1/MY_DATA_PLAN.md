@@ -189,8 +189,7 @@ the template layout, the list, rename, turn off, download and delete. Species na
 compared with OCEAN's on the dataset's page: the same name apart from case and spacing matches, a close
 one is suggested for the person to accept or decline, and the rest are listed as not in OCEAN. Older
 names of the same species (synonyms) are not recognised. *Still to do in this phase:*
-finer checks, once real files are available; replacing a saved dataset's files with a new
-version; a map on the check step; ANEMONE's own column names.
+finer checks, once real files are available; a map on the check step; ANEMONE's own column names.
 
 *Layouts (2026-12-23):* besides the template, the upload reads other usual column names (English,
 Japanese, Darwin Core), samples or species as columns, one column per rank, and a lineage in one cell.
@@ -215,6 +214,11 @@ person turns it on and only there for someone with a dataset in use, adds their 
 their detections to a species page: a panel per dataset with its method, and dashed rings on the map.
 Datasets are never added to each other or to OCEAN's numbers. The map of the
 site list shows own sites as the same dashed rings; the check report now also keeps where each site is.
+
+*Replacing files (2026-12-24):* a saved dataset's files can be replaced, one or both. New files wait beside
+the dataset as its next version and are checked with those that stay; every page and the chat keep the saved ones
+until the person chooses to use the new ones. The replaced files are then deleted. Name choices, details and settings stay;
+satellite temperatures stay only for samples with the same place and day. Files left waiting go after 7 days.
 
 *Satellite temperature (2026-12-24):* a button on a saved dataset's page, never automatic. It sends NOAA the day and the
 place rounded to 0.01 degree (about 1 km); the nearest sea cell is chosen in OCEAN from the exact place, by the same rule

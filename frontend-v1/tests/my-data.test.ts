@@ -47,6 +47,17 @@ test("satellite temperature is only asked for by its own call, and refusals have
   }
 });
 
+test("replacing a saved dataset's files says so, and only a check carries a time zone", async () => {
+  const sent: [string, any][] = [];
+  const client = createMyDataClient(async (path, init) => { sent.push([path, JSON.parse(String(init!.body))]); return Response.json({ dataset }); });
+  await client.upload(id, "samples", "a.csv", "YQ=="); await client.upload(id, "samples", "a.csv", "YQ==", true);
+  assert.equal("replace" in sent[0][1], false); assert.equal(sent[1][1].replace, true);
+  await client.replace(id, "check", "UTC"); await client.replace(id, "check", null); await client.replace(id, "use"); await client.replace(id, "cancel");
+  assert.deepEqual(sent.slice(2), [["/my-data/replace", { id, action: "check", time_zone: "UTC" }], ["/my-data/replace", { id, action: "check", time_zone: null }],
+    ["/my-data/replace", { id, action: "use" }], ["/my-data/replace", { id, action: "cancel" }]]);
+  await client.satellite(id, true, 3); assert.deepEqual(sent.at(-1)![1], { id, on: true, version: 3 });
+});
+
 test("the client sends only POST requests and turns refusals into plain reasons", async () => {
   const calls: [string, any][] = [];
   const client = (response: () => Response) => createMyDataClient(async (path, init) => { calls.push([path, init]); return response(); });

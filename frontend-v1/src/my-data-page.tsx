@@ -5,7 +5,7 @@ import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plu
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
-  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Role, type Satellite } from "./my-data";
+  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import "./my-data.css";
 
@@ -157,7 +157,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
     await run(role, async () => {
       let content: string;
       try { content = await readBase64(file); } catch { return { ok: false, reason: "unavailable" }; }
-      return client.upload(id, role, file.name, content);
+      return client.upload(id, role, file.name, content, data?.status !== "draft");
     });
   };
   const download = async (role: Role) => {
@@ -196,10 +196,12 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
           <div className="md-actions">
             {draft && <button type="button" className="text-button" onClick={() => save(`ocean-edna-${role}-template.csv`, ["\ufeff", TEMPLATES[role]])}><Download size={14} aria-hidden="true" />{say(locale, "Template", "テンプレート")}</button>}
             {file && <button type="button" className="text-button" disabled={!!busy} onClick={() => void download(role)}><Download size={14} aria-hidden="true" />{say(locale, "Download", "ダウンロード")}<span className="md-sr"> {roleName(role, locale)}</span></button>}
-            {draft && <FileButton label={busy === role ? say(locale, "Checking…", "確認中…") : file ? say(locale, "Replace file", "差し替え") : say(locale, "Choose file", "ファイルを選択")} hint={roleName(role, locale)} disabled={!!busy} onChange={choose(role)} />}
+            {(draft || !data.replacement) && <FileButton label={busy === role ? say(locale, "Checking…", "確認中…") : file ? say(locale, "Replace file", "差し替え") : say(locale, "Choose file", "ファイルを選択")} hint={roleName(role, locale)} disabled={!!busy} onChange={choose(role)} />}
           </div>{failed(role)}</div>; })}
     </section>
-    {data.files.length > 0 && <Check data={data} locale={locale} />}
+    {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone))}
+      onUse={() => void run("replace", () => client.replace(id, "use"))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
+    {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} /></section>}
     {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
     <DetailsForm key={data.id} data={data} locale={locale} busy={!!busy} saving={busy === "details"} failure={failed("details")} unsaved={unsaved} onSave={(details) => run("details", () => client.update(id, { details }))} />
     {draft && <section className="md-panel md-finish">
@@ -211,7 +213,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}
     {failed("status")}
     {data.status === "ready" && onAsk && <ChatUse data={data} locale={locale} busy={!!busy} failure={failed("chat")} onChange={(chat) => void run("chat", () => client.update(id, { chat }))} onAsk={onAsk} />}
-    {data.status === "ready" && !!data.report.summary.with_coordinates && <SatelliteUse key={`satellite-${data.id}`} data={data} locale={locale} client={client} lost={lost} onChange={(satellite) => setData(now => now && { ...now, satellite })} />}
+    {data.status === "ready" && !!data.report.summary.with_coordinates && <SatelliteUse key={`satellite-${data.id}:${data.version}`} data={data} locale={locale} client={client} lost={lost} onChange={(satellite) => setData(now => now && { ...now, satellite })} />}
     {data.status === "ready" && !!data.sites?.length && <Sites data={data} locale={locale} />}
     <section className="md-delete">{confirming ? <div className="md-notice is-error" role="alertdialog" aria-label={say(locale, "Delete this dataset?", "このデータセットを削除しますか？")}>
       <p>{say(locale, "Delete this dataset and its files? This can't be undone. Copies may remain in database backups until those expire.", "このデータセットとファイルを削除しますか？元に戻せません。データベースのバックアップには、期限が切れるまでコピーが残る場合があります。")}</p>
@@ -246,9 +248,10 @@ export function SatelliteUse({ data, locale, client, lost, onChange }: { data: D
     const mine = ++turn.current;
     setRunning(true); setFailure(null);
     for (;;) {
-      const result = await client.satellite(data.id, on);
+      const result = await client.satellite(data.id, on, data.version);
       if (mine !== turn.current) return;
       if (!result.ok) { lost(result.reason); setFailure(result.reason); break; }
+      if (result.value.version !== data.version) { setFailure("files_replaced"); break; }
       const now = result.value.satellite ?? null;
       onChange(now);
       if (!now || now.done >= now.total) break;
@@ -287,27 +290,54 @@ function FileButton({ label, hint, disabled, onChange }: { label: string; hint: 
     <input ref={input} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" hidden aria-hidden="true" tabIndex={-1} onChange={onChange} /></>;
 }
 
+/** New files for a saved dataset: checked beside the ones in use, which stay until the person says so. */
+export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, onUse, onCancel }: { data: Dataset; waiting: Replacement; locale: Locale; busy: string | null; failed: (at: string) => ReactNode;
+  choose: (role: Role) => (event: ChangeEvent<HTMLInputElement>) => void; onZone: (zone: Details["time_zone"]) => void; onUse: () => void; onCancel: () => void }) {
+  return <section className="md-panel md-new" aria-labelledby="md-new"><h2 id="md-new">{say(locale, "New files", "新しいファイル")}</h2>
+    <p className="md-muted">{say(locale, "Not in use yet. Your saved files stay in use until you choose “Use the new files”. New files left waiting for 7 days are deleted.", "まだ使用されていません。「新しいファイルを使う」を選ぶまで、保存済みのファイルが使用されます。7日間使用しないと、新しいファイルは削除されます。")}</p>
+    {ROLES.map(role => { const file = waiting.files.find(f => f.role === role);
+      return <div key={role} className="md-file"><div><strong>{roleName(role, locale)}</strong><small>{file ? `${file.filename} · ${fileSize(file.bytes)}` : say(locale, "Stays the same", "変更なし")}</small></div>
+        <FileButton label={busy === role ? say(locale, "Checking…", "確認中…") : file ? say(locale, "Choose another", "別のファイルを選択") : say(locale, "Replace this too", "これも差し替え")} hint={roleName(role, locale)} disabled={!!busy} onChange={choose(role)} /></div>; })}
+    <label className="md-field"><span>{say(locale, "Time zone of the collection times", "採水時刻のタイムゾーン")}</span>
+      <select value={waiting.time_zone ?? ""} disabled={!!busy} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
+        <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
+    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} /></div>
+    <p className="md-muted">{say(locale, "The files they replace are deleted from OCEAN: download them first if you need them. Your name choices, details and settings stay", "差し替えた元のファイルはOCEANから削除されます。必要な場合は先にダウンロードしてください。種名の選択、詳細、設定はそのまま残ります")}
+      {data.chat ? say(locale, ", so Ask OCEAN will use the new files", "。「OCEANに質問」では新しいファイルが使用されます") : ""}{say(locale, ".", "。")}
+      {data.satellite && say(locale, " Satellite temperatures stay for samples whose place and date are the same.", "衛星海面水温は、場所と日付が同じ試料の分だけ残ります。")}</p>
+    <div className="md-actions"><button type="button" className="button primary" disabled={!waiting.report.ok || !!busy} onClick={onUse}>{busy === "replace" ? say(locale, "Working…", "処理中…") : say(locale, "Use the new files", "新しいファイルを使う")}</button>
+      <button type="button" className="text-button" disabled={!!busy} onClick={onCancel}>{say(locale, "Discard them", "破棄する")}</button></div>
+    {!waiting.report.ok && <p className="md-muted">{say(locale, "Fix the problems above, or discard the new files.", "上の問題を修正するか、新しいファイルを破棄してください。")}</p>}
+    {failed("replace")}
+  </section>;
+}
+
 /** What the check understood and what needs fixing. */
-export function Check({ data, locale }: { data: Dataset; locale: Locale }) {
-  const s = data.report.summary, problems = data.report.problems.filter(p => p.code !== "missing_file" && p.level !== "note"), notes = data.report.problems.filter(p => p.level === "note");
-  const shown: [string, string][] = [];
-  if (s.samples !== undefined) shown.push([say(locale, "Samples", "試料"), count(s.samples)], [say(locale, "Sites", "地点"), count(s.sites)],
-    [say(locale, "Dates", "期間"), s.first ? `${day(s.first, locale)} – ${day(s.last, locale)}` : "–"], [say(locale, "With coordinates", "座標あり"), count(s.with_coordinates)], [say(locale, "Controls", "対照"), count(s.controls)]);
-  if (s.detections !== undefined) shown.push([say(locale, "Species or groups", "分類群"), count(s.taxa)], [say(locale, "Detections", "検出"), count(s.detections)]);
-  if (s.samples_without_detections !== undefined) shown.push([say(locale, "Samples with no detections", "検出なしの試料"), count(s.samples_without_detections)]);
-  return <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{say(locale, "Check", "確認結果")}</h2>
-    {shown.length > 0 && <dl className="md-facts">{shown.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+export function Check({ report, before, locale }: { report: Report; before?: Report; locale: Locale }) {
+  const problems = report.problems.filter(p => p.code !== "missing_file" && p.level !== "note"), notes = report.problems.filter(p => p.level === "note");
+  const shown = counts(report, locale), was = new Map(before ? counts(before, locale) : []);
+  return <>
+    {shown.length > 0 && <dl className="md-facts">{shown.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}{was.has(label) && was.get(label) !== value && <small className="md-was">{say(locale, `Saved files: ${was.get(label)}`, `保存済み：${was.get(label)}`)}</small>}</dd></div>)}</dl>}
     {problems.length > 0 && <ul className="md-problems">{problems.map((p, i) => <li key={i} className={`is-${p.level}`}>
       {p.level === "error" ? <CircleAlert size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
       <div><p><strong>{roleName(p.file, locale)}</strong> {problemText(p, locale)}</p>{p.code !== "needs_time_zone" && p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
-    {!problems.length && data.report.ok && <p className="md-good"><CircleCheck size={16} aria-hidden="true" />{say(locale, "No problems found.", "問題は見つかりませんでした。")}</p>}
+    {!problems.length && report.ok && <p className="md-good"><CircleCheck size={16} aria-hidden="true" />{say(locale, "No problems found.", "問題は見つかりませんでした。")}</p>}
     {notes.length > 0 && <details className="md-read"><summary>{say(locale, "How your files were read", "ファイルの読み取り方")}</summary>
       {ROLES.map(role => { const own = notes.filter(p => p.file === role), columns = own.filter(p => p.code === "read_as"), rest = own.filter(p => p.code !== "read_as");
         return own.length > 0 && <div key={role}><h3>{roleName(role, locale)}</h3>
           {rest.length > 0 && <ul>{rest.map((p, i) => <li key={i}>{problemText(p, locale)}{p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</li>)}</ul>}
           {columns.length > 0 && <table><thead><tr><th scope="col">{say(locale, "Your column", "元の列名")}</th><th scope="col">{say(locale, "Read as", "読み取り先")}</th></tr></thead>
             <tbody>{columns.map((p, i) => <tr key={i}><td>{p.column === "–" ? say(locale, "First column (no name)", "最初の列（名前なし）") : p.column}</td><td>{p.to}</td></tr>)}</tbody></table>}</div>; })}</details>}
-  </section>;
+  </>;
+}
+/** What the check counted, in the order shown. */
+function counts({ summary: s }: Report, locale: Locale): [string, string][] {
+  const shown: [string, string][] = [];
+  if (s.samples !== undefined) shown.push([say(locale, "Samples", "試料"), count(s.samples)], [say(locale, "Sites", "地点"), count(s.sites)],
+    [say(locale, "Dates", "期間"), s.first ? `${day(s.first, locale)} – ${day(s.last, locale)}` : "–"], [say(locale, "With coordinates", "座標あり"), count(s.with_coordinates)], [say(locale, "Controls", "対照"), count(s.controls)]);
+  if (s.detections !== undefined) shown.push([say(locale, "Species or groups", "分類群"), count(s.taxa)], [say(locale, "Detections", "検出"), count(s.detections)]);
+  if (s.samples_without_detections !== undefined) shown.push([say(locale, "Samples with no detections", "検出なしの試料"), count(s.samples_without_detections)]);
+  return shown;
 }
 
 /** The names in the file beside OCEAN's. Only the person accepts a different name; the file never changes. */
@@ -346,6 +376,8 @@ export function Names({ rows, total, locale, busy, failure, onAnswer }: { rows: 
 function DetailsForm({ data, locale, busy, saving, failure, unsaved, onSave }: { data: Dataset; locale: Locale; busy: boolean; saving: boolean; failure: ReactNode; unsaved: { current: Details | null }; onSave: (details: Details) => Promise<boolean> }) {
   const initial: Details = { time_zone: data.details.time_zone ?? null, collected_by: data.details.collected_by ?? "", method: data.details.method ?? "", notes: data.details.notes ?? "" };
   const [form, setForm] = useState(initial);
+  // Replacing the files can change the time zone; what is being typed stays.
+  useEffect(() => setForm(current => ({ ...current, time_zone: initial.time_zone })), [initial.time_zone]);
   const changed = JSON.stringify(form) !== JSON.stringify(initial), draft = data.status === "draft";
   unsaved.current = changed ? form : null;
   const set = (change: Partial<Details>) => setForm(current => ({ ...current, ...change }));

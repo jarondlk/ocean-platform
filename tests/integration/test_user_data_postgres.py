@@ -34,6 +34,10 @@ def test_routes_and_account_removal(account):  # noqa: F811
                 assert answer.status_code == 200, answer.text
         assert post("update", {"id": dataset, "status": "ready"}).json()["dataset"]["status"] == "ready"
         assert base64.b64decode(post("download", {"id": dataset, "role": "samples"}).json()["content"]).startswith(b"sample_id")
+        new = base64.b64encode(b"sample_id,site,collected_at\nA1,Cape,2024-06-02\n").decode()
+        assert post("upload", {"id": dataset, "role": "samples", "filename": "g.csv", "content": new, "replace": True}).json()["dataset"]["replacement"]["report"]["ok"]
+        used = post("replace", {"id": dataset, "action": "use"}).json()["dataset"]
+        assert used["version"] == 2 and [s["site"] for s in used["sites"]] == ["Cape"] and len(used["files"]) == 2
         assert post("list", {}).json()["usage"]["datasets"] == 1
     with factory.begin() as session:
         session.execute(text("DELETE FROM app_user WHERE id = :id"), {"id": identity})

@@ -6,7 +6,8 @@ dataset id is simply "not found". Nothing here is cached between requests.
 
 - /my-data/list     {}                                  -> {"datasets", "usage", "limits"}
 - /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
-- /my-data/upload   {"id", "role", "filename", "content"} -> {"dataset"} (content is base64; drafts only)
+- /my-data/upload   {"id", "role", "filename", "content", "replace"?} -> {"dataset"} (content is base64)
+- /my-data/replace  {"id", "action", "time_zone"?}      -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's)
 - /my-data/get      {"id"}                              -> {"dataset"}
 - /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
@@ -29,8 +30,12 @@ beside the files, under a role no one can upload or download, and go when the pe
 
 A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
 
+A saved dataset's files change only by replacing them: with "replace", a file waits beside the dataset as the
+next version, checked together with the files that stay, and nothing uses it. "use" puts it in place of the old
+file, which is then deleted, if the check has no errors. Until then the dataset carries a "replacement".
+
 A draft can be put to use ("ready") only when its check report has no errors.
-Drafts untouched for a week are deleted the next time their owner lists datasets.
+Drafts untouched for a week, and files waiting that long, are deleted the next time their owner lists datasets.
 Logs never carry names, file names or contents.
 """
 from __future__ import annotations
@@ -50,7 +55,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from api import edna_routes
@@ -63,7 +68,7 @@ from db.app_models import AppUser, UserDataset, UserDatasetFile
 logger = logging.getLogger("ocean.userdata")
 router = APIRouter(prefix="/my-data", tags=["my-data"])
 UPLOAD_PATH = "/my-data/upload"
-PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite")})
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace")})
 MAX_FILE = 10 * 1024 * 1024
 MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
@@ -72,6 +77,7 @@ DRAFT_DAYS = 7
 MAX_ANSWERS_TEXT = 50_000  # with the names, stays inside the stored report's limit
 DATASET_ID = r"^[0-9a-f]{32}$"
 SATELLITE = "satellite"  # the stored temperatures: not a file of the person's
+WAITING_ZONE = "waiting_zone"  # in the details: the time zone chosen for the files waiting to replace the dataset's
 
 
 class _Strict(BaseModel):
@@ -109,6 +115,12 @@ class SiteOf(DatasetId):
 
 class Satellite(DatasetId):
     on: bool
+    version: Optional[int] = None  # the one on the person's page: after its files were replaced they are asked again
+
+
+class Replace(DatasetId):
+    action: Literal["check", "use", "cancel"]
+    time_zone: Optional[Literal["Asia/Tokyo", "UTC"]] = None
 
 
 class Taxon(_Strict):
@@ -118,6 +130,7 @@ class Taxon(_Strict):
 class Upload(FileId):
     filename: str = Field(max_length=255)
     content: str = Field(min_length=1, max_length=MAX_UPLOAD_BODY)
+    replace: bool = False
     _filename = field_validator("filename")(_clean)
 
 
@@ -184,6 +197,7 @@ def _site_key(row: UserDataset, site: str) -> str:
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
     chat, looked_up = details.pop("chat", False), details.pop(SATELLITE, None)
+    details.pop(WAITING_ZONE, None)
     report.pop("places", None)
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
     known = known_names() if full and taxa else None
@@ -206,10 +220,16 @@ def _lock_owner(session, user_id):
     session.execute(select(AppUser.id).where(AppUser.id == user_id).with_for_update())
 
 
-def _contents(session, row):
+class _Changed(SQLAlchemyError):
+    """A saved dataset's files were replaced while it was being read. Trying again works."""
+
+
+def _contents(session, row, version=None):
     stored = session.execute(select(UserDatasetFile.role, UserDatasetFile.content_gzip).where(
         UserDatasetFile.user_id == row.user_id, UserDatasetFile.dataset_id == row.dataset_id,
-        UserDatasetFile.version == row.version)).all()
+        UserDatasetFile.version == (version or row.version))).all()
+    if not stored and version is None and row.status != "draft":
+        raise _Changed
     return {role: gzip.decompress(content) for role, content in stored}
 
 
@@ -241,9 +261,26 @@ def _current(session, row):
         _recheck(session, row, _contents(session, row))
 
 
+def _replacement(session, row, files) -> dict | None:
+    """The files waiting to replace the dataset's, and the check of them together with those that stay."""
+    waiting = [f for f in files if f.version == row.version + 1]
+    if not waiting:
+        return None
+    contents = {**_contents(session, row), **_contents(session, row, row.version + 1)}
+    details = json.loads(row.details_json)
+    zone = details.get(WAITING_ZONE, details.get("time_zone"))
+    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting],
+            "time_zone": zone, "checked": check(row.kind, contents, zone), "contents": contents}
+
+
 def _answer(session, row, user_id):
     session.flush()
-    return {"dataset": _view(row, _files(session, user_id, row.dataset_id))}
+    files = _files(session, user_id, row.dataset_id)
+    waiting = _replacement(session, row, files)
+    if waiting:
+        checked = waiting.pop("checked")
+        waiting = {"files": waiting["files"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")}}
+    return {"dataset": {**_view(row, files), "replacement": waiting}}
 
 
 class _Then:
@@ -280,6 +317,10 @@ async def list_datasets(request: Request):
             UserDataset.updated_at < datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS))).all()
         for row in old:
             _remove(session, user_id, row.dataset_id)
+        current = select(UserDataset.version).where(UserDataset.user_id == UserDatasetFile.user_id,
+                                                    UserDataset.dataset_id == UserDatasetFile.dataset_id).scalar_subquery()
+        session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.version > current,
+            UserDatasetFile.uploaded_at < datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS)).execution_options(synchronize_session=False))
         rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id)
                                .order_by(UserDataset.updated_at.desc())).all()
         files = _files(session, user_id)
@@ -320,24 +361,84 @@ async def upload_file(request: Request):
             return _error(*NOT_FOUND)
         if body.role not in KINDS[row.kind]:
             return _error(422, "invalid_request", "This dataset has no such file")
-        if row.status != "draft":
-            return _error(409, "not_a_draft", "Only a draft's files can be changed")
+        if body.replace == (row.status == "draft"):
+            return _error(409, "not_a_draft", "A saved dataset's files can only be replaced")
+        version = row.version + body.replace
         used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0)).where(UserDatasetFile.user_id == user_id))
-        key = (user_id, body.id, row.version, body.role)
-        stored = session.get(UserDatasetFile, key)
+        stored = session.get(UserDatasetFile, (user_id, body.id, version, body.role))
         if used - (stored.size_bytes if stored else 0) + len(content) > MAX_TOTAL:
             return _error(409, "storage_full", "There is no space left for this file")
-        contents = {**_contents(session, row), body.role: content}
         if stored is None:
-            stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=row.version, role=body.role)
+            stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=version, role=body.role)
             session.add(stored)
         now = datetime.now(timezone.utc)
         stored.filename, stored.size_bytes, stored.uploaded_at = body.filename, len(content), now
         stored.sha256, stored.content_gzip = hashlib.sha256(content).hexdigest(), gzip.compress(content, 6, mtime=0)
-        row.updated_at = now
-        _recheck(session, row, contents)
+        if not body.replace:
+            row.updated_at = now
+            session.flush()
+            _recheck(session, row, _contents(session, row))
         return _answer(session, row, user_id)
     return await _handle(request, Upload, work)
+
+
+def _use(session, row, waiting):
+    """The waiting files become the dataset's. What the person said about it stays, and so do the satellite
+    temperatures of samples whose place and day are the same: the others are looked up only when asked again."""
+    old, new = row.version, row.version + 1
+    details = json.loads(row.details_json)
+    before, after, zone = _contents(session, row), waiting["contents"], waiting["time_zone"]
+    looked_up = details.pop(SATELLITE, None) is not None
+    kept = {}
+    if looked_up:
+        try:
+            known, was, now = json.loads(before.get(SATELLITE, b"{}")), satellite.places(before, details.get("time_zone")), satellite.places(after, zone)
+            kept = {i: value for i, value in known.items() if i in now and was.get(i) == now[i]}
+            progress = satellite.progress(now, kept)
+            if progress["total"]:
+                details[SATELLITE] = progress
+        except satellite.TooMany:
+            pass
+
+    mine = (UserDatasetFile.user_id == row.user_id, UserDatasetFile.dataset_id == row.dataset_id, UserDatasetFile.version == old)
+    replaced = [f["role"] for f in waiting["files"]] + [SATELLITE]
+    session.execute(delete(UserDatasetFile).where(*mine, UserDatasetFile.role.in_(replaced)).execution_options(synchronize_session=False))
+    session.execute(update(UserDatasetFile).where(*mine).values(version=new).execution_options(synchronize_session=False))
+    if kept:
+        _keep_satellite(session, row.user_id, row.dataset_id, new, kept)
+    details.pop(WAITING_ZONE, None)
+    details["time_zone"] = zone
+    row.version, row.updated_at = new, datetime.now(timezone.utc)
+    row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+    present = {name for name, _ in waiting["checked"]["names"]}
+    answers = {name: answer for name, answer in json.loads(row.report_json).get("answers", {}).items() if name in present}
+    _store(row, {**waiting["checked"], "answers": answers})
+
+
+@router.post("/replace")
+async def replace_files(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id, lock=True)
+        if row is None or row.status == "draft":
+            return _error(*NOT_FOUND)
+        waiting = _replacement(session, row, _files(session, user_id, body.id))
+        if waiting is None:  # used or cancelled in another tab: the answer shows how it is now
+            return _answer(session, row, user_id)
+        if body.action == "use":
+            if not waiting["checked"]["ok"]:
+                return _error(409, "has_problems", "Fix the problems in the files first")
+            _use(session, row, waiting)
+            return _answer(session, row, user_id)
+        details = json.loads(row.details_json)
+        details.pop(WAITING_ZONE, None)
+        if body.action == "check":
+            details[WAITING_ZONE] = body.time_zone
+        else:
+            session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
+                UserDatasetFile.version > row.version).execution_options(synchronize_session=False))
+        row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+        return _answer(session, row, user_id)
+    return await _handle(request, Replace, work)
 
 
 @router.post("/get")
@@ -359,7 +460,7 @@ async def update_dataset(request: Request):
             return _error(*NOT_FOUND)
         if body.details is not None:
             stored = json.loads(row.details_json)
-            before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in ("chat", SATELLITE) if k in stored}}
+            before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in ("chat", SATELLITE, WAITING_ZONE) if k in stored}}
             if row.status != "draft" and body.details.time_zone != before:
                 return _error(409, "not_a_draft", "Only a draft's time zone can be changed")
             row.details_json = json.dumps({**body.details.model_dump(), **kept}, ensure_ascii=False, separators=(",", ":"))
@@ -481,6 +582,16 @@ def _set_satellite(row, progress):
     row.details_json = json.dumps({**details, **({SATELLITE: progress} if progress else {})}, ensure_ascii=False, separators=(",", ":"))
 
 
+def _keep_satellite(session, user_id, dataset_id, version, values):
+    stored = session.get(UserDatasetFile, (user_id, dataset_id, version, SATELLITE))
+    if stored is None:
+        stored = UserDatasetFile(user_id=user_id, dataset_id=dataset_id, version=version, role=SATELLITE)
+        session.add(stored)
+    content = satellite.dumps(values)
+    stored.filename, stored.size_bytes, stored.uploaded_at = "satellite.json", len(content), datetime.now(timezone.utc)
+    stored.sha256, stored.content_gzip = hashlib.sha256(content).hexdigest(), gzip.compress(content, 6, mtime=0)
+
+
 @router.post("/satellite")
 async def look_up_satellite(request: Request):
     """Asking for it is the permission, and is needed for every batch: there is no lookup without a request from the person."""
@@ -488,6 +599,8 @@ async def look_up_satellite(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None or row.status != "ready":
             return _error(*NOT_FOUND)
+        if body.on and body.version not in (None, row.version):
+            return _answer(session, row, user_id)
         contents = _contents(session, row)
         if not body.on:
             session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
@@ -500,25 +613,22 @@ async def look_up_satellite(request: Request):
             return _error(409, "too_many_lookups", "This dataset has too many places and days to look up")
         known = json.loads(contents.get(SATELLITE, b"{}"))
         _set_satellite(row, satellite.progress(wanted, known))
-        return _Then(lambda: batch(user_id, body.id, wanted, known))
+        version = row.version
+        return _Then(lambda: batch(user_id, body.id, version, wanted, known))
 
-    def batch(user_id, dataset_id, wanted, known):
+    def batch(user_id, dataset_id, version, wanted, known):
         found, answered = satellite.look_up(wanted, known)
         with request.app.state.chat_session_factory() as session:
             with session.begin():
                 row = _one(session, user_id, dataset_id, lock=True)
                 if row is None or row.status != "ready" or SATELLITE not in json.loads(row.details_json):
                     return _error(*NOT_FOUND)  # deleted, turned off or stopped meanwhile: nothing is kept
-                key = (user_id, dataset_id, row.version, SATELLITE)
-                stored, now = session.get(UserDatasetFile, key), datetime.now(timezone.utc)
+                if row.version != version:
+                    return _answer(session, row, user_id)  # its files were replaced meanwhile: these values belong to the old ones
+                stored = session.get(UserDatasetFile, (user_id, dataset_id, version, SATELLITE))
                 values = {**(json.loads(gzip.decompress(stored.content_gzip)) if stored else {}), **found}
                 if found:
-                    if stored is None:
-                        stored = UserDatasetFile(user_id=user_id, dataset_id=dataset_id, version=row.version, role=SATELLITE)
-                        session.add(stored)
-                    content = satellite.dumps(values)
-                    stored.filename, stored.size_bytes, stored.uploaded_at = "satellite.json", len(content), now
-                    stored.sha256, stored.content_gzip = hashlib.sha256(content).hexdigest(), gzip.compress(content, 6, mtime=0)
+                    _keep_satellite(session, user_id, dataset_id, version, values)
                     _set_satellite(row, satellite.progress(wanted, values))
                 elif not answered:
                     return _error(503, "satellite_unavailable", "NOAA's server did not answer")
