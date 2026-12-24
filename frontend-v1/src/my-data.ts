@@ -17,10 +17,13 @@ export type KnownName = { name: string; rank: string; family: string | null };
 /** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
 export type NameAnswers = Record<string, string | null>;
-export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number };
-export type Dataset = DatasetRow & { sites?: { key: string; site: string; samples: number }[]; names?: NameRow[] | null; details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
+export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null };
+export type Dataset = DatasetRow & { sites?: { key: string; site: string; samples: number }[]; names?: NameRow[] | null; details: Partial<Details>; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
+export type StoredFile = { role: Role; filename: string; bytes: number };
+export type Report = { ok: boolean; problems: Problem[]; summary: Summary };
+export type Replacement = { files: StoredFile[]; time_zone: Details["time_zone"]; report: Report };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
-export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "busy" | "unavailable";
+export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -46,7 +49,9 @@ export function createMyDataClient(fetcher: Fetcher) {
     list: () => call<Listing>(fetcher, "list", {}, v => Array.isArray(v.datasets) && v.usage && v.limits ? v : undefined),
     create: (name: string) => call(fetcher, "create", { name, kind: "edna" }, dataset),
     get: (id: string) => call(fetcher, "get", { id }, dataset),
-    upload: (id: string, role: Role, filename: string, content: string) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content }, dataset),
+    upload: (id: string, role: Role, filename: string, content: string, replace = false) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content, ...(replace ? { replace } : {}) }, dataset),
+    /** Check the waiting files again with a time zone, put them in place of the saved ones, or drop them. */
+    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"]) => call(fetcher, "replace", { id, action, ...(action === "check" ? { time_zone: time_zone ?? null } : {}) }, dataset),
     update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
     sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
@@ -54,7 +59,7 @@ export function createMyDataClient(fetcher: Fetcher) {
       const address = mySiteId(id, key);
       try { return parseSite({ ...v, id: address, own: { dataset: id, name: v.dataset_name, unmatched: v.unmatched, method: v.method ?? "", collectedBy: v.collected_by ?? "" }, limits: [], sources: [{ name: v.dataset_name, url: null }] }, address); } catch { return undefined; }
     }),
-    satellite: (id: string, on: boolean) => call(fetcher, "satellite", { id, on }, dataset),
+    satellite: (id: string, on: boolean, version?: number) => call(fetcher, "satellite", { id, on, ...(version ? { version } : {}) }, dataset),
     taxon: (name: string) => call<OwnTaxon[]>(fetcher, "taxon", { name }, v => v.name === name && Array.isArray(v.datasets) ? v.datasets : undefined),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };
@@ -150,7 +155,8 @@ export function failureText(reason: Failure, locale: Locale): string {
     empty_file: ["This file is empty.", "ファイルが空です。"],
     has_problems: ["Fix the problems in the files first.", "先にファイルの問題を修正してください。"],
     too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
-    satellite_unavailable: ["NOAA's server didn't answer. What was found so far is kept. Try again later.", "NOAAのサーバーから応答がありませんでした。これまでの結果は保存されています。後でもう一度お試しください。"],
+    satellite_unavailable: ["NOAA's server isn't answering right now, so the temperatures can't be looked up. This is on NOAA's side, and your dataset is fine. Anything already found is kept. Try again in a few hours.", "現在NOAAのサーバーから応答がなく、海面水温を取得できません。NOAA側の問題であり、データセットに問題はありません。取得済みの値は保存されています。数時間後にもう一度お試しください。"],
+    files_replaced: ["This dataset's files were replaced in another tab. Reload this page to see them.", "別のタブでファイルが差し替えられました。ページを再読み込みしてください。"],
     busy: ["Too many requests. Wait a minute and try again.", "リクエストが多すぎます。1分ほど待ってからお試しください。"],
     unavailable: ["That didn't work. Check your connection and try again.", "処理できませんでした。接続を確認して、もう一度お試しください。"],
   };

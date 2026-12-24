@@ -62,6 +62,12 @@ export function parseReleases(raw: unknown): DataRelease[] {
   return raw.releases as DataRelease[];
 }
 
+/** A person's own sites as rings for the map of the site list. Those without coordinates are only in the list. */
+export function ownSitePlaces(rows: readonly { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null }[], locale: Locale) {
+  return rows.filter((s) => s.lat != null && s.lon != null).map((s) => ({ lat: s.lat!, lon: s.lon!, family: "edna_metabarcoding" as const, own: true, key: mySiteId(s.dataset, s.key),
+    label: say(locale, `${s.site} (my data, ${s.dataset_name}): ${s.samples} ${s.samples === 1 ? "sample" : "samples"}`, `${s.site}（マイデータ、${s.dataset_name}）：${s.samples} サンプル`) }));
+}
+
 export const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

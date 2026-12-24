@@ -5,7 +5,7 @@ import { ArrowLeft, Columns2, MapPin, MessageSquare, RotateCcw, Search } from "l
 import type { CatalogueClient } from "./catalogue-service";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { CountColumns, ShareColumns, TemperatureChart } from "./edna-charts";
-import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, number, parseMySite, percent, rankLabel, say, siteUrl, sitesUrl, span, taxaUrl, taxonUrl,
+import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, number, ownSitePlaces, parseMySite, percent, rankLabel, say, siteUrl, sitesUrl, span, taxaUrl, taxonUrl,
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
 import { MyTaxon, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
 import type { Locale } from "./model";
@@ -85,7 +85,9 @@ export function EdnaSites({ client, mine, locale, go }: { client: CatalogueClien
   const [query, setQuery] = useState("");
   const own = useOwn(mine);
   const rows = useMemo(() => state.status === "ready" ? state.value.sites.filter((s) => matches(`${s.name} ${s.codes.join(" ")} ${s.projects.join(" ")}`, query)) : [], [state, query]);
-  const layers = useMemo(() => siteLayers(rows, locale), [rows, locale]);
+  const mySites = useMemo(() => own.shown ? own.sites.filter((s) => matches(`${s.site} ${s.dataset_name}`, query)) : [], [own.shown, own.sites, query]);
+  const places = useMemo(() => ownSitePlaces(mySites, locale), [mySites, locale]);
+  const layers = useMemo(() => ({ ...siteLayers(rows, locale), places }), [rows, locale, places]);
   return <section className="catalogue-home ep-page" aria-label={say(locale, "eDNA sampling sites", "環境DNAの採水地点")}>
     <Back go={go} url="/?view=catalogue" label={say(locale, "Context Catalog", "コンテキストカタログ")} />
     <header className="cd-heading"><h1>{say(locale, "eDNA sampling sites", "環境DNAの採水地点")}</h1>
@@ -96,8 +98,8 @@ export function EdnaSites({ client, mine, locale, go }: { client: CatalogueClien
         label={say(locale, "Map of eDNA sampling sites; select a site to open its page", "環境DNAの採水地点の地図。地点を選ぶとそのページを開きます")} />
         <p className="ch-caption">{say(locale, "Circle size shows the number of samples. A site is a place ANEMONE named; their coordinates are rounded, so nearby sites can share one point on the map. Sites without coordinates are only in the list.", "円の大きさはサンプル数です。地点はANEMONEが名前を付けた場所です。座標は丸められているため、近くの地点が地図上で同じ点に重なることがあります。座標のない地点は一覧のみに表示されます。")}</p></section>
       <SearchBox value={query} onChange={setQuery} label={say(locale, "Search sites by name, code or project", "地点名・コード・プロジェクトで検索")} />
-      <OwnSwitch own={own} locale={locale} label={say(locale, "Also list my sites", "自分の地点も表示")} />
-      {own.shown && <OwnSites rows={own.sites.filter((s) => matches(`${s.site} ${s.dataset_name}`, query))} locale={locale} go={go} />}
+      <OwnSwitch own={own} locale={locale} label={say(locale, "Also show my sites", "自分の地点も表示")} />
+      {own.shown && <OwnSites rows={mySites} onMap={places.length} locale={locale} go={go} />}
       {own.shown && <h2 className="ep-group">{say(locale, "OCEAN's sites", "OCEANの地点")}</h2>}
       <SiteTable rows={rows} locale={locale} go={go} />
     </>}

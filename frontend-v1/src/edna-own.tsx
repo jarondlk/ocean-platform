@@ -41,9 +41,10 @@ export function OwnSwitch({ own, locale, label }: { own: Own; locale: Locale; la
   return <label className="ep-switch"><input type="checkbox" role="switch" checked={own.shown} onChange={(e) => own.set(e.target.checked)} />{label}</label>;
 }
 
-export function OwnSites({ rows, locale, go }: { rows: OwnSiteRow[]; locale: Locale; go: Go }) {
+export function OwnSites({ rows, onMap, locale, go }: { rows: OwnSiteRow[]; onMap: number; locale: Locale; go: Go }) {
   return <section className="ch-panel ep-own" aria-labelledby="ep-own-sites"><h2 id="ep-own-sites">{say(locale, "My sites", "自分の地点")}</h2>
-    <p className="ep-more">{say(locale, "Only you can see these. They aren't on the map above or in OCEAN's totals.", "あなただけが見られます。上の地図やOCEANの合計には含まれません。")}</p>
+    <p className="ep-more">{say(locale, "Only you can see these. They aren't in OCEAN's totals.", "あなただけが見られます。OCEANの合計には含まれません。")}{onMap > 0 && say(locale, " On the map above they are dashed rings.", "上の地図では破線の円で示しています。")}
+      {onMap < rows.length && say(locale, ` ${number(rows.length - onMap, locale)} of them ${rows.length - onMap === 1 ? "isn't" : "aren't"} on the map, usually because the file has no coordinates for ${rows.length - onMap === 1 ? "it" : "them"}.`, `うち${number(rows.length - onMap, locale)}地点は、主にファイルに座標がないため、地図に表示されません。`)}</p>
     {rows.length ? <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Site", "地点")}</th><th scope="col" className="num">{say(locale, "Samples", "サンプル")}</th><th scope="col">{say(locale, "Dataset", "データセット")}</th></tr></thead>
       <tbody>{rows.map((s) => <tr key={`${s.dataset}:${s.key}`}><td>{link(go, siteUrl(mySiteId(s.dataset, s.key)), s.site)}</td><td className="num">{number(s.samples, locale)}</td><td>{link(jump, datasetUrl(s.dataset), s.dataset_name)}</td></tr>)}</tbody></table></div>
       : <p className="ep-more">{say(locale, "None of your sites matches this search.", "検索に一致する自分の地点はありません。")}</p>}</section>;

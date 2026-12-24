@@ -189,8 +189,7 @@ the template layout, the list, rename, turn off, download and delete. Species na
 compared with OCEAN's on the dataset's page: the same name apart from case and spacing matches, a close
 one is suggested for the person to accept or decline, and the rest are listed as not in OCEAN. Older
 names of the same species (synonyms) are not recognised. *Still to do in this phase:*
-finer checks, once real files are available; replacing a saved dataset's files with a new
-version; a map on the check step; ANEMONE's own column names.
+finer checks, once real files are available; a map on the check step; ANEMONE's own column names.
 
 *Layouts (2026-12-23):* besides the template, the upload reads other usual column names (English,
 Japanese, Darwin Core), samples or species as columns, one column per rank, and a lineage in one cell.
@@ -213,8 +212,13 @@ Page addresses carry a key instead of the site's name, as addresses are logged.
 Own sites have a page like OCEAN's, with the water temperature from the file. A switch, off until the
 person turns it on and only there for someone with a dataset in use, adds their sites to the site list and
 their detections to a species page: a panel per dataset with its method, and dashed rings on the map.
-Datasets are never added to each other or to OCEAN's numbers. *Still to do in this phase:* own sites
-on the map of the site list.
+Datasets are never added to each other or to OCEAN's numbers. The map of the
+site list shows own sites as the same dashed rings; the check report now also keeps where each site is.
+
+*Replacing files (2026-12-24):* a saved dataset's files can be replaced, one or both. New files wait beside
+the dataset as its next version and are checked with those that stay; every page and the chat keep the saved ones
+until the person chooses to use the new ones. The replaced files are then deleted. Name choices, details and settings stay;
+satellite temperatures stay only for samples with the same place and day. Files left waiting go after 7 days.
 
 *Satellite temperature (2026-12-24):* a button on a saved dataset's page, never automatic. It sends NOAA the day and the
 place rounded to 0.01 degree (about 1 km); the nearest sea cell is chosen in OCEAN from the exact place, by the same rule
@@ -222,7 +226,10 @@ as for OCEAN's samples. Batches of up to 24 places, four at a time for everyone 
 and days per dataset. The values are kept as an extra file of the dataset (no database change) and are deleted with
 "Remove", or with the dataset. Days without values in the last two weeks can be asked again. Not given to the chat.
 Measured from a laptop with 44 of OCEAN's public samples: about 1.4 s each, 20 in 8.5 s with four at once, no failures,
-and every value equal to the stored one.
+and every value equal to the stored one. On 2026-12-24 about 07:45 UTC NOAA's server stopped answering, from Cloud Run and
+from a laptop alike. No full second source was found: NOAA's `upwell` address redirects to the same server, its other ERDDAP
+servers don't list the product, and the public copy on AWS (`mur-sst`) ends in January 2020. During an outage the lookup now stops after
+about 5 to 10 seconds, says so, and logs only the kind of failure.
 
 **3. Connect it to the chat (L).** Per-person tools, source labels, opt-in, "ask about this
 dataset" button. **Second live release.**

@@ -1,8 +1,10 @@
 """Satellite temperature for a person's own samples: only when asked, only place and day, one batch at a time."""
+import base64
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 import re
+import time
 
 import pytest
 import requests
@@ -23,13 +25,19 @@ class Server:
         monkeypatch.setattr(satellite.requests, "get", self.get)
 
     def get(self, url, **options):
-        assert url.startswith(satellite.ERDDAP + "?") and options == {"timeout": satellite.TIMEOUT, "allow_redirects": False}
+        assert url.startswith(satellite.ERDDAP + "?") and options == {"timeout": (satellite.CONNECT, satellite.TIMEOUT), "allow_redirects": False}
         self.asked.append(url.split("?")[1])
         answer = requests.Response()
         answer.status_code = self.status
         day = self.day or url.split("[(")[1][:10]
         answer._content = (HEADER + f"{day}T09:00:00Z,38.3,141.5,NaN\n{day}T09:00:00Z,38.31,141.5,{self.value}\n{day}T09:00:00Z,38.34,141.5,9\n").encode()
         return answer
+
+
+@pytest.fixture(autouse=True)
+def heard(monkeypatch):
+    """A migration run by an earlier test switches existing loggers off (migrations/env.py); what is logged matters here."""
+    monkeypatch.setattr(satellite.logger, "disabled", False)
 
 
 @pytest.fixture
@@ -109,9 +117,60 @@ def test_batches_go_on_where_the_last_one_stopped(client, server, monkeypatch, c
     with caplog.at_level(logging.INFO):
         refused = look(client, dataset)
     assert refused.status_code == 503 and refused.json()["error"]["code"] == "satellite_unavailable" and "141.5" not in caplog.text
+    assert "satellite lookups failed: status 500" in caplog.text
     assert post(client, "get", {"id": dataset}).json()["dataset"]["satellite"]["done"] == 1
     server.status = 200
     assert look(client, dataset).json()["dataset"]["satellite"] == {"total": 2, "done": 2, "found": 2, "later": 0}
+
+
+def test_a_server_that_is_down_is_noticed_at_once_and_its_address_not_logged(monkeypatch, caplog):
+    asked = []
+
+    def down(url, **_):
+        asked.append(url)
+        time.sleep(0.05)
+        raise requests.ConnectTimeout("no answer from " + url)
+    monkeypatch.setattr(satellite.requests, "get", down)
+    wanted = {str(i): (38.3, 141.5, DAY + timedelta(days=i)) for i in range(satellite.BATCH)}
+    assert satellite.look_up(wanted, {}) == ({}, False)
+    assert len(asked) < satellite.BATCH  # the rest of the batch isn't tried
+    assert "satellite lookups failed: ConnectTimeout" in caplog.text and "erddap" not in caplog.text and "2024" not in caplog.messages[0]
+
+
+def replace(client, dataset, samples):  # noqa: F811
+    post(client, "upload", {"id": dataset, "role": "samples", "filename": "new.csv", "content": base64.b64encode(samples).decode(), "replace": True})
+    return post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+
+
+def test_replacing_files_keeps_temperatures_only_where_place_and_day_are_the_same(client, server):  # noqa: F811
+    client, engine = client
+    dataset = ready(client)
+    assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 2
+    asked = len(server.asked)
+    new = replace(client, dataset, SAMPLES.replace(b"38.3,141.5", b"38.4,141.5", 1) + b"A9,Bay,2024-07-05,38.3,141.5\n")
+    assert new["version"] == 2 and new["satellite"] == {"total": 3, "done": 1, "found": 1, "later": 0}
+    assert len(server.asked) == asked  # replacing files never asks NOAA by itself
+    # A page still showing the old files doesn't send the new places either.
+    stale = post(client, "satellite", {"id": dataset, "on": True, "version": 1}).json()["dataset"]
+    assert stale["version"] == 2 and stale["satellite"]["done"] == 1 and len(server.asked) == asked
+    assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 3
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT DISTINCT version FROM user_dataset_file").scalars().all() == [2]
+
+
+def test_values_for_files_replaced_during_a_lookup_are_not_kept(client, server, monkeypatch):  # noqa: F811
+    client, engine = client
+    dataset = ready(client)
+    real = satellite.look_up
+
+    def meanwhile(wanted, known):
+        replace(client, dataset, SAMPLES.replace(b"38.3,141.5", b"38.4,141.5"))
+        return real(wanted, known)
+    monkeypatch.setattr(satellite, "look_up", meanwhile)
+    answer = look(client, dataset).json()["dataset"]
+    assert answer["version"] == 2 and answer["satellite"]["done"] == 0
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT count(*) FROM user_dataset_file WHERE role = 'satellite'").scalar() == 0
 
 
 @pytest.mark.parametrize("change", ["remove", "off", "delete"])

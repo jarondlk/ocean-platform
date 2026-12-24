@@ -50,7 +50,7 @@ test("the account's saved chats are forwarded; only a chat save may carry a larg
   assert.deepEqual(seen, ["http://127.0.0.1:8000/research/assistant/chats/save"]);
 });
 test("a person's own files may be large, going up and coming back; other requests about them may not", async () => {
-  for (const name of ["list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite"]) { assert(proxyPath(`/my-data/${name}`, "POST")); assert.equal(proxyPath(`/my-data/${name}`, "GET"), false); }
+  for (const name of ["list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace"]) { assert(proxyPath(`/my-data/${name}`, "POST")); assert.equal(proxyPath(`/my-data/${name}`, "GET"), false); }
   assert.equal(proxyPath("/my-data/export", "POST"), false);
   const large = "x".repeat(9 * 1024 * 1024); let calls = 0;
   const fetcher = (async () => { calls++; return new Response(large, { headers: { "Content-Type": "application/json" } }); }) as typeof fetch;
