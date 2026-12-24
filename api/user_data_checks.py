@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 import re
+from statistics import median
 import unicodedata
 
 from api.user_data_layouts import CONTROL_NAME, FALSE, REQUIRED, TRUE, number as _number, read_detections, read_samples
@@ -21,6 +22,7 @@ MAX_NAMES = 2000  # above any fish survey; OCEAN itself has about 1,300
 # The stored report has a fixed size limit (ck_user_dataset_json), shared by these lists and the answers.
 MAX_NAMES_TEXT = 90_000
 MAX_SITES_TEXT = 20_000
+MAX_PLACES_TEXT = 12_000  # over 500 sites; any after that are only listed, not on the map
 KINDS = {"edna": ("samples", "detections")}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
 TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
@@ -33,6 +35,7 @@ class _Report:
         self.summary: dict = {}
         self.names: list = []
         self.sites: list = []
+        self.places: list = []  # [lat, lon] or None for each of `sites`, in the same order
 
     def add(self, code, file, *, level="error", column=None, row=None, value=None, to=None, count=1):
         if column and (code, file, column) not in self.problems and sum(k[:2] == (code, file) for k in self.problems) >= MAX_SAME:
@@ -46,7 +49,7 @@ class _Report:
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
         return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
-                "names": self.names, "sites": self.sites}
+                "names": self.names, "sites": self.sites, "places": self.places}
 
 
 def _fitting(counts, limit):
@@ -58,6 +61,11 @@ def _fitting(counts, limit):
             break
         kept.append(item)
     return kept
+
+
+def place(points) -> list | None:
+    """The middle of the coordinates written for a site, as for OCEAN's sites."""
+    return [round(median(axis), 5) for axis in zip(*points)] or None
 
 
 def parse_time(text: str, zone: str | None):
@@ -101,7 +109,7 @@ def _required(report, file, row, record):
 
 
 def _samples(table, zone, report, now):
-    known, first, last, sites, controls, placed = {}, None, None, {}, 0, 0
+    known, first, last, sites, controls, placed, points = {}, None, None, {}, 0, 0, {}
     for row, record in table:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
@@ -125,6 +133,8 @@ def _samples(table, zone, report, now):
                 report.add("bad_coordinates", file, row=row, value=lat + ", " + lon)
             else:
                 placed += 1
+                if record.get("is_control", "").lower() not in TRUE:
+                    points.setdefault(record.get("site"), []).append((a, b))
         for name in NUMBERS:
             if record.get(name) and _number(record[name]) is None:
                 report.add("bad_number", file, column=name, row=row, value=record[name])
@@ -144,6 +154,11 @@ def _samples(table, zone, report, now):
         first=first.date().isoformat() if first else None, last=last.date().isoformat() if last else None)
     # A site name with line breaks can't be part of an address; sites with only controls have no rates.
     report.sites = _fitting(((name, n) for name, n in sites.items() if n and not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
+    room = MAX_PLACES_TEXT
+    for name, _ in report.sites:
+        found = place(points.get(name, []))
+        room -= len(json.dumps(found)) + 1
+        report.places.append(found if room >= 0 else None)
     return known
 
 

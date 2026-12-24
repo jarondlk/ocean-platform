@@ -17,7 +17,7 @@ export type KnownName = { name: string; rank: string; family: string | null };
 /** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
 export type NameAnswers = Record<string, string | null>;
-export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number };
+export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null };
 export type Dataset = DatasetRow & { sites?: { key: string; site: string; samples: number }[]; names?: NameRow[] | null; details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
 export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "busy" | "unavailable";

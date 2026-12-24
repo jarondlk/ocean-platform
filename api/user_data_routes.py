@@ -184,6 +184,7 @@ def _site_key(row: UserDataset, site: str) -> str:
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
     chat, looked_up = details.pop("chat", False), details.pop(SATELLITE, None)
+    report.pop("places", None)
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
@@ -235,8 +236,8 @@ def _answer_names(row, new) -> bool:
 
 
 def _current(session, row):
-    """Check again a dataset saved before the report listed its names and sites."""
-    if not {"names", "sites"} <= json.loads(row.report_json).keys():
+    """Check again a dataset saved before the report listed its names, its sites or where they are."""
+    if not {"names", "sites", "places"} <= json.loads(row.report_json).keys():
         _recheck(session, row, _contents(session, row))
 
 
@@ -412,8 +413,10 @@ async def list_sites(request: Request):
         result = []
         for row in rows:
             _current(session, row)
-            result += [{"dataset": row.dataset_id, "dataset_name": row.name, "key": _site_key(row, site), "site": site, "samples": samples}
-                       for site, samples in json.loads(row.report_json)["sites"]]
+            report = json.loads(row.report_json)
+            result += [{"dataset": row.dataset_id, "dataset_name": row.name, "key": _site_key(row, site), "site": site, "samples": samples,
+                        "lat": place and place[0], "lon": place and place[1]}
+                       for (site, samples), place in zip(report["sites"], report["places"], strict=True)]
         return {"sites": result}
     return await _handle(request, Empty, work)
 

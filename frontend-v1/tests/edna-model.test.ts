@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { catalogueMode } from "../src/catalogue-summary.ts";
-import { formatDay, matches, monthRange, parseReleases, parseSite, parseSites, parseTaxon, percent, siteUrl, sitesUrl, span, taxaUrl, taxonUrl } from "../src/edna-model.ts";
+import { formatDay, matches, monthRange, parseReleases, parseSite, parseSites, parseTaxon, percent, siteUrl, sitesUrl, span, taxaUrl, taxonUrl, ownSitePlaces } from "../src/edna-model.ts";
 
 const search = (url: string) => new URL(url, "http://x").search;
 
@@ -75,4 +75,12 @@ test("answer figures: malformed ones are dropped, labels read well, saved chats 
   assert.equal(kept[9].figures?.length, 1);
   assert.equal(kept[0].figures, undefined);
   assert.equal(messages[0].figures.length, 1);
+});
+
+test("a person's own sites become rings for the map, only where the file says where they are", () => {
+  const row = { dataset: "d1", dataset_name: "Survey", key: "k1", site: "Bay", samples: 1, lat: 38.2, lon: 141.2 };
+  const places = ownSitePlaces([row, { ...row, key: "k2", lat: null, lon: null }, { ...row, key: "k3", lat: undefined, lon: undefined }, { ...row, key: "k4", lat: 0, lon: 141, samples: 3 }], "en");
+  assert.deepEqual(places.map((p) => [p.key, p.lat, p.own]), [["my:d1:k1", 38.2, true], ["my:d1:k4", 0, true]]);
+  assert.equal(places[0].label, "Bay (my data, Survey): 1 sample"); assert.ok(places[1].label.endsWith("3 samples"));
+  assert.ok(ownSitePlaces([row], "ja")[0].label.includes("マイデータ"));
 });

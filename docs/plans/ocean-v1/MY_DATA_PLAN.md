@@ -213,8 +213,8 @@ Page addresses carry a key instead of the site's name, as addresses are logged.
 Own sites have a page like OCEAN's, with the water temperature from the file. A switch, off until the
 person turns it on and only there for someone with a dataset in use, adds their sites to the site list and
 their detections to a species page: a panel per dataset with its method, and dashed rings on the map.
-Datasets are never added to each other or to OCEAN's numbers. *Still to do in this phase:* own sites
-on the map of the site list.
+Datasets are never added to each other or to OCEAN's numbers. The map of the
+site list shows own sites as the same dashed rings; the check report now also keeps where each site is.
 
 *Satellite temperature (2026-12-24):* a button on a saved dataset's page, never automatic. It sends NOAA the day and the
 place rounded to 0.01 degree (about 1 km); the nearest sea cell is chosen in OCEAN from the exact place, by the same rule
