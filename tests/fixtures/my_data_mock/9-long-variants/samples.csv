@@ -1,0 +1,8 @@
+Sample name,Site,Collection date,Lat,Lon,Water temperature,Control
+MK01,Mock Bay,2024-06-01 09:30,38.31,141.52,16.2,no
+MK02,Mock Bay,2024-06-15 10:05,38.31,141.52,17.9,no
+MK03,Mock Bay,2024-07-01 09:40,38.31,141.52,20.4,no
+MK04,Mock Cape,2024-06-01 13:10,38.25,141.6,16.8,no
+MK05,Mock Cape,2024-06-15 13:30,38.25,141.6,18.1,no
+MK06,Mock Cape,2024-07-01 14:00,38.25,141.6,20.9,no
+MKNC1,Mock Bay,2024-06-01 15:00,38.31,141.52,,yes
