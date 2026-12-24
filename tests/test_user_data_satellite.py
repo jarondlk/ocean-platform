@@ -33,6 +33,12 @@ class Server:
         return answer
 
 
+@pytest.fixture(autouse=True)
+def heard(monkeypatch):
+    """A migration run by an earlier test switches existing loggers off (migrations/env.py); what is logged matters here."""
+    monkeypatch.setattr(satellite.logger, "disabled", False)
+
+
 @pytest.fixture
 def server(monkeypatch):
     return Server(monkeypatch)
