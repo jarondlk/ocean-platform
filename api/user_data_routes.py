@@ -46,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import gzip
 import hashlib
+from itertools import zip_longest
 import json
 import logging
 from typing import Literal, Optional
@@ -194,19 +195,24 @@ def _site_key(row: UserDataset, site: str) -> str:
     return hashlib.sha256(f"{row.dataset_id}:{site}".encode()).hexdigest()[:16]
 
 
+def _sites(sites, places) -> list[dict]:
+    """The sites a check found and where each is, as far as its coordinates tell."""
+    return [{"site": name, "samples": n, "lat": place and place[0], "lon": place and place[1]} for (name, n), place in zip_longest(sites, places)]
+
+
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
     chat, looked_up = details.pop("chat", False), details.pop(SATELLITE, None)
     details.pop(WAITING_ZONE, None)
-    report.pop("places", None)
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
+    where = _sites(sites, report.pop("places", []))
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": chat, "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
             **({"details": details, "report": report,
-                "sites": [{"key": _site_key(row, name), "site": name, "samples": n} for name, n in sites],
+                "sites": [{"key": _site_key(row, site["site"]), **site} for site in where],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
 
@@ -279,7 +285,8 @@ def _answer(session, row, user_id):
     waiting = _replacement(session, row, files)
     if waiting:
         checked = waiting.pop("checked")
-        waiting = {"files": waiting["files"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")}}
+        waiting = {"files": waiting["files"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")},
+                   "sites": _sites(checked["sites"], checked["places"])}
     return {"dataset": {**_view(row, files), "replacement": waiting}}
 
 

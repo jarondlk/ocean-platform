@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import re
 from statistics import median
 import unicodedata
@@ -23,6 +24,7 @@ MAX_NAMES = 2000  # above any fish survey; OCEAN itself has about 1,300
 MAX_NAMES_TEXT = 90_000
 MAX_SITES_TEXT = 20_000
 MAX_PLACES_TEXT = 12_000  # over 500 sites; any after that are only listed, not on the map
+FAR_KM = 50  # from the middle of its site: a bay can be wide, but a digit typed wrong moves a sample 100 km
 KINDS = {"edna": ("samples", "detections")}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
 TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
@@ -68,6 +70,12 @@ def place(points) -> list | None:
     return [round(median(axis), 5) for axis in zip(*points)] or None
 
 
+def _far(point, middle) -> bool:
+    """Whether a sample lies far from the middle of its site, which hides one wrong row on the map."""
+    north, east = point[0] - middle[0], (point[1] - middle[1]) * math.cos(math.radians(middle[0]))
+    return math.hypot(north, east) * 111.2 > FAR_KM
+
+
 def parse_time(text: str, zone: str | None):
     """(UTC time, None), or (None, why). A date without a time is read as midday on that day."""
     text = unicodedata.normalize("NFKC", text).strip()
@@ -109,7 +117,7 @@ def _required(report, file, row, record):
 
 
 def _samples(table, zone, report, now):
-    known, first, last, sites, controls, placed, points = {}, None, None, {}, 0, 0, {}
+    known, first, last, sites, controls, placed, points, lines = {}, None, None, {}, 0, 0, {}, {}
     for row, record in table:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
@@ -135,6 +143,7 @@ def _samples(table, zone, report, now):
                 placed += 1
                 if record.get("is_control", "").lower() not in TRUE:
                     points.setdefault(record.get("site"), []).append((a, b))
+                    lines.setdefault(record.get("site"), []).append(row)
         for name in NUMBERS:
             if record.get(name) and _number(record[name]) is None:
                 report.add("bad_number", file, column=name, row=row, value=record[name])
@@ -150,6 +159,11 @@ def _samples(table, zone, report, now):
             report.add("maybe_control", file, level="warning", row=row, value=identifier)
         if good:
             sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
+    for name, spots in points.items():
+        middle = place(spots)
+        for row, spot in zip(lines[name], spots):
+            if _far(spot, middle):
+                report.add("far_from_site", "samples", level="warning", row=row, value=f"{spot[0]:g}, {spot[1]:g}, {name}")
     report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
         first=first.date().isoformat() if first else None, last=last.date().isoformat() if last else None)
     # A site name with line breaks can't be part of an address; sites with only controls have no rates.

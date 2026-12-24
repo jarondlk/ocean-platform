@@ -5,8 +5,11 @@ import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plu
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
-  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
+  type CheckedSite, type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
+import { aroundJapan, CatalogueMap } from "./catalogue-map";
+import "./catalogue-home.css";
+import "./edna.css";
 import "./my-data.css";
 
 type Go = (url: string) => void;
@@ -201,7 +204,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
     </section>
     {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone))}
       onUse={() => void run("replace", () => client.replace(id, "use"))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
-    {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} /></section>}
+    {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} /><SiteMap sites={data.sites} locale={locale} /></section>}
     {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
     <DetailsForm key={data.id} data={data} locale={locale} busy={!!busy} saving={busy === "details"} failure={failed("details")} unsaved={unsaved} onSave={(details) => run("details", () => client.update(id, { details }))} />
     {draft && <section className="md-panel md-finish">
@@ -280,8 +283,8 @@ export function SatelliteUse({ data, locale, client, lost, onChange }: { data: D
 /** The dataset's sites, each a click from the comparison page. */
 function Sites({ data, locale }: { data: Dataset; locale: Locale }) {
   return <section className="md-panel" aria-labelledby="md-sites"><h2 id="md-sites">{say(locale, "Your sites", "自分の地点")}</h2>
-    <ul className="md-names is-plain">{data.sites!.map(({ key, site, samples }) => <li key={key}><p><Link go={jump} url={siteUrl(mySiteId(data.id, key))}>{site}</Link> <small>{say(locale, `${count(samples)} ${samples === 1 ? "sample" : "samples"}`, `${count(samples)} 試料`)}</small></p>
-      <Link go={jump} url={compareUrl("sites", mySiteId(data.id, key))} className="text-button">{say(locale, "Compare", "比較する")}<span className="md-sr"> {site}</span></Link></li>)}</ul></section>;
+    <ul className="md-names is-plain">{data.sites!.map(({ key, site, samples }) => <li key={key}><p><Link go={jump} url={siteUrl(mySiteId(data.id, key!))}>{site}</Link> <small>{say(locale, `${count(samples)} ${samples === 1 ? "sample" : "samples"}`, `${count(samples)} 試料`)}</small></p>
+      <Link go={jump} url={compareUrl("sites", mySiteId(data.id, key!))} className="text-button">{say(locale, "Compare", "比較する")}<span className="md-sr"> {site}</span></Link></li>)}</ul></section>;
 }
 
 function FileButton({ label, hint, disabled, onChange }: { label: string; hint: string; disabled: boolean; onChange: (event: ChangeEvent<HTMLInputElement>) => void }) {
@@ -301,7 +304,7 @@ export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, 
     <label className="md-field"><span>{say(locale, "Time zone of the collection times", "採水時刻のタイムゾーン")}</span>
       <select value={waiting.time_zone ?? ""} disabled={!!busy} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
         <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
-    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} /></div>
+    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} /><SiteMap sites={waiting.sites} locale={locale} /></div>
     <p className="md-muted">{say(locale, "The files they replace are deleted from OCEAN: download them first if you need them. Your name choices, details and settings stay", "差し替えた元のファイルはOCEANから削除されます。必要な場合は先にダウンロードしてください。種名の選択、詳細、設定はそのまま残ります")}
       {data.chat ? say(locale, ", so Ask OCEAN will use the new files", "。「OCEANに質問」では新しいファイルが使用されます") : ""}{say(locale, ".", "。")}
       {data.satellite && say(locale, " Satellite temperatures stay for samples whose place and date are the same.", "衛星海面水温は、場所と日付が同じ試料の分だけ残ります。")}</p>
@@ -329,6 +332,23 @@ export function Check({ report, before, locale }: { report: Report; before?: Rep
           {columns.length > 0 && <table><thead><tr><th scope="col">{say(locale, "Your column", "元の列名")}</th><th scope="col">{say(locale, "Read as", "読み取り先")}</th></tr></thead>
             <tbody>{columns.map((p, i) => <tr key={i}><td>{p.column === "–" ? say(locale, "First column (no name)", "最初の列（名前なし）") : p.column}</td><td>{p.to}</td></tr>)}</tbody></table>}</div>; })}</details>}
   </>;
+}
+/** Where the file puts each site, so that a wrong coordinate is seen. The list says the same without the map. */
+export function SiteMap({ sites = [], locale }: { sites?: CheckedSite[]; locale: Locale }) {
+  const placed = sites.filter((s): s is CheckedSite & { lat: number; lon: number } => s.lat != null && s.lon != null);
+  if (!placed.length) return null;
+  const away = placed.filter(s => !aroundJapan(s)), without = sites.length - placed.length;
+  const samples = (s: CheckedSite) => say(locale, `${count(s.samples)} ${s.samples === 1 ? "sample" : "samples"}`, `${count(s.samples)} 試料`);
+  return <div className="md-map"><h3>{say(locale, "Where your sites are", "地点の位置")}</h3>
+    <CatalogueMap locale={locale} height={300} label={say(locale, "Map of the sites in your file", "ファイル内の地点の地図")}
+      layers={{ areas: [], places: [], sites: placed.map(s => ({ lat: s.lat, lon: s.lon, count: s.samples, own: true, label: `${s.site} (${s.lat}, ${s.lon}) · ${samples(s)}` })) }} />
+    <p className="md-muted">{say(locale, "Check that each site is where you expect it. A site is shown at the middle of its samples' coordinates.", "各地点が正しい位置にあるか確認してください。地点は、試料の座標の中央の値で示しています。")}
+      {without > 0 && say(locale, ` ${count(without)} ${without === 1 ? "site isn't" : "sites aren't"} on the map, usually because the file has no coordinates for ${without === 1 ? "it" : "them"}.`, `${count(without)}地点は、主にファイルに座標がないため、地図に表示されません。`)}</p>
+    {away.length > 0 && <p className="md-away"><TriangleAlert size={16} aria-hidden="true" /><span>{say(locale, `Not near Japan: ${away.slice(0, 5).map(s => `${s.site} (${s.lat}, ${s.lon})`).join("; ")}${away.length > 5 ? "…" : ""}. If that's wrong, check the latitude and longitude. The background map covers Japan only.`,
+      `日本周辺にない地点：${away.slice(0, 5).map(s => `${s.site}（${s.lat}, ${s.lon}）`).join("、")}${away.length > 5 ? "…" : ""}。誤りの場合は、緯度と経度を確認してください。背景地図は日本のみに対応しています。`)}</span></p>}
+    <details><summary>{say(locale, "Coordinates of each site", "各地点の座標")}</summary><div className="md-table"><table><thead><tr><th scope="col">{say(locale, "Site", "地点")}</th><th scope="col">{say(locale, "Latitude", "緯度")}</th><th scope="col">{say(locale, "Longitude", "経度")}</th></tr></thead>
+      <tbody>{sites.map(s => <tr key={s.site}><td>{s.site}</td><td>{s.lat ?? "–"}</td><td>{s.lon ?? "–"}</td></tr>)}</tbody></table></div></details>
+  </div>;
 }
 /** What the check counted, in the order shown. */
 function counts({ summary: s }: Report, locale: Locale): [string, string][] {
