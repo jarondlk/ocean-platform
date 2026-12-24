@@ -9,11 +9,12 @@ Lookups are asked for in small batches. Addresses are never logged: they hold th
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import csv
 from datetime import date, datetime, timedelta, timezone
 import io
 import json
+import logging
 import math
 import time
 
@@ -22,6 +23,7 @@ import requests
 from api.user_data_checks import _number
 from api.user_data_sites import _read
 
+logger = logging.getLogger("ocean.userdata")
 ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv"
 FIRST_DAY = date(2002, 6, 1)
 SETTLED = timedelta(days=14)  # a newer day without values may still get them
@@ -31,6 +33,7 @@ MAX_LOOKUPS = 1_000  # different places and days in one dataset
 BATCH = 24
 SECONDS = 20  # to start the lookups of a batch; each may then take TIMEOUT
 TIMEOUT = 15
+CONNECT = 5  # a server that is down is noticed quickly
 LATER = "later"
 # Shared by everyone, so that NOAA's server never gets more than four requests at once from OCEAN.
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="satellite")
@@ -62,11 +65,11 @@ def fetch(lat: float, lon: float, day: date) -> list[tuple[float, float, float]]
     south, north = (min(max(lat + d, -89.99), 89.99) for d in (-0.06, 0.06))
     west, east = (min(max(lon + d, -179.99), 180.0) for d in (-0.06, 0.06))
     query = f"analysed_sst[({day.isoformat()}T09:00:00Z)][({south:.2f}):({north:.2f})][({west:.2f}):({east:.2f})]"
-    answer = requests.get(ERDDAP + "?" + query, timeout=TIMEOUT, allow_redirects=False)
+    answer = requests.get(ERDDAP + "?" + query, timeout=(CONNECT, TIMEOUT), allow_redirects=False)
     if answer.status_code == 404:  # no data for that day
         return []
     if answer.status_code != 200:
-        raise requests.HTTPError("unexpected status")
+        raise requests.HTTPError("status %d" % answer.status_code)
     rows = list(csv.reader(io.StringIO(answer.text)))
     if not rows or rows[0] != ["time", "latitude", "longitude", "analysed_sst"]:
         raise ValueError("unexpected answer")
@@ -107,20 +110,25 @@ def look_up(wanted: dict[str, tuple[float, float, date]], known: dict) -> tuple[
         elif len(asked) < BATCH:
             asked[_pool.submit(fetch, *place)] = place
     end = time.monotonic() + SECONDS
-    wait(asked, timeout=SECONDS)
+    wait(asked, timeout=SECONDS, return_when=FIRST_EXCEPTION)  # after one failure no new lookup is started
     for future in asked:
         future.cancel()  # one not started yet waits for the next batch
+    failures = set()
     answered = True
     for future, place in asked.items():
         if future.cancelled():
             continue
         try:
             cells = future.result(timeout=max(0.0, end + TIMEOUT - time.monotonic()))
-        except (requests.RequestException, ValueError, IndexError, TimeoutError):
+        except (requests.RequestException, ValueError, IndexError, TimeoutError) as failure:
             answered = False
+            # Only the kind of failure: the text of most errors holds the address, so the place and day.
+            failures.add(str(failure) if type(failure) is requests.HTTPError else type(failure).__name__)
             continue
         for identifier in groups[place]:
             found[identifier] = LATER if not cells and place[2] > today - SETTLED else nearest(cells, *wanted[identifier][:2])
+    if failures:
+        logger.warning("satellite lookups failed: %s", ", ".join(sorted(failures)))
     return found, answered
 
 

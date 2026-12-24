@@ -150,7 +150,7 @@ export function failureText(reason: Failure, locale: Locale): string {
     empty_file: ["This file is empty.", "ファイルが空です。"],
     has_problems: ["Fix the problems in the files first.", "先にファイルの問題を修正してください。"],
     too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
-    satellite_unavailable: ["NOAA's server didn't answer. What was found so far is kept. Try again later.", "NOAAのサーバーから応答がありませんでした。これまでの結果は保存されています。後でもう一度お試しください。"],
+    satellite_unavailable: ["NOAA's server isn't answering right now, so the temperatures can't be looked up. This is on NOAA's side, and your dataset is fine. Anything already found is kept. Try again in a few hours.", "現在NOAAのサーバーから応答がなく、海面水温を取得できません。NOAA側の問題であり、データセットに問題はありません。取得済みの値は保存されています。数時間後にもう一度お試しください。"],
     busy: ["Too many requests. Wait a minute and try again.", "リクエストが多すぎます。1分ほど待ってからお試しください。"],
     unavailable: ["That didn't work. Check your connection and try again.", "処理できませんでした。接続を確認して、もう一度お試しください。"],
   };
