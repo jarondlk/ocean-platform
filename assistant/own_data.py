@@ -51,7 +51,20 @@ class Frames:
         self.detections = pd.DataFrame(detections, columns=DETECTION_COLUMNS).astype({"not_matched": bool})
 
 
+def _same(text: str) -> str:
+    """A site name for comparing: letter case and the kind or number of spaces don't matter."""
+    return " ".join(str(text).split()).casefold()
+
+
 class _Counts(Tools):
+    def _select(self, place=None, *rest, **more):
+        # The person's own site of this name comes before one of OCEAN's named areas.
+        own = self.data.samples.site.map(_same) == _same(place) if place else None
+        if own is None or not own.any():
+            return super()._select(place, *rest, **more)
+        frame, notes = super()._select(None, *rest, **more)
+        return frame[own.loc[frame.index]], [f"'{place}' matched against ANEMONE site names.", *notes]
+
     @staticmethod
     def _taxon_mask(frame, taxon):
         # The name as the person wrote it finds the same rows as OCEAN's name for it.
@@ -178,11 +191,11 @@ class OwnTools:
                         months: list[int] | None = None, same_months: bool = False) -> dict:
         """One of the person's own sites beside OCEAN's (ANEMONE) sites near it: distances, samples and detection frequency, kept apart. same_months uses only OCEAN's samples from the calendar months the person sampled."""
         radius = min(max(float(radius_km), 1.0), 300.0)
-        wanted = " ".join(site.split()).casefold()
+        wanted = _same(site)
 
         def work(d):
             mine = d.counts.data.samples
-            names = mine.site.str.casefold()
+            names = mine.site.map(_same).astype(str)
             hit = mine[names == wanted]
             if hit.empty:
                 hit = mine[names.str.contains(wanted, regex=False)]
@@ -219,12 +232,16 @@ class OwnTools:
                 return {"samples": total, "samples_with_taxon": len(ids), "frequency": round(len(ids) / total, 3) if total else None}
             found = None
             if taxon:
-                found = set(their_det[Tools._taxon_mask(their_det, taxon)].sample_id)
+                # The name in the person's file may be another spelling of one they matched to OCEAN's.
+                every = d.counts.data.detections
+                same = every[~every.not_matched & (every.written.str.lower() == taxon.strip().lower())].taxon
+                theirs_name = same.iloc[0] if len(same) else taxon
+                found = set(their_det[Tools._taxon_mask(their_det, theirs_name)].sample_id)
                 result["taxon"] = taxon
                 result["yours"] = share(set(mine_det[_Counts._taxon_mask(mine_det, taxon)].sample_id), len(hit))
                 result["ocean_nearby"] = share(found, len(theirs))
                 whole = self.ocean.data.detections
-                if not Tools._taxon_mask(whole, taxon).any():
+                if not Tools._taxon_mask(whole, theirs_name).any():
                     result["ocean_nearby"] = {"note": "This name is not in OCEAN's data at all, so there is nothing to compare; this is not a zero."}
                     found = None
             else:

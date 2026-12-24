@@ -335,8 +335,10 @@ async def _handle(request: Request, model, work):
             return _error(422, "invalid_request", "The request is not valid")
         try:
             with request.app.state.chat_session_factory() as session:
-                with session.begin():
+                with session.begin() as transaction:
                     result = work(session, request.state.current_user.id, body)
+                    if isinstance(result, JSONResponse) and result.status_code >= 400:
+                        transaction.rollback()  # a refused change must not be half saved
             return result.work() if isinstance(result, _Then) else result
         except SQLAlchemyError as failure:
             # The error text could quote stored values; its type is enough to act on.
@@ -399,9 +401,12 @@ async def upload_file(request: Request):
         if body.replace == (row.status == "draft"):
             return _error(409, "not_a_draft", "A saved dataset's files can only be replaced")
         version = row.version + body.replace
-        used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0)).where(UserDatasetFile.user_id == user_id))
+        used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0))
+                              .where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE))  # as in the space shown
         stored = session.get(UserDatasetFile, (user_id, body.id, version, body.role))
-        if used - (stored.size_bytes if stored else 0) + len(content) > MAX_TOTAL:
+        # The file it takes the place of will be gone, so it doesn't count twice.
+        leaving = [stored, session.get(UserDatasetFile, (user_id, body.id, row.version, body.role))] if body.replace else [stored]
+        if used - sum(file.size_bytes for file in leaving if file) + len(content) > MAX_TOTAL:
             return _error(409, "storage_full", "There is no space left for this file")
         if stored is None:
             stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=version, role=body.role)
@@ -583,7 +588,7 @@ async def open_site(request: Request):
             return _error(*NOT_FOUND)
         if known is None:  # without it every name would look unmatched
             return _error(503, "my_data_unavailable", "Species names are unavailable right now")
-        names = {name: known.rows[match] for name, match in known.matched(report.get("names", []), report.get("answers", {})).items()}
+        names = known.lookup(report.get("answers", {}))
         contents = _contents(session, row)
         page = site_page(contents, json.loads(row.details_json).get("time_zone"), site, names, satellite.temperatures(contents.get(SATELLITE)))
         if page is None:
@@ -628,15 +633,16 @@ async def find_taxon(request: Request):
         for row in rows:
             _current(session, row)
             report = json.loads(row.report_json)
-            matched = known.matched(report["names"], report.get("answers", {}))
-            written, summary = {name for name, match in matched.items() if match == body.name}, report["summary"]
-            # The files are only read when the dataset has the taxon.
-            found = taxon_in(_contents(session, row), json.loads(row.details_json).get("time_zone"), written) if written else None
+            answers, summary = report.get("answers", {}), report["summary"]
+            matched, listed = known.matched(report["names"], answers), len(report["names"]) == summary["taxa"]
+            # The files are only read when the dataset has the taxon, or may have it because not all its names are in the report.
+            found = (taxon_in(_contents(session, row), json.loads(row.details_json).get("time_zone"), known.lookup(answers), body.name)
+                     if not listed or body.name in matched.values() else None)
             samples = summary["samples"] - summary["controls"]
             found = found or {"samples": samples, "detected": 0, "share": 0.0 if samples else None, "by_month": [], "sites": []}
             result.append({"dataset": row.dataset_id, "dataset_name": row.name, **_origin(row), **found,
                            "sites": [{"key": _site_key(row, site["site"]), **site} for site in found["sites"]],
-                           "unmatched": summary["taxa"] - len(matched)})
+                           "unmatched": summary["taxa"] - len(matched) if listed or "unmatched" not in found else found["unmatched"]})
         return {"name": body.name, "datasets": result}
     return await _handle(request, Taxon, work)
 

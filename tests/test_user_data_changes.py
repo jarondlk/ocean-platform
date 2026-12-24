@@ -3,7 +3,6 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
 
-import pytest
 
 from api import user_data_routes
 from api import user_data_satellite as satellite
@@ -76,7 +75,6 @@ def test_pages_read_whole_datasets_while_files_are_replaced(named):  # noqa: F81
     assert post(http, "taxon", fish).json()["datasets"][0]["samples"] == 3
 
 
-@pytest.mark.xfail(strict=True, reason="A refused change is half saved: the details in the same request are kept although the answer is an error")
 def test_a_refused_change_changes_nothing(client):  # noqa: F811
     http, _ = client
     dataset = draft(http)
@@ -86,7 +84,6 @@ def test_a_refused_change_changes_nothing(client):  # noqa: F811
     assert post(http, "get", {"id": dataset}).json() == before
 
 
-@pytest.mark.xfail(strict=True, reason="Files being replaced count twice towards the 50 MB, so someone above half can't replace a large file and is told to delete a dataset")
 def test_a_file_can_be_replaced_by_one_of_the_same_size_when_space_is_nearly_full(client, monkeypatch):  # noqa: F811
     http, _ = client
     dataset = ready(http)
@@ -94,7 +91,6 @@ def test_a_file_can_be_replaced_by_one_of_the_same_size_when_space_is_nearly_ful
     assert upload_new(http, dataset, "samples", SAMPLES.replace(b"Bay", b"Bey")).status_code == 200
 
 
-@pytest.mark.xfail(strict=True, reason="Stored satellite temperatures count towards the limit but not in the space shown, so the two disagree")
 def test_the_space_shown_is_the_space_counted(client, monkeypatch):  # noqa: F811
     http, _ = client
     dataset = ready(http)

@@ -69,41 +69,36 @@ def test_every_problem_has_words_in_both_languages():
     for name in ("checks", "layouts"):
         raised |= set(re.findall(r'(?:report\.add\(|, )"([a-z]+(?:_[a-z]+)+)"', (ROOT / f"api/user_data_{name}.py").read_text()))
     words = (ROOT / "frontend-v1/src/my-data.ts").read_text().split("function problemText")[1].split("function examplesText")[0]
-    explained = set(re.findall(r"^    ([a-z_]+): \[", words, re.M))
+    explained = set(re.findall(r"^    ([a-z_]+): ", words, re.M))
     known = {"missing_file", "bad_date", "needs_time_zone", "bad_reads", "unknown_sample", "excel_file", "combined_rows", "sample_not_covered"}
     assert known <= explained and known - {"bad_date", "needs_time_zone"} <= raised
-    assert {code for code in raised if code not in explained} <= {"sample_id", "is_control", "collected_at", "water_temp_c", "volume_ml", "quantity_type"}
+    assert {code for code in raised if code not in explained} <= {"sample_id", "is_control", "collected_at", "water_temp_c", "volume_ml", "quantity_type", "depth_m", "euc_jp"}
     assert len(re.findall(r"[ぁ-んァ-ヶ一-龠]", words)) > 500
 
 
-@pytest.mark.xfail(strict=True, reason="Text in Western European or EUC-JP encoding is read as Shift-JIS, so names are garbled and the check finds nothing wrong")
 @pytest.mark.parametrize("site, encoding", [("Baía Norte", "cp1252"), ("松島湾", "euc-jp")])
 def test_names_are_never_garbled_in_silence(site, encoding):
     report = run(TEXT.replace("Bay", site).encode(encoding))
     assert not report["ok"] or report["sites"] == [[site, 2]] or codes(report)
 
 
-@pytest.mark.xfail(strict=True, reason="A quotation mark that is never closed swallows the rows after it: samples disappear and the check says all is well")
 def test_rows_are_never_lost_to_an_open_quotation_mark():
     rows = TEXT.replace("lon\n", "lon,remarks\n").replace("141.5\nA2", '141.5,"5 m net\nA2')
     report = run(rows[:-1] + ",calm\n")
-    assert report["summary"]["samples"] == 2 or not report["ok"]
+    assert not report["ok"] or report["summary"]["samples"] == 2
 
 
-@pytest.mark.xfail(strict=True, reason="Excel's error values are taken as names, so '#REF!' becomes a site and '#N/A' a species")
 @pytest.mark.parametrize("samples, detections", [(TEXT.replace("Bay", "#REF!"), FISH), (TEXT, FISH.replace("Engraulis japonicus", "#N/A"))])
 def test_excel_errors_are_not_names(samples, detections):
     report = run(samples, detections)
     assert not report["ok"] or codes(report, "warning") - {"no_empty_samples"}
 
 
-@pytest.mark.xfail(strict=True, reason="-999, the usual mark for a missing measurement, is kept and drawn as a water temperature")
 def test_impossible_measurements_are_pointed_out():
     report = run(TEXT.replace("lon\n", "lon,water_temp_c\n").replace("141.5\n", "141.5,-999\n"))
     assert "water_temp_c" in {p.get("column") for p in report["problems"]}
 
 
-@pytest.mark.xfail(strict=True, reason="Where only some rows have a time, the others are read as midday without telling the person")
 def test_a_missing_time_is_mentioned():
     report = run("sample_id,site,date,time\nA1,Bay,2024-06-01,9:30\nA2,Bay,2024-06-02,\n")
     assert codes(report) - {"read_as"}
@@ -126,10 +121,40 @@ def seconds(work):
     return best
 
 
-@pytest.mark.xfail(strict=True, reason="Every short row costs as much as a full one in a wide table: a 0.6 MB file keeps the server busy for 20 seconds, each time it is read")
 def test_the_time_to_check_follows_the_size_of_the_file():
     many = [f"A{i}" for i in range(2900)]
     samples = "sample_id,site,collected_at\n" + "".join(f"{i},Bay,2024-06-01\n" for i in many)
     short, full = "x\n" * 6000, "".join(f"x{',' * 2900}\n" for _ in range(6))  # about the same number of bytes
     wide = "taxon," + ",".join(many) + "\n"
     assert seconds(lambda: run(samples, wide + short)) < 5 * seconds(lambda: run(samples, wide + full))
+
+
+@pytest.mark.parametrize("site, encoding", [("Conceição", "cp1252"), ("28°C pool", "cp1252"), ("松島湾", "cp932"), ("アイウ", "cp932"), ("松島湾　お台場", "euc-jp"), ("Bay of 松島", "euc-jp")])
+def test_older_encodings_are_read_right_and_said(site, encoding):
+    report = run(TEXT.replace("Bay", site).encode(encoding))
+    assert report["sites"] == [[site, 2]] and "read_as_encoding" in codes(report, "note")
+
+
+def test_a_remark_over_several_lines_is_not_a_lost_row():
+    remarks = TEXT.replace("lon\n", "lon,remarks\n").replace("141.5\nA2", '141.5,"calm, cold\nwindy, rain"\nA2')
+    assert run(remarks)["ok"] and run(remarks)["summary"]["samples"] == 2
+
+
+def test_an_open_quotation_mark_closed_by_a_later_one_is_refused_where_it_starts():
+    head, *rows = TEXT.replace("lon\n", "lon,remarks\n").splitlines()
+    report = run("\n".join([head, *(row + (',"5 m net' if len(row.split(",")) == 5 else ',,"5 m net') for row in rows * 2)]) + "\n")
+    assert [p["examples"] for p in report["problems"] if p["code"] == "open_quote"] == [[{"row": 2}]]
+
+
+def test_a_marker_for_missing_data_is_no_temperature_and_na_is_nothing():
+    from api.user_data_sites import site_page
+    samples = TEXT.replace("lon\n", "lon,water_temp_c\n").replace("141.5\n", "141.5,-999\n")
+    page = site_page({"samples": samples.encode(), "detections": DETECTIONS}, "Asia/Tokyo", "Bay", {})
+    assert not [t for t in page["temperature"] if t["water_temp_c"] == -999]
+    assert run(samples.replace("-999", "NA"))["ok"] and "impossible_value" not in codes(run(samples.replace("-999", "NA")))
+
+
+def test_one_endless_line_is_refused_quickly():
+    start = time.perf_counter()
+    assert "too_many_columns" in codes(run("a" + "," * 5_000_000 + "\n"), "error")
+    assert time.perf_counter() - start < 2

@@ -18,13 +18,12 @@ import re
 import pandas as pd
 
 from assistant.edna_pages import _day, _num
-from assistant.tools import LIMITS, SOURCES, OceanData
+from assistant.tools import LIMITS, NO_READING, SOURCES, OceanData
 
 # Measurement columns in the order they are shown, with the unit the source states.
 # None: the source files do not say, and the page says so rather than guessing.
 UNITS = {"temperature_c": "°C", "salinity": None, "do_percent": "%", "do_mg_l": "mg/L", "chl_a": None,
          "turbidity": None, "sigma_t": None, "density": None, "pH": None}
-NO_READING = 99999
 NEAR_SURFACE_M = 2.0  # deep enough for several readings in every cast, including the shallowest station (1.3 m)
 
 

@@ -107,3 +107,9 @@ def test_every_route_is_allowed_through_the_host_auth_and_proxy():
     for path in ctd_routes.PATHS:
         assert path in v1_host.READ_POST_PATHS and f'"{path}"' in proxy
         assert route_permission("POST", path) == "data:read" and route_permission("GET", path) is None
+
+
+def test_the_chat_leaves_out_the_no_reading_code_too(data):
+    from assistant.tools import Tools
+    result = Tools(OceanData(data)).ctd_profiles(area="Onagawa", variable="do_mg_l")
+    assert (result["observations"], result["groups"][0]["mean"], result["groups"][0]["max"]) == (1, 8.1, 8.1)

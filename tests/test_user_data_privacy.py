@@ -53,7 +53,7 @@ def requests_for(dataset, key):
             *[("download", {"role": role}) for role in ("samples", "detections")],
             *[("upload", {"role": role, "replace": replace, **content}) for role in ("samples", "detections") for replace in (False, True)],
             *[("replace", {"action": action}) for action in ("check", "use", "cancel")],
-            ("site", {"key": key}), ("satellite", {"on": True}), ("satellite", {"on": False}), ("delete", {})]
+            ("site", {"key": key}), ("casts", {}), ("satellite", {"on": True}), ("satellite", {"on": False}), ("delete", {})]
 
 
 def table(engine):
@@ -185,7 +185,6 @@ def test_one_shared_assistant_never_carries_rows_from_one_question_to_the_next(n
     assert "Alpha" not in model.sent[-1] + done and "unknown tool" in model.sent[-1] and "Beta survey" not in model.sent[-1]
 
 
-@pytest.mark.xfail(strict=True, reason="A database failure during a lookup is sent to Google's model and the browser as raw SQL text with the account's id")
 def test_a_database_failure_during_a_lookup_tells_the_model_nothing(named, assistant, ocean, monkeypatch):  # noqa: F811
     from google.genai import types
     monkeypatch.setattr(types, "Content", lambda role, parts: SimpleNamespace(role=role, parts=[

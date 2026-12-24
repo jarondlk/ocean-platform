@@ -11,9 +11,10 @@ from __future__ import annotations
 import json
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from api import user_data_routes as datasets
-from api.user_data_checks import _number
+from api.user_data_checks import _number, measured
 from api.user_data_sites import _read
 from assistant.own_data import Frames, OwnDataset, Unavailable
 from db.app_models import UserDataset
@@ -23,14 +24,15 @@ def _switched_on(row) -> bool:
     return row.kind == "edna" and row.status == "ready" and json.loads(row.details_json).get("chat") is True
 
 
-def frames(files: dict[str, bytes], zone: str | None, names: dict[str, dict]) -> Frames:
-    """`names`: {name as written: OCEAN's row for it}. Negative controls are left out, as on the pages."""
+def frames(files: dict[str, bytes], zone: str | None, names) -> Frames:
+    """`names`: a dictionary, or a `Lookup`: name as written -> OCEAN's row for it. Negative controls are left out, as on the pages."""
     read = _read(files, zone)
     if read is None:
         raise Unavailable
     water, detections = read
     samples = [{"sample_id": i, "project": record.get("project", ""), "site": site or "", "site_code": "", "collected_utc": time,
-                **{k: _number(record.get(k, "")) for k in ("lat", "lon", "water_temp_c", "salinity")},
+                **{k: _number(record.get(k, "")) for k in ("lat", "lon")},
+                **{k: measured(record, k) for k in ("water_temp_c", "salinity")},
                 "is_control": False, "source_url": None, "sst_c": None, "distance_km": None}
                for i, (site, time, record) in water.items()]
     rows = []
@@ -55,13 +57,16 @@ def switched_on(session_factory, user_id) -> list[OwnDataset]:
 
 def _loader(session_factory, user_id, dataset_id):
     def load() -> Frames:
-        with session_factory() as session:
-            row = datasets._one(session, user_id, dataset_id)
-            known = datasets.known_names()
-            if row is None or not _switched_on(row) or known is None:
-                raise Unavailable
-            report = json.loads(row.report_json)
-            contents, zone = datasets._contents(session, row), json.loads(row.details_json).get("time_zone")
-        matched = known.matched(report.get("names", []), report.get("answers", {}))
-        return frames(contents, zone, {name: known.rows[match] for name, match in matched.items()})
+        try:
+            with session_factory() as session:
+                row = datasets._one(session, user_id, dataset_id)
+                known = datasets.known_names()
+                if row is None or not _switched_on(row) or known is None:
+                    raise Unavailable
+                answers = json.loads(row.report_json).get("answers", {})
+                contents, zone = datasets._contents(session, row), json.loads(row.details_json).get("time_zone")
+        except SQLAlchemyError:
+            # Its text quotes the query and the account's id, and what is raised here can reach the model.
+            raise Unavailable from None
+        return frames(contents, zone, known.lookup(answers))
     return load

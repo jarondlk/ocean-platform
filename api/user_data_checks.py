@@ -28,6 +28,10 @@ MAX_PLACES_TEXT = 12_000  # over 500 sites; any after that are only listed, not 
 FAR_KM = 50  # from the middle of its site: a bay can be wide, but a digit typed wrong moves a sample 100 km
 KINDS = {"edna": ("samples", "detections"), "ctd": ("profiles",)}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
+# What the sea can have; anything else is a mark for missing data, such as -999, or a fault. As for CTD casts.
+POSSIBLE = {"water_temp_c": (-3, 45), "salinity": (-0.5, 50)}
+EXCEL_ERRORS = {"#REF!", "#N/A", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!"}
+FIRST_YEAR = 1850  # before any water sample worth comparing: a year below it is mistyped
 TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
 DATE = re.compile(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?", re.I)
 
@@ -66,6 +70,12 @@ def _fitting(counts, limit):
     return kept
 
 
+def measured(record, name: str) -> float | None:
+    """The temperature or salinity in a sample's row, or None when there is none the sea can have."""
+    value, (low, high) = _number(record.get(name, "")), POSSIBLE[name]
+    return value if value is not None and low <= value <= high else None
+
+
 def place(points) -> list | None:
     """The middle of the coordinates written for a site, as for OCEAN's sites."""
     return [round(median(axis), 5) for axis in zip(*points)] or None
@@ -85,6 +95,8 @@ def parse_time(text: str, zone: str | None):
     if match is None:
         return None, "bad_date"
     year, _, month, day, hour, minute, second, offset = match.groups()
+    if int(year) < FIRST_YEAR:
+        return None, "bad_date"
     try:
         value = datetime(int(year), int(month), int(day), int(hour or 12), int(minute or 0), int(second or 0))
         if offset and offset.upper() != "Z":
@@ -114,13 +126,16 @@ def _required(report, file, row, record):
         elif len(value) > MAX_TEXT:
             report.add("too_long", file, column=name, row=row)
             good = False
+        elif value.upper() in EXCEL_ERRORS:
+            report.add("excel_error", file, column=name, row=row, value=value)
+            good = False
     return good
 
 
 def _coordinates(record, file, row, report):
     """(lat, lon) when a row gives both and they can be true."""
     lat, lon = record.get("lat", ""), record.get("lon", "")
-    if not lat and not lon:
+    if lat.casefold() in NO_VALUE and lon.casefold() in NO_VALUE:
         return None
     a, b = _number(lat), _number(lon)
     if a is None or b is None or not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
@@ -135,8 +150,11 @@ def _list_sites(sites, points, lines, file, report):
         for row, spot in zip(lines[name], spots):
             if _far(spot, middle):
                 report.add("far_from_site", file, level="warning", row=row, value=f"{spot[0]:g}, {spot[1]:g}, {name}")
-    # A site name with line breaks can't be part of an address; sites with only controls have no rates.
-    report.sites = _fitting(((name, n) for name, n in sites.items() if n and not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
+    # Sites with only controls have no rates.
+    wanted = [(name, n) for name, n in sites.items() if n]
+    report.sites = _fitting(((name, n) for name, n in wanted if not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
+    if left := len(wanted) - len(report.sites):
+        report.add("sites_not_listed", file, level="warning", count=left)
     room = MAX_PLACES_TEXT
     for name, _ in report.sites:
         found = place(points.get(name, []))
@@ -146,6 +164,7 @@ def _list_sites(sites, points, lines, file, report):
 
 def _samples(table, zone, report, now):
     known, first, last, sites, controls, placed, points, lines = {}, None, None, {}, 0, 0, {}, {}
+    timed, untimed = False, []
     for row, record in table:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
@@ -162,14 +181,22 @@ def _samples(table, zone, report, now):
                 report.add("future_date", file, column="collected_at", row=row, value=when)
             else:
                 first, last = min(first or time, time), max(last or time, time)
+                if re.search(r"\d[T ]\s*\d|[:：時]", when):
+                    timed = True
+                else:
+                    untimed.append((row, when))
         if spot := _coordinates(record, file, row, report):
             placed += 1
             if record.get("is_control", "").lower() not in TRUE:
                 points.setdefault(record.get("site"), []).append(spot)
                 lines.setdefault(record.get("site"), []).append(row)
         for name in NUMBERS:
-            if record.get(name) and _number(record[name]) is None:
-                report.add("bad_number", file, column=name, row=row, value=record[name])
+            if (text := record.get(name, "")).casefold() in NO_VALUE:
+                continue
+            if _number(text) is None:
+                report.add("bad_number", file, column=name, row=row, value=text)
+            elif name in POSSIBLE and measured(record, name) is None:
+                report.add("impossible_value", file, level="warning", column=name, row=row, value=text)
         flag = record.get("is_control", "").lower()
         if flag not in TRUE | FALSE:
             report.add("bad_flag", file, column="is_control", row=row, value=flag)
@@ -182,6 +209,8 @@ def _samples(table, zone, report, now):
             report.add("maybe_control", file, level="warning", row=row, value=identifier)
         if good:
             sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
+    for row, when in untimed if timed else []:
+        report.add("read_as_midday", "samples", level="note", row=row, value=when)
     report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
         first=first.date().isoformat() if first else None, last=last.date().isoformat() if last else None)
     _list_sites(sites, points, lines, "samples", report)
