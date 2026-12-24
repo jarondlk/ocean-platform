@@ -33,6 +33,20 @@ test("problems count rows and point at examples", () => {
   assert.equal(examplesText(problem, "en"), "Rows 3 (1.5), 9…"); assert.equal(examplesText({ ...problem, count: 1, examples: [{ row: 3 }] }, "en"), "Row 3");
 });
 
+test("satellite temperature is only asked for by its own call, and refusals have words", async () => {
+  const calls: [string, any][] = [];
+  const client = (response: () => Response) => createMyDataClient(async (path, init) => { calls.push([path, init]); return response(); });
+  const satellite = { total: 2, done: 1, found: 1, later: 0 };
+  const answer = await client(() => Response.json({ dataset: { ...dataset, satellite } })).satellite(id, true);
+  assert.ok(answer.ok); assert.deepEqual(answer.value.satellite, satellite);
+  assert.deepEqual([calls[0][0], JSON.parse(calls[0][1].body)], ["/my-data/satellite", { id, on: true }]);
+  for (const [status, code] of [[409, "too_many_lookups"], [503, "satellite_unavailable"]] as const) {
+    const refused = await client(() => Response.json({ error: { code } }, { status })).satellite(id, true);
+    assert.deepEqual(refused, { ok: false, reason: code });
+    for (const locale of ["en", "ja"] as const) assert.ok(failureText(code, locale).length > 10);
+  }
+});
+
 test("the client sends only POST requests and turns refusals into plain reasons", async () => {
   const calls: [string, any][] = [];
   const client = (response: () => Response) => createMyDataClient(async (path, init) => { calls.push([path, init]); return response(); });

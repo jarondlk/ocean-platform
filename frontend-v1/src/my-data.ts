@@ -10,7 +10,9 @@ export type Problem = { code: string; level: "error" | "warning" | "note"; file:
 export type Summary = { samples?: number; sites?: number; controls?: number; with_coordinates?: number; first?: string | null; last?: string | null;
   detections?: number; taxa?: number; reads?: number; samples_without_detections?: number };
 export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
-export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; /** Whether Ask OCEAN may use it. */ chat?: boolean; version: number; created: string; updated: string; summary: Summary; bytes: number };
+/** Satellite temperatures looked up so far, in samples. `later`: days too recent for the satellite product. */
+export type Satellite = { total: number; done: number; found: number; later: number };
+export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; /** Whether Ask OCEAN may use it. */ chat?: boolean; /** Null until the person asks for it. */ satellite?: Satellite | null; version: number; created: string; updated: string; summary: Summary; bytes: number };
 export type KnownName = { name: string; rank: string; family: string | null };
 /** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
@@ -18,14 +20,14 @@ export type NameAnswers = Record<string, string | null>;
 export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number };
 export type Dataset = DatasetRow & { sites?: { key: string; site: string; samples: number }[]; names?: NameRow[] | null; details: Partial<Details>; report: { ok: boolean; problems: Problem[]; summary: Summary }; files: { role: Role; filename: string; bytes: number }[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
-export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "busy" | "unavailable";
+export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
 export const MAX_FILE = 10 * 1024 * 1024;
 export const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 
-const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems"];
+const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "too_many_lookups", "satellite_unavailable"];
 async function call<T>(fetcher: Fetcher, name: string, body: object, read: (value: any) => T | undefined): Promise<Result<T>> {
   let response: Response;
   try { response = await fetcher("/my-data/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
@@ -52,6 +54,7 @@ export function createMyDataClient(fetcher: Fetcher) {
       const address = mySiteId(id, key);
       try { return parseSite({ ...v, id: address, own: { dataset: id, name: v.dataset_name, unmatched: v.unmatched, method: v.method ?? "", collectedBy: v.collected_by ?? "" }, limits: [], sources: [{ name: v.dataset_name, url: null }] }, address); } catch { return undefined; }
     }),
+    satellite: (id: string, on: boolean) => call(fetcher, "satellite", { id, on }, dataset),
     taxon: (name: string) => call<OwnTaxon[]>(fetcher, "taxon", { name }, v => v.name === name && Array.isArray(v.datasets) ? v.datasets : undefined),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };
@@ -146,6 +149,8 @@ export function failureText(reason: Failure, locale: Locale): string {
     too_many_datasets: ["You've reached the number of datasets you can keep. Delete one first.", "保存できるデータセット数の上限です。先に1つ削除してください。"],
     empty_file: ["This file is empty.", "ファイルが空です。"],
     has_problems: ["Fix the problems in the files first.", "先にファイルの問題を修正してください。"],
+    too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
+    satellite_unavailable: ["NOAA's server didn't answer. What was found so far is kept. Try again later.", "NOAAのサーバーから応答がありませんでした。これまでの結果は保存されています。後でもう一度お試しください。"],
     busy: ["Too many requests. Wait a minute and try again.", "リクエストが多すぎます。1分ほど待ってからお試しください。"],
     unavailable: ["That didn't work. Check your connection and try again.", "処理できませんでした。接続を確認して、もう一度お試しください。"],
   };

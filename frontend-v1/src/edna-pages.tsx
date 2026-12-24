@@ -9,7 +9,7 @@ import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, num
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
 import { MyTaxon, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
 import type { Locale } from "./model";
-import type { MyDataClient } from "./my-data";
+import { datasetUrl, jump, type MyDataClient } from "./my-data";
 import "./catalogue-home.css";
 import "./edna.css";
 
@@ -148,7 +148,9 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
         : <p className="ch-caption">{say(locale, "No coordinates were recorded for this site.", "この地点の座標は記録されていません。")}</p>}</section>
     </div>
     <section className="ch-panel"><h2>{say(locale, "Water temperature", "水温")}</h2>
-      <TemperatureChart points={page.temperature.map((p) => ({ date: p.date, water: p.water_temp_c, sst: p.sst_c }))} locale={locale} title={say(locale, `Temperature at ${page.name} on each sampling day`, `${page.name}の各採水日の水温`)} /></section>
+      <TemperatureChart points={page.temperature.map((p) => ({ date: p.date, water: p.water_temp_c, sst: p.sst_c }))} locale={locale} title={say(locale, `Temperature at ${page.name} on each sampling day`, `${page.name}の各採水日の水温`)} />
+      {page.own && <p className="ch-caption">{page.temperature.some((p) => p.sst_c != null) ? say(locale, "Water temperature is from your file. Satellite temperature is looked up from NOAA at the nearest sea cell, within about 5 km, and can differ from the water at your sampling spot, especially in bays and rivers.", "水温は自分のファイルの値です。衛星海面水温はNOAAから取得した、約5 km以内で最も近い海の値です。特に湾や河川では、採水場所の水温と異なることがあります。")
+        : <>{say(locale, "Satellite temperature can be looked up on the page of ", "衛星海面水温はデータセットのページで取得できます：")}{link(jump, datasetUrl(page.own.dataset), page.own.name)}{say(locale, ".", "")}</>}</p>}</section>
     <section className="ch-panel"><h2>{say(locale, "Taxa detected here", "この地点で検出された分類群")}</h2>
       {page.own ? <p className="ep-note">{say(locale, "Matched names are shown as OCEAN writes them and open that species' page. The others are as in your file.", "照合できた種名はOCEANの表記で示し、その種のページを開けます。それ以外はファイルの表記のままです。")}</p> : <NameNote locale={locale} />}
       <div style={{ margin: "12px 0" }}><SearchBox value={query} onChange={setQuery} label={say(locale, "Search by scientific name or family", "学名・科名で検索")} /></div>
