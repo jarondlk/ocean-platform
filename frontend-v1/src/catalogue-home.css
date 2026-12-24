@@ -3,7 +3,9 @@
   --src-edna: #0e7c72; --src-sst: #b4531a; --src-ctd: #2c63b0; --src-metagenome: #7a4bb0;
   display: flex; flex-direction: column; gap: 20px; padding: 24px var(--page-gutter) 40px; color: var(--text); min-width: 0;
 }
-:root[data-theme="dark"] .catalogue-home { --src-edna: #4fcfbf; --src-sst: #f0a06a; --src-ctd: #8bb6f0; --src-metagenome: #c3a1ec; }
+/* Maps also stand outside the catalogue, in chat answers. */
+.cmap { --src-edna: #0e7c72; --src-sst: #b4531a; --src-ctd: #2c63b0; --src-metagenome: #7a4bb0; }
+:root[data-theme="dark"] .catalogue-home, :root[data-theme="dark"] .cmap { --src-edna: #4fcfbf; --src-sst: #f0a06a; --src-ctd: #8bb6f0; --src-metagenome: #c3a1ec; }
 .ch-edna { --src: var(--src-edna); } .ch-sst { --src: var(--src-sst); } .ch-ctd { --src: var(--src-ctd); } .ch-metagenome { --src: var(--src-metagenome); }
 
 .ch-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 24px; flex-wrap: wrap; }

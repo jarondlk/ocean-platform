@@ -121,7 +121,7 @@ class Assistant:
         config, functions = self._config(own, own_unavailable), {**self.functions, **(own.functions if own else {})}
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
         calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
-        figures = []
+        figures, overview = [], []
         while True:
             parts, calls, text, last_usage = [], [], [], None
             for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=config):
@@ -155,8 +155,10 @@ class Assistant:
                     result = functions[call.name](**args) if call.name in functions else {"error": "unknown tool"}
                 except Exception as error:  # a bad argument is reported back, not raised
                     result = {"error": f"{type(error).__name__}: {error}"}
-                figure = charts.build(call.name, args, result, self.tools.data)
-                if figure:
+                if own and call.name in own.functions:
+                    # The overview is often read only to learn what there is; its map is for answers that used nothing else.
+                    (overview if call.name == "my_datasets" else figures).extend(charts.build_own(call.name, args, result, own))
+                elif figure := charts.build(call.name, args, result, self.tools.data):
                     figures.append(figure)
                 text_result = json.dumps(result, ensure_ascii=False, default=str)
                 if len(text_result) > MAX_RESULT_CHARS:
@@ -167,6 +169,8 @@ class Assistant:
                 results.append(types.Part.from_function_response(name=call.name, response={"result": text_result}))
             contents.append(types.Content(role="user", parts=results))
         sources = list({(s.get("id"), s["name"]): s for c in calls_made for s in c.pop("sources")}.values())
+        if all(c["name"] == "my_datasets" for c in calls_made):
+            figures = overview
         yield {"type": "done", "answer": answer, "tool_calls": calls_made, "sources": sources, "figures": charts.keep(figures),
                "model_calls": model_calls, "seconds": round(time.perf_counter() - started, 2), "usage": usage}
 

@@ -108,7 +108,30 @@ class SstFigure(_Strict):
     points: list[SstPoint] = Field(max_length=120)
 
 
-StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure], Field(discriminator="kind")]
+class Counted(_Strict):
+    samples: int = Field(ge=0)
+    detected: int = Field(ge=0)
+
+
+class CompareFigure(_Strict):
+    kind: Literal["compare"]
+    taxon: str = Field(max_length=160)
+    site: str = Field(max_length=120)
+    radius_km: float = Field(ge=0, le=1000)
+    months: Optional[list[Annotated[int, Field(ge=1, le=12)]]] = Field(default=None, max_length=12)
+    yours: Counted
+    ocean: Counted
+
+
+class OwnFigure(_Strict):
+    """A chart from one of the person's own datasets, always with that dataset's name."""
+    kind: Literal["own"]
+    dataset: str = Field(max_length=120)
+    not_shown: int = Field(default=0, ge=0)
+    figure: Annotated[Union[ShareFigure, MapFigure, CompareFigure], Field(discriminator="kind")]
+
+
+StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure, OwnFigure], Field(discriminator="kind")]
 
 
 class StoredMessage(_Strict):

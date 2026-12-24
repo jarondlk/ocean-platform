@@ -3,17 +3,29 @@
 import { CatalogueMap } from "./catalogue-map";
 import { ShareColumns, TemperatureChart } from "./edna-charts";
 import { say } from "./edna-model";
-import { columnLabel, figureTitle, periodDate, pointLabel, type AnswerFigure } from "./answer-figures";
+import { columnLabel, compareNote, figureTitle, oceanNearby, periodDate, pointLabel, type AnswerFigure, type CompareFigure } from "./answer-figures";
 import type { Locale } from "./model";
 
-function Figure({ figure, locale }: { figure: AnswerFigure; locale: Locale }) {
+const share = (c: { samples: number; detected: number }) => ({ samples: c.samples, detected: c.detected, share: c.samples ? c.detected / c.samples : null });
+
+/** `own`: the name-bearing wrapper has said whose data it is; the marks then take the colour of the person's own data. */
+function Figure({ figure, locale, own = false }: { figure: AnswerFigure | CompareFigure; locale: Locale; own?: boolean }) {
+  if (figure.kind === "own") return <>
+    <p className="assistant-figure-own">{figure.figure.kind === "compare" ? say(locale, `Your data: ${figure.dataset}, beside OCEAN's`, `自分のデータ：${figure.dataset}（OCEANのデータと並べて表示）`) : say(locale, `Your data: ${figure.dataset}`, `自分のデータ：${figure.dataset}`)}</p>
+    <Figure figure={figure.figure} locale={locale} own />
+    {!!figure.not_shown && <p className="assistant-figure-note">{say(locale, `${figure.not_shown} more of your sites ${figure.not_shown === 1 ? "is" : "are"} not on this map.`, `このほか自分の地点 ${figure.not_shown} か所は地図に表示していません。`)}</p>}
+  </>;
   const title = figureTitle(figure, locale);
+  if (figure.kind === "compare") return <>
+    <ShareColumns locale={locale} title={title} columns={[{ key: "yours", label: say(locale, "Your site", "自分の地点"), own: true, ...share(figure.yours) }, { key: "ocean", label: oceanNearby(figure, locale), ...share(figure.ocean) }]} />
+    <p className="assistant-figure-note">{compareNote(figure, locale)}</p>
+  </>;
   if (figure.kind === "share") return <ShareColumns locale={locale} title={title}
-    columns={figure.columns.map((c) => ({ key: c.key, label: columnLabel(figure, c.key, locale), samples: c.samples, detected: c.detected, share: c.samples ? c.detected / c.samples : null }))} />;
+    columns={figure.columns.map((c) => ({ key: c.key, label: columnLabel(figure, c.key, locale), own, ...share(c) }))} />;
   if (figure.kind === "map") return <figure className="ec-figure">
     <CatalogueMap height={280} locale={locale} label={title}
-      layers={{ areas: [], places: [], sites: figure.points.map((p, i) => ({ lat: p.lat, lon: p.lon, count: p.samples, key: String(i), label: pointLabel(p, locale) })) }} />
-    <figcaption>{title}. {say(locale, "Circle size shows the number of samples; point at a circle for its counts.", "円の大きさはサンプル数です。円にカーソルを合わせると件数が表示されます。")}</figcaption>
+      layers={{ areas: [], places: [], sites: figure.points.map((p, i) => ({ lat: p.lat, lon: p.lon, count: p.samples, own, key: String(i), label: pointLabel(p, locale) })) }} />
+    <figcaption>{title}{say(locale, ". Circle size shows the number of samples; point at a circle for its counts.", "。円の大きさはサンプル数です。円にカーソルを合わせると件数が表示されます。")}</figcaption>
     <ul className="sr-only">{figure.points.map((p, i) => <li key={i}>{pointLabel(p, locale)}</li>)}</ul>
   </figure>;
   return <TemperatureChart locale={locale} title={title} line

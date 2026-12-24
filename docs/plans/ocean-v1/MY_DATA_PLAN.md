@@ -249,7 +249,15 @@ the 2 unanswerable ones were declined, and no usual question read the person's d
 2026-12-03 (all 176 answerable ones right), except that fewer answers stated a limit (195 of 208, before 205). Asked
 again, 14 affected questions stated one in 7 of 28 answers with the dataset on and 18 of 28 without; after one more
 instruction, 28 of 28. Two correct refusals in Japanese were missed by the keyword check, which now knows their wording.
-The full set was not run again after that instruction. *Not included:* charts and maps for own data in answers.
+The full set was not run again after that instruction. 
+
+*Charts (2026-12-24):* answers from the person's own data now carry charts and maps, drawn from the lookup's result and
+not by the model: detections by year, month or season, a map of their sites, and one of their sites beside OCEAN's nearby
+samples as two separate shares. There is one chart per dataset, at most three per answer, each headed "Your data" with the
+dataset's name and drawn in the colour of the person's own data. The model gets the same instructions and lookups as
+before, so its answers are not affected. They are saved as a new kind of chart: a page from before this release leaves them
+out instead of showing them as OCEAN's, and an API from before it refuses to save a chat that holds one, so after a
+rollback such a chat stays only in the browser.
 
 **4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
 **Third live release.**
