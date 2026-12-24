@@ -266,6 +266,52 @@ rollback such a chat stays only in the browser.
 **4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
 **Third live release.**
 
+*Uploads built (2026-12-24):* CTD profiles are a second type beside eDNA: template, checks, saving, replacing, downloading and
+deleting go through the same routes, without a database change. The saved dataset's page lists its stations and casts and draws one cast at a
+time (`/my-data/casts`), one chart per measurement with depth downwards, and the same numbers as a table. Values are never converted, averaged or filled in.
+
+- *Units.* A unit in the column name ("DO (mg/L)", `temperature_c`) counts as stated. Every other one, depth included, must be chosen before saving.
+  A unit OCEAN doesn't know leaves the column unused, with a warning. A plain "DO" beside "DO_mgL" is read as saturation, as in OCEAN's files, and its unit is still asked for.
+- *Blocks saving:* negative depth or below 11,000 m, one `cast_id` at two stations or on days 24 hours or more apart, times without a time zone, and a column where more than
+  half of the values are impossible in its unit.
+- *Only warns:* a repeated depth in a cast, and single impossible values, which the charts leave out. OCEAN's own CTD files have both (273 repeated depths, and
+  markers such as 99999, in 98,284 rows), so blocking on them would refuse ordinary instrument files.
+- *Not offered for CTD:* species names, site comparison, satellite temperature, Ask OCEAN and own sites on OCEAN's maps. The routes refuse or leave them out too.
+- *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
+
+Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
+user's real file**. *Still to do in this phase:* showing uploads beside OCEAN's stations.
+
+*Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
+a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
+depth profiles of a chosen cast, one chart per measurement, and one measurement near the surface over time:
+the median of each cast's readings from 0 to 2 m, with their number. The chosen cast and measurement are in
+the address. A station is an area and a name together, because areas reuse names such as `s1`.
+
+- Positions are not in the data, and the pages say so. Units are shown only where the files state one
+  (temperature, oxygen); for salinity, chlorophyll, turbidity and density the page says "unit not stated".
+- Values are shown as recorded, with a note that they are not quality-checked. `99999` is treated as no
+  reading. It occurs 5 times, all in one Onagawa cast of 2025-08-05.
+- `CtdPages` in `assistant/ctd_pages.py` takes any set of casts with its own units, limits and sources, so a
+  person's CTD data can use the same pages later. *Still to do:* connecting uploads to these pages.
+
+*Tested with broken and awkward files, 2026-12-24, and fixed 2026-12-25:* two accounts could not see each other's data in
+any way tried. What was wrong, and what happens now:
+
+- Rare species in a dataset with over 2,000 names showed as not detected. Names are now matched as the files are read;
+  the stored report only lists them.
+- An unclosed quotation mark hid the rows after it, and Excel's error values became names. Both now block saving.
+- Values the sea can't have, such as -999, are pointed out and left out, in the chat too. `NA` counts as empty.
+- Temperature, replicate and similar columns in a species-as-columns table are no longer read as species.
+- Text that is not UTF-8 is recognised as Shift-JIS, EUC-JP or Windows-1252, and the check says which.
+- A small table with thousands of columns and very short rows took about 20 seconds; it now takes under one.
+- A database error during a chat lookup no longer passes its text to the model or the browser.
+- OCEAN's own CTD lookup in the chat counted 99999 as a reading, as the station pages already did not.
+
+*Still open:* two spellings of one species count twice in the chat's lists of samples; "Use the new files" can use files
+sent from another tab; days are in UTC, so an early morning sample in Japan falls on the day before, which no page explains;
+some messages (decimal commas, semicolons, a change in another tab) could say better what to do.
+
 **5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.

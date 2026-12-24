@@ -27,6 +27,18 @@ def plain(name: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", name).replace("_", " ").split()).casefold()
 
 
+class Lookup:
+    """OCEAN's row for any name in a person's file. The stored report lists only the most common names; this has no such limit."""
+
+    def __init__(self, known: KnownNames, answers: dict):
+        self.known, self.answers, self.found = known, answers, {}
+
+    def get(self, name: str) -> dict | None:
+        if name not in self.found:
+            self.found[name] = self.known.rows.get(self.known.by_plain.get(plain(name)) or self.answers.get(name))
+        return self.found[name]
+
+
 class KnownNames:
     def __init__(self, taxa):
         """`taxa`: rows with name, rank and family, as the species list gives them."""
@@ -54,6 +66,9 @@ class KnownNames:
         """{name as written: OCEAN's name} as `match` decides it, without working out suggestions."""
         found = {name: self.by_plain.get(plain(name)) or answers.get(name) for name, _ in taxa}
         return {name: known for name, known in found.items() if known in self.rows}
+
+    def lookup(self, answers: dict) -> Lookup:
+        return Lookup(self, answers)
 
     def match(self, taxa: list, answers: dict) -> list[dict]:
         """`taxa`: [[name as written, samples it is in]]; `answers`: {name as written: OCEAN's name, or None to keep it}."""

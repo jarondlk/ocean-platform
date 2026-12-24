@@ -10,12 +10,14 @@ from dataclasses import dataclass
 from functools import cached_property
 import math
 from pathlib import Path
+import re
 
 import pandas as pd
 
 from assistant.places import AREAS, match_area
 
 MAX_ROWS = 50
+NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
 SOURCES = {
@@ -92,7 +94,10 @@ class OceanData:
 
     @cached_property
     def profiles(self) -> pd.DataFrame:
-        return pd.read_parquet(self.root / "ctd_profiles.parquet")
+        """Readings as recorded, with NO_READING as missing."""
+        frame = pd.read_parquet(self.root / "ctd_profiles.parquet")
+        values = [c for c in frame.select_dtypes("number").columns if c not in ("cast_id", "depth")]
+        return frame.assign(**{c: frame[c].mask(frame[c] == NO_READING) for c in values})
 
 
 class Tools:
@@ -115,7 +120,7 @@ class Tools:
                 notes.append(f"'{place}' read as named area {area[0]} (approximate box {s}–{n}°N, {w}–{e}°E).")
             else:
                 hit = frame.site.str.contains(place, case=False, regex=False) | \
-                    frame.site_code.str.fullmatch(place, case=False)
+                    frame.site_code.str.fullmatch(re.escape(place), case=False)
                 frame = frame[hit]
                 notes.append(f"'{place}' matched against ANEMONE site names.")
         if date_from:

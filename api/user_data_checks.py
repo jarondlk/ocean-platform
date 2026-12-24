@@ -13,7 +13,8 @@ import re
 from statistics import median
 import unicodedata
 
-from api.user_data_layouts import CONTROL_NAME, FALSE, REQUIRED, TRUE, number as _number, read_detections, read_samples
+from api.user_data_layouts import (CONTROL_NAME, FALSE, MEASUREMENTS, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
+                                   read_profiles, read_samples, reading)
 
 MAX_TEXT = 300
 EXAMPLES = 5
@@ -25,8 +26,12 @@ MAX_NAMES_TEXT = 90_000
 MAX_SITES_TEXT = 20_000
 MAX_PLACES_TEXT = 12_000  # over 500 sites; any after that are only listed, not on the map
 FAR_KM = 50  # from the middle of its site: a bay can be wide, but a digit typed wrong moves a sample 100 km
-KINDS = {"edna": ("samples", "detections")}
+KINDS = {"edna": ("samples", "detections"), "ctd": ("profiles",)}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
+# What the sea can have; anything else is a mark for missing data, such as -999, or a fault. As for CTD casts.
+POSSIBLE = {"water_temp_c": (-3, 45), "salinity": (-0.5, 50)}
+EXCEL_ERRORS = {"#REF!", "#N/A", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!"}
+FIRST_YEAR = 1850  # before any water sample worth comparing: a year below it is mistyped
 TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
 DATE = re.compile(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?", re.I)
 
@@ -65,6 +70,12 @@ def _fitting(counts, limit):
     return kept
 
 
+def measured(record, name: str) -> float | None:
+    """The temperature or salinity in a sample's row, or None when there is none the sea can have."""
+    value, (low, high) = _number(record.get(name, "")), POSSIBLE[name]
+    return value if value is not None and low <= value <= high else None
+
+
 def place(points) -> list | None:
     """The middle of the coordinates written for a site, as for OCEAN's sites."""
     return [round(median(axis), 5) for axis in zip(*points)] or None
@@ -84,6 +95,8 @@ def parse_time(text: str, zone: str | None):
     if match is None:
         return None, "bad_date"
     year, _, month, day, hour, minute, second, offset = match.groups()
+    if int(year) < FIRST_YEAR:
+        return None, "bad_date"
     try:
         value = datetime(int(year), int(month), int(day), int(hour or 12), int(minute or 0), int(second or 0))
         if offset and offset.upper() != "Z":
@@ -113,11 +126,45 @@ def _required(report, file, row, record):
         elif len(value) > MAX_TEXT:
             report.add("too_long", file, column=name, row=row)
             good = False
+        elif value.upper() in EXCEL_ERRORS:
+            report.add("excel_error", file, column=name, row=row, value=value)
+            good = False
     return good
+
+
+def _coordinates(record, file, row, report):
+    """(lat, lon) when a row gives both and they can be true."""
+    lat, lon = record.get("lat", ""), record.get("lon", "")
+    if lat.casefold() in NO_VALUE and lon.casefold() in NO_VALUE:
+        return None
+    a, b = _number(lat), _number(lon)
+    if a is None or b is None or not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
+        return report.add("bad_coordinates", file, row=row, value=lat + ", " + lon)
+    return a, b
+
+
+def _list_sites(sites, points, lines, file, report):
+    """Keep the sites and the middle of each. `sites`: {name: how many samples or casts}; `lines`: the row of each of `points`."""
+    for name, spots in points.items():
+        middle = place(spots)
+        for row, spot in zip(lines[name], spots):
+            if _far(spot, middle):
+                report.add("far_from_site", file, level="warning", row=row, value=f"{spot[0]:g}, {spot[1]:g}, {name}")
+    # Sites with only controls have no rates.
+    wanted = [(name, n) for name, n in sites.items() if n]
+    report.sites = _fitting(((name, n) for name, n in wanted if not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
+    if left := len(wanted) - len(report.sites):
+        report.add("sites_not_listed", file, level="warning", count=left)
+    room = MAX_PLACES_TEXT
+    for name, _ in report.sites:
+        found = place(points.get(name, []))
+        room -= len(json.dumps(found)) + 1
+        report.places.append(found if room >= 0 else None)
 
 
 def _samples(table, zone, report, now):
     known, first, last, sites, controls, placed, points, lines = {}, None, None, {}, 0, 0, {}, {}
+    timed, untimed = False, []
     for row, record in table:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
@@ -134,19 +181,22 @@ def _samples(table, zone, report, now):
                 report.add("future_date", file, column="collected_at", row=row, value=when)
             else:
                 first, last = min(first or time, time), max(last or time, time)
-        lat, lon = record.get("lat", ""), record.get("lon", "")
-        if lat or lon:
-            a, b = _number(lat), _number(lon)
-            if a is None or b is None or not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
-                report.add("bad_coordinates", file, row=row, value=lat + ", " + lon)
-            else:
-                placed += 1
-                if record.get("is_control", "").lower() not in TRUE:
-                    points.setdefault(record.get("site"), []).append((a, b))
-                    lines.setdefault(record.get("site"), []).append(row)
+                if re.search(r"\d[T ]\s*\d|[:：時]", when):
+                    timed = True
+                else:
+                    untimed.append((row, when))
+        if spot := _coordinates(record, file, row, report):
+            placed += 1
+            if record.get("is_control", "").lower() not in TRUE:
+                points.setdefault(record.get("site"), []).append(spot)
+                lines.setdefault(record.get("site"), []).append(row)
         for name in NUMBERS:
-            if record.get(name) and _number(record[name]) is None:
-                report.add("bad_number", file, column=name, row=row, value=record[name])
+            if (text := record.get(name, "")).casefold() in NO_VALUE:
+                continue
+            if _number(text) is None:
+                report.add("bad_number", file, column=name, row=row, value=text)
+            elif name in POSSIBLE and measured(record, name) is None:
+                report.add("impossible_value", file, level="warning", column=name, row=row, value=text)
         flag = record.get("is_control", "").lower()
         if flag not in TRUE | FALSE:
             report.add("bad_flag", file, column="is_control", row=row, value=flag)
@@ -159,20 +209,11 @@ def _samples(table, zone, report, now):
             report.add("maybe_control", file, level="warning", row=row, value=identifier)
         if good:
             sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
-    for name, spots in points.items():
-        middle = place(spots)
-        for row, spot in zip(lines[name], spots):
-            if _far(spot, middle):
-                report.add("far_from_site", "samples", level="warning", row=row, value=f"{spot[0]:g}, {spot[1]:g}, {name}")
+    for row, when in untimed if timed else []:
+        report.add("read_as_midday", "samples", level="note", row=row, value=when)
     report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
         first=first.date().isoformat() if first else None, last=last.date().isoformat() if last else None)
-    # A site name with line breaks can't be part of an address; sites with only controls have no rates.
-    report.sites = _fitting(((name, n) for name, n in sites.items() if n and not any(ord(c) < 32 for c in name)), MAX_SITES_TEXT)
-    room = MAX_PLACES_TEXT
-    for name, _ in report.sites:
-        found = place(points.get(name, []))
-        room -= len(json.dumps(found)) + 1
-        report.places.append(found if room >= 0 else None)
+    _list_sites(sites, points, lines, "samples", report)
     return known
 
 
@@ -206,16 +247,106 @@ def _detections(table, samples, report):
             report.add("no_empty_samples", "samples", level="warning")
 
 
-def check(kind: str, files: dict[str, bytes], zone: str | None = None, *, now: datetime | None = None) -> dict:
-    """Check every file of a dataset together. `ok` is false while anything must be fixed or is missing."""
+def written_day(time: datetime, zone: str | None) -> str:
+    """The day of a cast in the time zone the person chose, so that a morning cast in Japan keeps its date."""
+    return (time + TIME_ZONES.get(zone, timedelta(0))).date().isoformat()
+
+
+def _profiles(table, stated, zone, units, report, now):
+    file, casts, stations, points, lines, times = "profiles", {}, {}, {}, {}, {}
+    measured = {name: stated[name][1] if stated[name][1] is not None else units.get(name) for name in MEASUREMENTS if name in stated}
+    counts, impossible, deepest = dict.fromkeys(measured, 0), dict.fromkeys(measured, 0), None
+    for name, unit in measured.items():
+        if unit not in MEASUREMENTS[name]:
+            measured[name] = None
+            report.add("needs_unit", file, column=stated[name][0], to=name)
+    for row, record in table:
+        good = _required(report, file, row, record)
+        cast, station, when = record["cast_id"], record["station"], record["date"]
+        if when and when not in times:
+            times[when] = parse_time(when, zone)
+        time, why = times.get(when, (None, None))
+        if why:
+            report.add(why, file, column="date", row=row, value=when)
+        elif time and time > now + timedelta(days=1):
+            report.add("future_date", file, column="date", row=row, value=when)
+            time = None
+        depth = _number(record["depth_m"]) if record["depth_m"] else None
+        if record["depth_m"] and depth is None:
+            report.add("bad_number", file, column="depth_m", row=row, value=record["depth_m"])
+        elif depth is not None and depth < 0:
+            report.add("negative_depth", file, column="depth_m", row=row, value=record["depth_m"])
+        elif depth is not None and depth > MEASUREMENTS["depth_m"]["m"][2]:
+            report.add("too_deep", file, column="depth_m", row=row, value=record["depth_m"])
+        elif depth is not None:
+            counts["depth_m"] += 1
+            deepest = max(deepest or 0, depth)
+        for name, unit in measured.items():
+            text = record.get(name, "")
+            if name == "depth_m" or text.casefold() in NO_VALUE:
+                continue
+            value = _number(text)
+            if value is None:
+                report.add("bad_number", file, column=stated[name][0], row=row, value=text)
+                continue
+            counts[name] += 1
+            if unit is not None and reading(text, name, unit) is None:
+                impossible[name] += 1
+                report.add("impossible_value", file, level="warning", column=stated[name][0], row=row, value=text)
+        spot = _coordinates(record, file, row, report)
+        if not cast or not station:
+            continue
+        known = casts.setdefault(cast, {"station": station, "first": time, "last": time, "depths": set(), "placed": False})
+        if known["station"] != station:
+            report.add("cast_two_stations", file, column="cast_id", row=row, value=f"{cast}: {known['station']}, {station}")
+        if time:
+            known["first"], known["last"] = min(known["first"] or time, time), max(known["last"] or time, time)
+            # A cast may pass midnight, but takes less than a day; a date without a time is midday.
+            if known["last"] - known["first"] >= timedelta(days=1):
+                report.add("cast_two_dates", file, column="cast_id", row=row, value=f"{cast}: {when}")
+        if depth is not None:
+            if depth in known["depths"]:
+                report.add("duplicate_depth", file, level="warning", row=row, value=f"{cast}: {record['depth_m']}")
+            known["depths"].add(depth)
+        if spot and (not known["placed"] or known["placed"] != spot):
+            known["placed"] = spot
+            points.setdefault(station, []).append(spot)
+            lines.setdefault(station, []).append(row)
+        if good:
+            stations.setdefault(station, set()).add(cast)
+    for name, count in impossible.items():
+        if count * 2 > counts[name]:  # not a few faults: the unit, or the column, must be another
+            report.add("unit_does_not_fit", file, column=stated[name][0], to=measured[name], count=count)
+    for name, count in counts.items():
+        if not count and name != "depth_m":
+            report.add("empty_column", file, level="warning", column=stated[name][0])
+    days = [written_day(time, zone) for cast in casts.values() for time in (cast["first"], cast["last"]) if time]
+    report.summary.update(casts=len(casts), stations=len({cast["station"] for cast in casts.values()}), depths=len(table), max_depth=deepest,
+        with_coordinates=sum(bool(cast["placed"]) for cast in casts.values()), first=min(days, default=None), last=max(days, default=None),
+        measurements=[{"name": name, "column": stated[name][0][:60], "unit": unit, "values": counts[name], "stated": stated[name][1] is not None,
+                       **({} if stated[name][1] is not None else {"options": list(MEASUREMENTS[name])})}
+                      for name, unit in measured.items()])
+    _list_sites({station: len(ids) for station, ids in stations.items()}, points, lines, file, report)
+
+
+def check(kind: str, files: dict[str, bytes], zone: str | None = None, units: dict[str, str] | None = None, *, now: datetime | None = None) -> dict:
+    """Check every file of a dataset together. `ok` is false while anything must be fixed or is missing.
+
+    `units`: what the person chose for CTD columns whose name states no unit.
+    """
     if kind not in KINDS:
         raise ValueError("Unknown dataset type")
     report = _Report()
     for file in KINDS[kind]:
         if file not in files:
             report.add("missing_file", file)
+    now = now or datetime.now(timezone.utc)
+    if kind == "ctd":
+        if "profiles" in files and (read := read_profiles(files["profiles"], report)):
+            _profiles(*read, zone, units or {}, report, now)
+        return report.result()
     table = read_samples(files["samples"], report) if "samples" in files else None
-    samples = _samples(table, zone, report, now or datetime.now(timezone.utc)) if table else None
+    samples = _samples(table, zone, report, now) if table else None
     found = read_detections(files["detections"], set(samples) if samples else None, report) if "detections" in files else None
     if found:
         records, covered = found

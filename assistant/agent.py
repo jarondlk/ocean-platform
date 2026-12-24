@@ -154,7 +154,9 @@ class Assistant:
                 try:
                     result = functions[call.name](**args) if call.name in functions else {"error": "unknown tool"}
                 except Exception as error:  # a bad argument is reported back, not raised
-                    result = {"error": f"{type(error).__name__}: {error}"}
+                    # The text of any other error could quote a query, an account or a path.
+                    plain = isinstance(error, (TypeError, ValueError, LookupError))
+                    result = {"error": f"{type(error).__name__}: {error}" if plain else type(error).__name__}
                 if own and call.name in own.functions:
                     # The overview is often read only to learn what there is; its map is for answers that used nothing else.
                     (overview if call.name == "my_datasets" else figures).extend(charts.build_own(call.name, args, result, own))

@@ -3,16 +3,26 @@ import type { Locale } from "./model.ts";
 import { mySiteId, parseSite, type EdnaSitePage, type OwnTaxon } from "./edna-model.ts";
 import templates from "./my-data-templates.json" with { type: "json" };
 
-export type Role = "samples" | "detections";
-export const ROLES: readonly Role[] = ["samples", "detections"];
+export type Kind = "edna" | "ctd";
+export type Role = "samples" | "detections" | "profiles";
+/** The files each type of dataset has. */
+export const ROLES: Readonly<Record<Kind, readonly Role[]>> = { edna: ["samples", "detections"], ctd: ["profiles"] };
 export const TEMPLATES: Readonly<Record<Role, string>> = templates;
 export type Problem = { code: string; level: "error" | "warning" | "note"; file: Role; column?: string; to?: string; count: number; examples: { row: number; value?: string }[] };
 export type Summary = { samples?: number; sites?: number; controls?: number; with_coordinates?: number; first?: string | null; last?: string | null;
-  detections?: number; taxa?: number; reads?: number; samples_without_detections?: number };
+  detections?: number; taxa?: number; reads?: number; samples_without_detections?: number;
+  casts?: number; stations?: number; depths?: number; max_depth?: number | null; measurements?: Measurement[] };
+/** One measured column of a CTD file. `stated`: its name says the unit; otherwise the person chooses from `options`. */
+export type Measurement = { name: string; column: string; unit: string | null; stated: boolean; values: number; options?: string[] };
+export type Units = Record<string, string | null>;
+export type Cast = { key: string; cast: string; station: string; date: string | null; lat: number | null; lon: number | null; depths: number; max_depth: number };
+/** `every`: only each nth depth is given, for casts with more depths than a chart can show. */
+export type Profile = Cast & { every: number; depthsAt: number[]; measurements: { name: string; unit: string | null; values: (number | null)[] }[] };
+export type Casts = { casts: Cast[]; total: number; profile: Profile };
 export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
 /** Satellite temperatures looked up so far, in samples. `later`: days too recent for the satellite product. */
 export type Satellite = { total: number; done: number; found: number; later: number };
-export type DatasetRow = { id: string; name: string; kind: "edna"; status: "draft" | "ready" | "off"; /** Whether Ask OCEAN may use it. */ chat?: boolean; /** Null until the person asks for it. */ satellite?: Satellite | null; version: number; created: string; updated: string; summary: Summary; bytes: number };
+export type DatasetRow = { id: string; name: string; kind: Kind; status: "draft" | "ready" | "off"; /** Whether Ask OCEAN may use it. */ chat?: boolean; /** Null until the person asks for it. */ satellite?: Satellite | null; version: number; created: string; updated: string; summary: Summary; bytes: number };
 export type KnownName = { name: string; rank: string; family: string | null };
 /** One name from the file. `match` is the OCEAN name in use; `suggestion` is a close one that needs the person's answer. */
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
@@ -49,12 +59,12 @@ const dataset = (value: any): Dataset | undefined => value.dataset && typeof val
 export function createMyDataClient(fetcher: Fetcher) {
   return {
     list: () => call<Listing>(fetcher, "list", {}, v => Array.isArray(v.datasets) && v.usage && v.limits ? v : undefined),
-    create: (name: string) => call(fetcher, "create", { name, kind: "edna" }, dataset),
+    create: (name: string, kind: Kind = "edna") => call(fetcher, "create", { name, kind }, dataset),
     get: (id: string) => call(fetcher, "get", { id }, dataset),
     upload: (id: string, role: Role, filename: string, content: string, replace = false) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content, ...(replace ? { replace } : {}) }, dataset),
     /** Check the waiting files again with a time zone, put them in place of the saved ones, or drop them. */
-    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"]) => call(fetcher, "replace", { id, action, ...(action === "check" ? { time_zone: time_zone ?? null } : {}) }, dataset),
-    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean }) => call(fetcher, "update", { id, ...change }, dataset),
+    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"], units?: Units) => call(fetcher, "replace", { id, action, ...(action === "check" ? { time_zone: time_zone ?? null, ...(units ? { units } : {}) } : {}) }, dataset),
+    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean; units?: Units }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
     sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
     site: (id: string, key: string) => call<EdnaSitePage>(fetcher, "site", { id, key }, v => {
@@ -63,6 +73,11 @@ export function createMyDataClient(fetcher: Fetcher) {
     }),
     satellite: (id: string, on: boolean, version?: number) => call(fetcher, "satellite", { id, on, ...(version ? { version } : {}) }, dataset),
     taxon: (name: string) => call<OwnTaxon[]>(fetcher, "taxon", { name }, v => v.name === name && Array.isArray(v.datasets) ? v.datasets : undefined),
+    /** A CTD dataset's casts, with the profile of one: the first unless `key` says which. */
+    casts: (id: string, key?: string) => call<Casts>(fetcher, "casts", { id, ...(key ? { key } : {}) }, v => {
+      const p = v.profile, lists = p && Array.isArray(p.depth_values) && Array.isArray(p.measurements);
+      return Array.isArray(v.casts) && lists ? { casts: v.casts, total: v.total, profile: { ...p, depthsAt: p.depth_values } } : undefined;
+    }),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };
 }
@@ -89,17 +104,27 @@ export function placeFrom(search: string): Place {
 export function fileSize(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
-export const roleName = (role: Role, locale: Locale) => role === "samples" ? say(locale, "Samples", "試料") : say(locale, "Detections", "検出");
+export const roleName = (role: Role, locale: Locale) => role === "samples" ? say(locale, "Samples", "試料") : role === "detections" ? say(locale, "Detections", "検出") : say(locale, "Profiles", "鉛直プロファイル");
+export const kindName = (kind: Kind, locale: Locale) => kind === "ctd" ? say(locale, "CTD depth profiles", "CTDの鉛直プロファイル") : say(locale, "eDNA samples and detections", "環境DNAの試料と検出");
+const MEASURED: Record<string, [string, string]> = { depth_m: ["Depth", "水深"], temperature: ["Temperature", "水温"], salinity: ["Salinity", "塩分"], oxygen: ["Dissolved oxygen", "溶存酸素"],
+  oxygen_saturation: ["Oxygen saturation", "酸素飽和度"], chlorophyll: ["Chlorophyll", "クロロフィル"], turbidity: ["Turbidity", "濁度"], density: ["Density", "密度"], sigma_t: ["Sigma-t", "シグマt（σt）"], ph: ["pH", "pH"] };
+/** A measurement in words; the template's other column names stay as they are. */
+export const measurementName = (name: string, locale: Locale) => MEASURED[name]?.[locale === "en" ? 0 : 1] ?? name;
 
 const n = (count: number, one: string, many: string) => count === 1 ? one : many.replace("#", count.toLocaleString("en"));
 /** One problem from the check, in plain words. An unknown code still says something useful. */
 export function problemText(problem: Problem, locale: Locale): string {
-  const { code, count, column = "" } = problem, c = count.toLocaleString("en");
+  const { code, count, column = "" } = problem, to = measurementName(problem.to ?? "", locale), c = count.toLocaleString("en");
   const rows = n(count, "1 row", "# rows");
   const text: Record<string, [string, string]> = {
     missing_file: ["This file hasn't been added yet.", "このファイルはまだ追加されていません。"],
     excel_file: ["This is an Excel file. In Excel, save it as CSV and choose that file.", "Excelファイルです。ExcelでCSV形式で保存し、そのファイルを選んでください。"],
     unreadable: ["This file couldn't be read as a table. Save it as CSV (UTF-8) and try again.", "表として読み取れませんでした。CSV（UTF-8）で保存して、もう一度お試しください。"],
+    open_quote: ["A quotation mark (\") in this row is never closed, so the rows after it can't be told apart. Remove it, or close it.", "この行の引用符（\"）が閉じられていないため、以降の行を区別できません。引用符を削除するか、閉じてください。"],
+    excel_error: [`“${column}” holds an Excel error instead of a value in ${rows}. Correct the cell in Excel and save again.`, `「${column}」にExcelのエラー値がある行：${c}行。Excelでセルを直して保存し直してください。`],
+    read_as_encoding: [`Read as ${to} text. If names look wrong, save the file as CSV (UTF-8).`, `文字コードを${to}として読み取りました。名前が正しく表示されない場合は、CSV（UTF-8）で保存し直してください。`],
+    read_as_midday: [`${rows} without a time of day, read as midday.`, `時刻がないため正午として読み取った行：${c}行`],
+    sites_not_listed: [`There are too many sites to list them all: ${n(count, "1 is", "# are")} left out of the site lists and the map. Their samples still count.`, `地点が多すぎるため、地点の一覧と地図に含まれない地点：${c}地点。試料は集計に含まれます。`],
     no_rows: ["This file has no rows below its column names.", "列名の下にデータの行がありません。"],
     too_many_rows: ["This file has more than 300,000 rows. Split it into smaller datasets.", "30万行を超えています。複数のデータセットに分けてください。"],
     too_many_columns: ["This file has too many columns: up to 60, or 3,000 when each sample or species has its own column.", "列が多すぎます。上限は60列、試料または種ごとに列がある表では3,000列です。"],
@@ -112,9 +137,20 @@ export function problemText(problem: Problem, locale: Locale): string {
     duplicate_sample: [`${rows} repeating a sample_id. Each sample needs its own.`, `sample_idが重複している行：${c}行。試料ごとに異なるIDが必要です。`],
     bad_date: [`${rows} with a date that couldn't be read. Write dates like 2024-06-01 09:30.`, `日時を読み取れない行：${c}行。2024-06-01 09:30 のように書いてください。`],
     future_date: [`${rows} with a date in the future.`, `未来の日付の行：${c}行`],
-    needs_time_zone: ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
+    needs_time_zone: problem.file === "profiles" ? ["Choose the time zone of the cast times.", "観測時刻のタイムゾーンを選んでください。"] : ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
-    far_from_site: [`${rows} more than 50 km from the other samples of the same site. Check the coordinates and the site name.`, `同じ地点のほかの試料から50 km以上離れている行：${c}行。座標と地点名を確認してください。`],
+    needs_unit: [`Choose the unit of “${column}”.`, `「${column}」の単位を選んでください。`],
+    unknown_unit: [`The unit in “${column}” isn't one OCEAN knows, so this column isn't used.`, `「${column}」の単位に対応していないため、この列は使用されません。`],
+    no_measurements: ["No column holds a measurement OCEAN knows, such as temperature_c or salinity_psu.", "temperature_c や salinity_psu など、OCEANが対応する測定項目の列がありません。"],
+    empty_column: [`The column “${column}” has no values.`, `「${column}」列に値がありません。`],
+    negative_depth: [`${rows} with a negative depth. Write depths below the surface as positive numbers, and remove rows measured in the air.`, `水深が負の値の行：${c}行。海面からの深さを正の数で書き、空気中で測定した行は削除してください。`],
+    too_deep: [`${rows} deeper than 11,000 m, the deepest place in the sea.`, `海の最深部である11,000 mより深い行：${c}行`],
+    impossible_value: [`“${column}” has ${n(count, "1 value", "# values")} the sea can't have, such as a marker for missing data. Left out of the charts.`, `「${column}」に海ではありえない値が${c}件あります（欠測を示す値など）。グラフには表示しません。`],
+    unit_does_not_fit: [`Most values of “${column}” are impossible in its unit. Check the unit and the column.`, `「${column}」の値の多くが、この単位ではありえない値です。単位と列を確認してください。`],
+    cast_two_stations: [`${rows} where one cast_id is at two stations. Each cast needs its own cast_id.`, `同じcast_idが2つの観測点にある行：${c}行。観測ごとに異なるcast_idが必要です。`],
+    cast_two_dates: [`${rows} where one cast_id is on different days. Each cast needs its own cast_id.`, `同じcast_idが異なる日にある行：${c}行。観測ごとに異なるcast_idが必要です。`],
+    duplicate_depth: [`${rows} repeating a depth of the same cast. All are kept. If two casts share a cast_id, give each its own.`, `同じ観測で水深が重複している行：${c}行。すべて残します。2回の観測が同じcast_idの場合は、それぞれ別のIDにしてください。`],
+    far_from_site: problem.file === "profiles" ? [`${rows} more than 50 km from the station's other casts. Check the coordinates and the station name.`, `同じ観測点のほかの観測から50 km以上離れている行：${c}行。座標と観測点名を確認してください。`] : [`${rows} more than 50 km from the other samples of the same site. Check the coordinates and the site name.`, `同じ地点のほかの試料から50 km以上離れている行：${c}行。座標と地点名を確認してください。`],
     bad_number: [`“${column}” isn't a number in ${rows}.`, `「${column}」が数値ではない行：${c}行`],
     bad_flag: [`${rows} where is_control isn't yes or no.`, `is_controlが yes / no ではない行：${c}行`],
     unknown_sample: [`${rows} with a sample_id that isn't in the samples file.`, `試料ファイルにないsample_idの行：${c}行`],
@@ -133,7 +169,7 @@ export function problemText(problem: Problem, locale: Locale): string {
     sample_not_covered: [`${n(count, "1 sample has", "# samples have")} no column or row in the detections file, so ${count === 1 ? "it counts" : "they count"} as having no detections. Check that this is right.`, `検出ファイルに列または行がない試料：${c}件。検出なしとして数えます。正しいか確認してください。`],
     title_row: ["Text above the column names was skipped.", "列名より上の行は読み飛ばしました。"],
     total_row: ["Rows of totals were left out.", "合計の行は除外しました。"],
-    read_as: [`“${column}” was read as ${problem.to}.`, `「${column}」を${problem.to}として読み取りました。`],
+    read_as: [`“${column}” was read as ${to}.`, `「${column}」を${to}として読み取りました。`],
     read_as_control: [`${n(count, "1 sample was read as a control", "# samples were read as controls")} from the sample type.`, `試料の種類から対照として読み取った試料：${c}件`],
     wide_table: [`Read as a table with one column per sample (${c}).`, `試料ごとに1列の表として読み取りました（${c}列）。`],
     matrix_table: [`Read as a table with one column per species (${c}).`, `種ごとに1列の表として読み取りました（${c}列）。`],

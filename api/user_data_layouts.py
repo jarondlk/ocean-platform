@@ -1,4 +1,4 @@
-"""Read a person's two tables, whatever common layout they are in, into the template's columns.
+"""Read a person's tables, whatever common layout they are in, into the template's columns.
 
 Accepted besides the template: other usual column names (English, Japanese, Darwin Core), species as
 rows with samples as columns, samples as rows with species as columns, one column per taxonomic rank,
@@ -16,7 +16,9 @@ import unicodedata
 MAX_ROWS = 300_000
 MAX_COLUMNS = 60
 MAX_WIDE = 3_000  # a table with samples (or species) as columns
-REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads")}
+MAX_CELLS = 20_000  # in one line; Excel itself writes up to 16,384, most of them empty
+REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads"),
+            "profiles": ("cast_id", "station", "date", "depth_m")}
 # Column names as `_plain` writes them. The first one present is used; the template's own name always comes first.
 SAMPLE_ID = ("sampleid", "sample", "samplename", "sampname", "eventid", "materialsampleid",
              "試料番号", "試料id", "試料名", "試料", "サンプル番号", "サンプルid", "サンプル名", "サンプル", "検体番号")
@@ -57,7 +59,12 @@ QUIET = {"", *NAMES["detections"]["variant"], "domain", "kingdom", "superkingdom
 TOTALS = {"total", "sum", "grandtotal", "subtotal", "totalreads", "合計", "計", "総計", "小計", "総リード数"}
 # Numbers a table of samples may carry beside the fish.
 MEASURES = {"ph", "depth", "depthm", "turbidity", "conductivity", "do", "dissolvedoxygen", "chlorophyll", "chla", "year", "month", "day",
-            "richness", "shannon", "simpson", "水深", "年", "月", "日"}
+            "richness", "shannon", "simpson", "evenness", "chao1", "観測種数", "水深", "年", "月", "日",
+            "temp", "temperature", "watertemp", "watertemperature", "airtemp", "airtemperature", "気温", "水温", "海水温",
+            "replicate", "replicates", "rep", "pcrreplicate", "pcrreplicates", "反復", "反復数", "run", "plate", "lane", "hour", "week", "no", "number", "番号",
+            "volume", "volumel", "volumeml", "volumefiltered", "filteredvolume", "filtervolume", "samplevolume", "ろ過量", "濾過量", "採水量",
+            "nitrate", "nitrite", "phosphate", "silicate", "ammonium", "secchi", "secchidepth", "transparency", "透明度",
+            "concentration", "dnaconcentration", "dnaconc", "distance", "distancekm", "sequencingdepth", "librarysize", "readcount", "reads", "asvs", "otus", "asvcount", "otucount"}
 TRUE, FALSE = {"true", "yes", "1", "y", "はい"}, {"", "false", "no", "0", "n", "いいえ"}
 CONTROL_NAME = re.compile(r"(?<![a-z])(?:nc|ntc|blank|neg|negative|ctrl|control)(?![a-z])|陰性|ブランク|対照", re.I)
 TYPE_COLUMNS = {"sampletype", "試料区分", "試料種別"}
@@ -85,26 +92,78 @@ def _is_unnamed(text: str) -> bool:
     return re.sub(r"\s", "", text).casefold() in UNNAMED
 
 
+class _Broken(csv.Error):
+    """A fault that stops the reading, with the code that explains it."""
+
+    def __init__(self, code, row):
+        super().__init__(code)
+        self.code, self.row = code, row
+
+
+def _stopped(error, file, report):
+    if isinstance(error, _Broken):
+        return report.add(error.code, file, row=error.row)
+    return report.add("unreadable", file)
+
+
+def _older_encoding(content: bytes) -> tuple[str, ...]:
+    """The encodings to try for text that isn't UTF-8, the likeliest first. Shift-JIS accepts nearly any bytes, so it can't be tried blindly."""
+    if re.search(rb"[\x80-\x9f]", content):  # the first byte of kana and of all usual kanji in Shift-JIS
+        return "cp932", "cp1252"
+    # Accented letters stand alone or in twos inside a word; a degree sign or "µ" stands alone.
+    if re.search(rb"[A-Za-z][\xc0-\xff]{1,2}(?:[A-Za-z]|\b)|(?<![\x80-\xff])[\xc0-\xff][a-z]", content) or set(re.findall(rb"[\x80-\xff]", content)) <= {b"\xb0", b"\xb5"}:
+        return "cp1252", "cp932"
+    return "euc_jp", "cp932", "cp1252"
+
+
+ENCODING_NAMES = {"cp932": "Shift-JIS", "euc_jp": "EUC-JP", "cp1252": "Windows-1252"}
+
+
 def _decode(content: bytes, file: str, report):
     if content[:4] == b"PK\x03\x04" or content[:4] == b"\xd0\xcf\x11\xe0":
         return report.add("excel_file", file)
-    for encoding in ("utf-8-sig", "cp932"):
+    if b"\x00" in content:
+        return report.add("unreadable", file)
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    for encoding in _older_encoding(content):
         try:
             text = content.decode(encoding)
-            break
         except UnicodeDecodeError:
             continue
-    else:
-        return report.add("unreadable", file)
-    return report.add("unreadable", file) if "\x00" in text else text
+        report.add("read_as_encoding", file, level="note", to=ENCODING_NAMES[encoding])
+        return text
+    return report.add("unreadable", file)
 
 
 def _grid(text: str):
-    """Rows with something in them, as (line in the file, cells)."""
+    """Rows with something in them, as (line in the file, cells).
+
+    A quotation mark that is never closed takes the rows after it into one cell. That is refused: the lost
+    samples would make every rate wrong.
+    """
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",")
+    mark, ended = "\t" if tabs else ",", False
+
+    def lines():
+        nonlocal ended
+        for number, line in enumerate(io.StringIO(text, newline=""), 1):
+            if len(line) > MAX_CELLS and line.count(mark) > MAX_CELLS:
+                raise _Broken("too_many_columns", number)
+            yield line
+        ended = True
+
+    reader, width, last = csv.reader(lines(), delimiter=mark), 2, 0
     for cells in reader:
+        first, last = last + 1, reader.line_num
+        # The reader asks for a line after the last one only when a quotation mark is still open.
+        if ended or last > first and any("\n" in cell or "\r" in cell for cell in cells) and any(
+                cell.count(mark) >= width - 1 and ("\n" in cell or "\r" in cell) for cell in cells):
+            raise _Broken("open_quote", first)
+        width = max(width, len(cells))
         if any(cell.strip() for cell in cells) and not cells[0].startswith("#q2:"):
             yield reader.line_num, cells
 
@@ -127,8 +186,8 @@ def _open(content: bytes, file: str, report):
             while header and not header[-1]:
                 header.pop()
             return header, rows
-    except csv.Error:
-        return report.add("unreadable", file)
+    except csv.Error as error:
+        return _stopped(error, file, report)
     if titles:  # a table with a single column
         return [cell.strip() for cell in titles[0][1]], iter(titles[1:])
     return report.add("no_rows", file)
@@ -171,7 +230,12 @@ def _records(rows, header, columns, file, report):
             return
         if any(cell.strip() for cell in cells[len(header):]):
             report.add("extra_cells", file, row=line)
-        yield line, {target: cells[at].strip() if at < len(cells) else "" for target, at in columns.items()}
+        yield line, {target: _cell(cells[at]) if at < len(cells) else "" for target, at in columns.items()}
+
+
+def _cell(text: str) -> str:
+    text = text.strip()
+    return re.sub(r"\s*[\r\n]+\s*", " ", text) if "\n" in text or "\r" in text else text
 
 
 def _usable(header, columns, file, report, width=MAX_COLUMNS):
@@ -196,8 +260,8 @@ def read_samples(content: bytes, report):
         _explain(header, columns, "samples", report)
     try:
         table = list(_records(rows, header, columns, "samples", report))
-    except csv.Error:
-        return report.add("unreadable", "samples")
+    except csv.Error as error:
+        return _stopped(error, "samples", report)
     if not table:
         return report.add("no_rows", "samples")
     if missing or not good:
@@ -244,9 +308,11 @@ def taxon_name(record) -> str:
 
 
 def _amounts(cells, positions):
-    """The cells that hold something other than zero."""
+    """The cells that hold something other than zero. `positions` go up, so a short row costs little."""
     for at in positions:
-        text = cells[at].strip() if at < len(cells) else ""
+        if at >= len(cells):
+            return
+        text = cells[at].strip()
         if text not in ("", "0", "-") and text.upper() != "NA" and number(text) != 0:
             yield at, text
 
@@ -271,8 +337,9 @@ def _wide(header, rows, columns, known, report):
             report.add("total_row", file, level="note", row=line)
             continue
         for at in others:
-            value = cells[at].strip() if at < len(cells) else ""
-            if value:
+            if at >= len(cells):
+                break
+            if value := cells[at].strip():
                 (numeric if number(value) is not None else text).add(at)
         name = taxon_name(record)
         if not name:
@@ -318,7 +385,7 @@ def _matrix(header, rows, at_sample, report):
     """Samples as rows, species as columns."""
     file, cells_of, holds, count = "detections", [], {}, 0
     known = {name for names in NAMES["samples"].values() for name in names} | QUIET | TOTALS | MEASURES
-    species = [at for at in range(len(header)) if at != at_sample and _plain(header[at]) not in known]
+    species = [at for at in range(len(header)) if at != at_sample and _plain(header[at]) not in known and _measured(header[at]) is None]
     covered = set()
     for line, cells in rows:
         count += 1
@@ -328,7 +395,9 @@ def _matrix(header, rows, at_sample, report):
             continue
         covered.add(sample)
         for at in species:
-            if at < len(cells) and cells[at].strip() and number(cells[at]) is not None:
+            if at >= len(cells):
+                break
+            if cells[at].strip() and number(cells[at]) is not None:
                 holds[at] = True
         cells_of += [(line, sample, at, value) for at, value in _amounts(cells, species)]
         if len(cells_of) > MAX_ROWS:
@@ -423,8 +492,136 @@ def read_detections(content: bytes, known, report):
                 report.add("unnamed_rows", file, level="warning", row=line)
                 continue
             table.append((line, record))
-    except csv.Error:
-        return report.add("unreadable", file)
+    except csv.Error as error:
+        return _stopped(error, file, report)
     if not count:
         return report.add("no_rows", file)
     return None if missing or not good else (_add_variants(table, report), None)
+
+
+# ---- CTD profiles: one row per depth ----
+
+# What a cast may hold, with the units OCEAN can show and the spellings that state each in a column name (as `_bare` writes
+# them), and the values the sea and the instruments can give: anything outside is a gap marker or a fault. A little below zero is normal noise.
+MEASUREMENTS = {
+    "depth_m": {"m": (("m", "meter", "meters", "metre", "metres"), 0, 11_000)},
+    "temperature": {"°C": (("c", "degc", "celsius", "度"), -3, 45)},
+    "salinity": {"PSU": (("psu", "pss", "pss78"), -0.5, 50), "g/kg": (("gkg", "gkg1"), -0.5, 50), "‰": (("‰", "ppt"), -0.5, 50)},
+    "oxygen": {"mg/L": (("mgl", "mgl1"), -1, 30), "mL/L": (("mll", "mll1"), -1, 21), "µmol/L": (("umoll", "umoll1", "um"), -30, 950),
+               "µmol/kg": (("umolkg", "umolkg1"), -30, 950), "%": ((), -5, 400)},
+    "oxygen_saturation": {"%": (("%", "percent", "%sat", "sat%", "%saturation"), -5, 400)},
+    "chlorophyll": {"µg/L": (("ugl", "ugl1"), -5, 1000), "mg/m³": (("mgm3",), -5, 1000), "ppb": (("ppb",), -5, 1000), "RFU": (("rfu",), -5, 10_000)},
+    "turbidity": {"FTU": (("ftu",), -10, 10_000), "NTU": (("ntu",), -10, 10_000), "FNU": (("fnu",), -10, 10_000), "ppm": (("ppm",), -10, 10_000)},
+    "density": {"kg/m³": (("kgm3",), 950, 1100), "g/cm³": (("gcm3",), 0.95, 1.1)},
+    "sigma_t": {"kg/m³": (("kgm3",), -10, 80)},
+    "ph": {"": ((), 0, 14)},  # has no unit
+}
+# Usual names, best first. Everything in CTD_ALIAS_MAP (preprocessing/common.py) for these is here too (tested).
+_OXYGEN = ("do", "dissolvedoxygen", "oxygen", "o2", "溶存酸素", "溶存酸素量", "溶存酸素濃度")
+MEASURED_AS = {
+    "depth_m": ("depth", "waterdepth", "水深", "深度"),
+    "temperature": ("temperature", "temp", "watertemperature", "watertemp", "水温", "海水温"),
+    "salinity": ("salinity", "sal", "practicalsalinity", "塩分", "塩分濃度"),
+    "oxygen": _OXYGEN,
+    "oxygen_saturation": ("oxygensaturation", "dosaturation", "dosat", "o2saturation", "酸素飽和度", "溶存酸素飽和度"),
+    "chlorophyll": ("chla", "chlorophylla", "chl", "chlorophyll", "クロロフィルa", "クロロフィル", "chlflu", "chlorophyllfluorescence", "クロロフィル蛍光"),
+    "turbidity": ("turbidity", "turb", "濁度"),
+    "density": ("density", "waterdensity", "seawaterdensity", "密度", "海水密度"),
+    "sigma_t": ("sigmat", "σt", "シグマt"),
+    "ph": ("ph",),
+}
+NAMES["profiles"] = {
+    "cast_id": ("castid", "cast", "castno", "castnumber", "castname", "profileid", "sampleid", "label", "キャスト", "キャスト番号", "キャストid", "観測番号"),
+    "station": ("station", "stationname", "stationid", "stationno", "stn", "観測点", "観測点名", "測点", "測点名", "定点") + NAMES["samples"]["site"],
+    "date": ("date", "ctddate", "datetime", "castdate", "観測日", "観測日時", "測定日", "測定日時") + NAMES["samples"]["collected_at"],
+    "time": ("time", "casttime", "観測時刻", "測定時刻", "時刻"),
+    "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
+}
+NO_VALUE = {"", "na", "n/a", "nan", "null", "none", "-", "--"}
+
+
+def _bare(text: str) -> str:
+    """A column name as letters and digits only, so that "DO (mg/L)", "DO_mgL" and "do mg l-1" start alike."""
+    return re.sub(r"[\s_\-.#:/()\[\]{}°^*,]+", "", unicodedata.normalize("NFKC", text).casefold()).replace("μ", "u")
+
+
+def _measured(name: str):
+    """(measurement, how usual the name is, the unit the name states or None), or None. "?" stands for a unit OCEAN doesn't know."""
+    text = _bare(name)
+    if text in {name + spelling for name in _OXYGEN for spelling in MEASUREMENTS["oxygen_saturation"]["%"][0]}:
+        return "oxygen_saturation", 0, "%"
+    without = _bare(re.sub(r"[(\[].*[)\]]\s*$", "", unicodedata.normalize("NFKC", name)))
+    unknown = None
+    for target, names in MEASURED_AS.items():
+        for order, usual in enumerate(names):
+            if text == usual:
+                return target, order, next(iter(MEASUREMENTS[target])) if target in ("oxygen_saturation", "ph") else None
+            for unit, (spellings, _, _) in MEASUREMENTS[target].items():
+                if text in {usual + spelling for spelling in spellings}:
+                    return target, order, unit
+            if without == usual and unknown is None:
+                unknown = target, order, "?"
+    return unknown
+
+
+def read_profiles(content: bytes, report):
+    """([(line, record)], {measurement: (column as written, unit its name states or None)}), or None."""
+    file = "profiles"
+    opened = _open(content, file, report)
+    if opened is None:
+        return None
+    header, rows = opened
+    columns, stated = _columns(header, file, report), {}
+    taken, found = set(columns.values()), {}
+    for at, name in enumerate(header):
+        if at in taken or not (match := _measured(name)):
+            continue
+        target, order, unit = match
+        if unit == "?":
+            report.add("unknown_unit", file, level="warning", column=name)
+            taken.add(at)
+        else:
+            # A name that states its unit comes first; of two that do, the more usual one.
+            found.setdefault(target, []).append((unit is None, order, at, unit))
+    # A plain "DO" beside "DO_mgL" is what loggers call the saturation; its unit is still asked for.
+    if len(found.get("oxygen", ())) > 1 and "oxygen_saturation" not in found:
+        plain = [match for match in found["oxygen"] if match[0]]
+        if plain and len(plain) < len(found["oxygen"]):
+            found["oxygen_saturation"] = plain
+            found["oxygen"] = [match for match in found["oxygen"] if match not in plain]
+    for target, matches in found.items():
+        _, _, at, unit = min(matches)
+        columns[target], stated[target] = at, (header[at], unit)
+    missing = [name for name in REQUIRED[file] if name not in columns]
+    good = _usable(header, columns, file, report)
+    for name in missing:
+        report.add("missing_column", file, column=name)
+    if set(stated) <= {"depth_m"} and not missing:
+        report.add("no_measurements", file)
+        good = False
+    if len(header) <= MAX_COLUMNS:
+        # The measured columns are listed with their units instead.
+        named = {target: at for target, at in columns.items() if target not in stated}
+        _explain(header, named, file, report, used=taken | {columns[target] for target in stated})
+    try:
+        table = list(_records(rows, header, columns, file, report))
+    except csv.Error as error:
+        return _stopped(error, file, report)
+    if not table:
+        return report.add("no_rows", file)
+    if missing or not good:
+        return None
+    for _, record in table:
+        time = record.pop("time", "")
+        if time and record["date"] and not re.search(r"\d[T ]\s*\d|:|時", record["date"]):
+            record["date"] = f"{record['date']} {time}"
+    return table, stated
+
+
+def reading(text: str, measurement: str, unit: str | None):
+    """The number in a cell, or None for no value and for one the sea can't have."""
+    value = None if text.strip().casefold() in NO_VALUE else number(text)
+    if value is None or not unit and measurement != "ph":
+        return value
+    _, low, high = MEASUREMENTS[measurement][unit]
+    return value if low <= value <= high else None

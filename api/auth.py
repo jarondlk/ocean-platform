@@ -473,7 +473,7 @@ def route_permission(method: str, path: str) -> Optional[str]:
         return "data:upload" if method == "POST" and path in {
             "/my-data/list", "/my-data/create", "/my-data/upload", "/my-data/get",
             "/my-data/update", "/my-data/download", "/my-data/delete",
-            "/my-data/sites", "/my-data/site", "/my-data/taxon", "/my-data/satellite", "/my-data/replace"} else None
+            "/my-data/sites", "/my-data/site", "/my-data/taxon", "/my-data/satellite", "/my-data/replace", "/my-data/casts"} else None
     if path.startswith('/research/experiment-executions'):
         if method == 'POST' and path in {'/research/experiment-executions/cancel', '/research/experiment-executions/artifact'}:
             return 'data:export'
@@ -527,6 +527,7 @@ def route_permission(method: str, path: str) -> Optional[str]:
             "/catalogue/snapshots", "/catalogue/sources", "/catalogue/sources/files", "/catalogue/summary",
             "/catalogue/edna/sites", "/catalogue/edna/site", "/catalogue/edna/taxa", "/catalogue/edna/taxon",
             "/catalogue/edna/releases",
+            "/catalogue/ctd/stations", "/catalogue/ctd/station", "/catalogue/ctd/cast",
         }:
             return "data:read"
         return None
