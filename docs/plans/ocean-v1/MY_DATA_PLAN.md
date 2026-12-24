@@ -213,8 +213,16 @@ Page addresses carry a key instead of the site's name, as addresses are logged.
 Own sites have a page like OCEAN's, with the water temperature from the file. A switch, off until the
 person turns it on and only there for someone with a dataset in use, adds their sites to the site list and
 their detections to a species page: a panel per dataset with its method, and dashed rings on the map.
-Datasets are never added to each other or to OCEAN's numbers. *Still to do in this phase:* temperature
-lookup, and own sites on the map of the site list.
+Datasets are never added to each other or to OCEAN's numbers. *Still to do in this phase:* own sites
+on the map of the site list.
+
+*Satellite temperature (2026-12-24):* a button on a saved dataset's page, never automatic. It sends NOAA the day and the
+place rounded to 0.01 degree (about 1 km); the nearest sea cell is chosen in OCEAN from the exact place, by the same rule
+as for OCEAN's samples. Batches of up to 24 places, four at a time for everyone together, at most 1,000 different places
+and days per dataset. The values are kept as an extra file of the dataset (no database change) and are deleted with
+"Remove", or with the dataset. Days without values in the last two weeks can be asked again. Not given to the chat.
+Measured from a laptop with 44 of OCEAN's public samples: about 1.4 s each, 20 in 8.5 s with four at once, no failures,
+and every value equal to the stored one.
 
 **3. Connect it to the chat (L).** Per-person tools, source labels, opt-in, "ask about this
 dataset" button. **Second live release.**
@@ -272,5 +280,5 @@ them for testing.
 
 - Size, free space and backup period of the database. The command-line identity cannot read them.
 - Speed on Cloud Run; the times above are from a laptop.
-- How fast NOAA's server answers many lookups in a row.
+- How fast NOAA's server answers from Cloud Run, or for hundreds of lookups in a row.
 - Whether Google's terms and the invited users' own rules allow their data in the chat.

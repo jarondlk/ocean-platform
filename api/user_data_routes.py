@@ -13,6 +13,7 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/delete   {"id"}                              -> {"deleted"}
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
 - /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
+- /my-data/satellite {"id", "on"}                      -> {"dataset"}   (one batch of lookups, or removes them all)
 - /my-data/taxon    {"name"}                            -> where one of OCEAN's taxa was found, by dataset that is ready
 
 "names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
@@ -21,6 +22,10 @@ Matches are worked out on each read against the names OCEAN has now, so only the
 
 "chat": whether Ask OCEAN may use the dataset. Off until the person turns it on, as it sends results to
 Google's AI model (api/user_data_chat.py). Kept beside the details, which never change it.
+
+Satellite temperature is looked up only when the person asks for it, as that sends places and days to
+NOAA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
+beside the files, under a role no one can upload or download, and go when the person removes them.
 
 A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
 
@@ -49,6 +54,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from api import edna_routes
+from api import user_data_satellite as satellite
 from api.user_data_checks import KINDS, MAX_NAMES, check
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
@@ -57,7 +63,7 @@ from db.app_models import AppUser, UserDataset, UserDatasetFile
 logger = logging.getLogger("ocean.userdata")
 router = APIRouter(prefix="/my-data", tags=["my-data"])
 UPLOAD_PATH = "/my-data/upload"
-PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon")})
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite")})
 MAX_FILE = 10 * 1024 * 1024
 MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
@@ -65,6 +71,7 @@ MAX_TOTAL = 50 * 1024 * 1024
 DRAFT_DAYS = 7
 MAX_ANSWERS_TEXT = 50_000  # with the names, stays inside the stored report's limit
 DATASET_ID = r"^[0-9a-f]{32}$"
+SATELLITE = "satellite"  # the stored temperatures: not a file of the person's
 
 
 class _Strict(BaseModel):
@@ -98,6 +105,10 @@ class FileId(DatasetId):
 
 class SiteOf(DatasetId):
     key: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class Satellite(DatasetId):
+    on: bool
 
 
 class Taxon(_Strict):
@@ -160,7 +171,7 @@ def known_names() -> KnownNames | None:
 def _files(session, user_id, dataset_id=None):
     """File facts without their contents, which are only read to check or download them."""
     query = select(UserDatasetFile.dataset_id, UserDatasetFile.version, UserDatasetFile.role, UserDatasetFile.filename,
-                   UserDatasetFile.size_bytes).where(UserDatasetFile.user_id == user_id)
+                   UserDatasetFile.size_bytes).where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE)
     if dataset_id is not None:
         query = query.where(UserDatasetFile.dataset_id == dataset_id)
     return session.execute(query.order_by(UserDatasetFile.role.desc())).all()
@@ -172,11 +183,11 @@ def _site_key(row: UserDataset, site: str) -> str:
 
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
-    chat = details.pop("chat", False)
+    chat, looked_up = details.pop("chat", False), details.pop(SATELLITE, None)
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
-    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": chat, "version": row.version,
+    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": chat, "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
             **({"details": details, "report": report,
@@ -234,6 +245,13 @@ def _answer(session, row, user_id):
     return {"dataset": _view(row, _files(session, user_id, row.dataset_id))}
 
 
+class _Then:
+    """Work to go on with after the transaction, so that a slow server never keeps one open."""
+
+    def __init__(self, work):
+        self.work = work
+
+
 async def _handle(request: Request, model, work):
     raw = await request.body() or b"{}"
 
@@ -245,7 +263,8 @@ async def _handle(request: Request, model, work):
         try:
             with request.app.state.chat_session_factory() as session:
                 with session.begin():
-                    return work(session, request.state.current_user.id, body)
+                    result = work(session, request.state.current_user.id, body)
+            return result.work() if isinstance(result, _Then) else result
         except SQLAlchemyError as failure:
             # The error text could quote stored values; its type is enough to act on.
             logger.error("user datasets unavailable: %s", type(failure).__name__)
@@ -339,10 +358,10 @@ async def update_dataset(request: Request):
             return _error(*NOT_FOUND)
         if body.details is not None:
             stored = json.loads(row.details_json)
-            before, chat = stored.get("time_zone"), stored.get("chat", False)
+            before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in ("chat", SATELLITE) if k in stored}}
             if row.status != "draft" and body.details.time_zone != before:
                 return _error(409, "not_a_draft", "Only a draft's time zone can be changed")
-            row.details_json = json.dumps({**body.details.model_dump(), "chat": chat}, ensure_ascii=False, separators=(",", ":"))
+            row.details_json = json.dumps({**body.details.model_dump(), **kept}, ensure_ascii=False, separators=(",", ":"))
             if body.details.time_zone != before:
                 _recheck(session, row, _contents(session, row))
         if body.names is not None and not _answer_names(row, body.names):
@@ -412,7 +431,8 @@ async def open_site(request: Request):
         if known is None:  # without it every name would look unmatched
             return _error(503, "my_data_unavailable", "Species names are unavailable right now")
         names = {name: known.rows[match] for name, match in known.matched(report.get("names", []), report.get("answers", {})).items()}
-        page = site_page(_contents(session, row), json.loads(row.details_json).get("time_zone"), site, names)
+        contents = _contents(session, row)
+        page = site_page(contents, json.loads(row.details_json).get("time_zone"), site, names, satellite.temperatures(contents.get(SATELLITE)))
         if page is None:
             return _error(*NOT_FOUND)
         return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, **_origin(row)}
@@ -450,3 +470,54 @@ async def find_taxon(request: Request):
                            "unmatched": summary["taxa"] - len(matched)})
         return {"name": body.name, "datasets": result}
     return await _handle(request, Taxon, work)
+
+
+def _set_satellite(row, progress):
+    details = json.loads(row.details_json)
+    details.pop(SATELLITE, None)
+    row.details_json = json.dumps({**details, **({SATELLITE: progress} if progress else {})}, ensure_ascii=False, separators=(",", ":"))
+
+
+@router.post("/satellite")
+async def look_up_satellite(request: Request):
+    """Asking for it is the permission, and is needed for every batch: there is no lookup without a request from the person."""
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id, lock=True)
+        if row is None or row.status != "ready":
+            return _error(*NOT_FOUND)
+        contents = _contents(session, row)
+        if not body.on:
+            session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
+                                                          UserDatasetFile.role == SATELLITE))
+            _set_satellite(row, None)
+            return _answer(session, row, user_id)
+        try:
+            wanted = satellite.places(contents, json.loads(row.details_json).get("time_zone"))
+        except satellite.TooMany:
+            return _error(409, "too_many_lookups", "This dataset has too many places and days to look up")
+        known = json.loads(contents.get(SATELLITE, b"{}"))
+        _set_satellite(row, satellite.progress(wanted, known))
+        return _Then(lambda: batch(user_id, body.id, wanted, known))
+
+    def batch(user_id, dataset_id, wanted, known):
+        found, answered = satellite.look_up(wanted, known)
+        with request.app.state.chat_session_factory() as session:
+            with session.begin():
+                row = _one(session, user_id, dataset_id, lock=True)
+                if row is None or row.status != "ready" or SATELLITE not in json.loads(row.details_json):
+                    return _error(*NOT_FOUND)  # deleted, turned off or stopped meanwhile: nothing is kept
+                key = (user_id, dataset_id, row.version, SATELLITE)
+                stored, now = session.get(UserDatasetFile, key), datetime.now(timezone.utc)
+                values = {**(json.loads(gzip.decompress(stored.content_gzip)) if stored else {}), **found}
+                if found:
+                    if stored is None:
+                        stored = UserDatasetFile(user_id=user_id, dataset_id=dataset_id, version=row.version, role=SATELLITE)
+                        session.add(stored)
+                    content = satellite.dumps(values)
+                    stored.filename, stored.size_bytes, stored.uploaded_at = "satellite.json", len(content), now
+                    stored.sha256, stored.content_gzip = hashlib.sha256(content).hexdigest(), gzip.compress(content, 6, mtime=0)
+                    _set_satellite(row, satellite.progress(wanted, values))
+                elif not answered:
+                    return _error(503, "satellite_unavailable", "NOAA's server did not answer")
+                return _answer(session, row, user_id)
+    return await _handle(request, Satellite, work)

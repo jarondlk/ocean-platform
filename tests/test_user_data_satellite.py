@@ -1,0 +1,164 @@
+"""Satellite temperature for a person's own samples: only when asked, only place and day, one batch at a time."""
+from datetime import date, datetime, timedelta, timezone
+import json
+import logging
+import re
+
+import pytest
+import requests
+
+from api import user_data_routes, user_data_satellite as satellite
+from assistant import fetch_sst
+from tests.test_user_data import DETECTIONS, OTHER, SAMPLES, client, draft, independent, named, post, ready, upload  # noqa: F401  (fixtures)
+
+DAY = date(2024, 6, 1)
+HEADER = "time,latitude,longitude,analysed_sst\nUTC,degrees_north,degrees_east,degree_C\n"
+
+
+class Server:
+    """Stands in for NOAA's: no test reaches the network."""
+
+    def __init__(self, monkeypatch):
+        self.asked, self.status, self.value, self.day = [], 200, 17.4567, None
+        monkeypatch.setattr(satellite.requests, "get", self.get)
+
+    def get(self, url, **options):
+        assert url.startswith(satellite.ERDDAP + "?") and options == {"timeout": satellite.TIMEOUT, "allow_redirects": False}
+        self.asked.append(url.split("?")[1])
+        answer = requests.Response()
+        answer.status_code = self.status
+        day = self.day or url.split("[(")[1][:10]
+        answer._content = (HEADER + f"{day}T09:00:00Z,38.3,141.5,NaN\n{day}T09:00:00Z,38.31,141.5,{self.value}\n{day}T09:00:00Z,38.34,141.5,9\n").encode()
+        return answer
+
+
+@pytest.fixture
+def server(monkeypatch):
+    return Server(monkeypatch)
+
+
+def look(client, dataset, on=True, **claims):  # noqa: F811
+    return post(client, "satellite", {"id": dataset, "on": on}, **claims)
+
+
+def test_only_a_rounded_place_and_the_day_are_sent(server):
+    cells = satellite.fetch(*satellite._asked(38.30421, 141.49876, DAY))
+    assert server.asked == ["analysed_sst[(2024-06-01T09:00:00Z)][(38.24):(38.36)][(141.44):(141.56)]"]
+    # The nearest sea cell is chosen here, from the exact place; land (NaN) is passed over.
+    assert satellite.nearest(cells, 38.30421, 141.49876) == [17.457, 0.65]
+    assert satellite.nearest(cells, 38.2, 141.5) == satellite.nearest([], 38.3, 141.5) == [None, None]
+
+
+def test_the_choice_is_the_same_as_for_oceans_samples(monkeypatch):
+    """Whatever the rounding, the same cell as assistant/fetch_sst.py picks from its own box."""
+    import httpx
+    def grid(url):
+        box = [float(x) for x in re.findall(r"(-?\d+\.\d+)\)", url.split("Z)]")[1])]
+        rows = [(a / 100, b / 100) for a in range(round(box[0] * 100), round(box[1] * 100) + 1) for b in range(round(box[2] * 100), round(box[3] * 100) + 1)]
+        return HEADER + "".join(f"2024-06-01T09:00:00Z,{a},{b},{'NaN' if (a * 100 + b * 100) % 7 < 5 else round(a + b, 3)}\n" for a, b in rows)
+    monkeypatch.setattr(satellite.requests, "get", lambda url, **_: type("R", (), {"status_code": 200, "text": grid(url)})())
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=grid(str(r.url).replace("%5B", "[").replace("%5D", "]"))))) as other:
+        for lat, lon in ((38.30421, 141.49876), (33.5555, 135.0049), (-12.3456, -45.6789), (35.0, 139.0)):
+            theirs = fetch_sst.nearest("2024-06-01", lat, lon, other)
+            assert satellite.nearest(satellite.fetch(*satellite._asked(lat, lon, DAY)), lat, lon) == [theirs["sst_c"], theirs["distance_km"]]
+
+
+def test_another_days_temperature_is_never_used(server):
+    server.day = "2024-05-31"
+    assert satellite.fetch(38.3, 141.5, DAY) == []
+
+
+def test_nothing_is_sent_until_the_person_asks(named, server):  # noqa: F811
+    client, _ = named  # noqa: F811
+    dataset = ready(client)
+    key = post(client, "sites").json()["sites"][0]["key"]
+    assert post(client, "get", {"id": dataset}).json()["dataset"]["satellite"] is None
+    assert post(client, "site", {"id": dataset, "key": key}).json()["temperature"] == [] and server.asked == []
+
+    found = look(client, dataset).json()["dataset"]
+    assert found["satellite"] == {"total": 2, "done": 2, "found": 2, "later": 0} and len(server.asked) == 2
+    assert [f["role"] for f in found["files"]] == ["samples", "detections"] and found["bytes"] == len(SAMPLES) + len(DETECTIONS)
+    page = post(client, "site", {"id": dataset, "key": key}).json()
+    assert page["temperature"] == [{"date": d, "water_temp_c": None, "sst_c": 17.46} for d in ("2024-06-01", "2024-07-01")]
+    look(client, dataset)
+    assert len(server.asked) == 2  # what is known is not asked again
+
+    # Editing the details keeps both; the values can't be downloaded or uploaded as a file.
+    assert post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo", "notes": "x"}}).json()["dataset"]["satellite"]["found"] == 2
+    assert post(client, "download", {"id": dataset, "role": "satellite"}).status_code == 422
+    removed = look(client, dataset, on=False).json()["dataset"]
+    assert removed["satellite"] is None and removed["details"]["notes"] == "x" and len(server.asked) == 2
+    assert post(client, "site", {"id": dataset, "key": key}).json()["temperature"] == []
+
+
+def test_only_the_owner_and_only_a_saved_dataset(client, server):  # noqa: F811
+    client, _ = client
+    dataset, unfinished = ready(client), draft(client)
+    upload(client, unfinished, "samples", SAMPLES)
+    assert look(client, dataset, **OTHER).status_code == look(client, unfinished).status_code == 404
+    post(client, "update", {"id": dataset, "status": "off"})
+    assert look(client, dataset).status_code == 404 and server.asked == []
+
+
+def test_batches_go_on_where_the_last_one_stopped(client, server, monkeypatch, caplog):  # noqa: F811
+    client, _ = client
+    dataset = ready(client)
+    monkeypatch.setattr(satellite, "BATCH", 1)
+    assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 1
+    server.status = 500
+    with caplog.at_level(logging.INFO):
+        refused = look(client, dataset)
+    assert refused.status_code == 503 and refused.json()["error"]["code"] == "satellite_unavailable" and "141.5" not in caplog.text
+    assert post(client, "get", {"id": dataset}).json()["dataset"]["satellite"]["done"] == 1
+    server.status = 200
+    assert look(client, dataset).json()["dataset"]["satellite"] == {"total": 2, "done": 2, "found": 2, "later": 0}
+
+
+@pytest.mark.parametrize("change", ["remove", "off", "delete"])
+def test_stopping_during_a_lookup_keeps_nothing(client, server, monkeypatch, change):  # noqa: F811
+    client, engine = client
+    dataset = ready(client)
+    real = satellite.look_up
+
+    def meanwhile(wanted, known):
+        result = real(wanted, known)
+        if change == "remove":
+            look(client, dataset, on=False)
+        else:
+            post(client, "delete" if change == "delete" else "update", {"id": dataset, **({"status": "off"} if change == "off" else {})})
+        return result
+    monkeypatch.setattr(satellite, "look_up", meanwhile)
+    assert look(client, dataset).status_code == 404
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT count(*) FROM user_dataset_file WHERE role = 'satellite'").scalar() == 0
+
+
+def test_days_without_values(server):
+    today = datetime.now(timezone.utc).date()
+    wanted = {"old": (38.3, 141.5, date(2001, 5, 1)), "new": (38.3, 141.5, today - timedelta(days=1)), "gap": (38.3, 141.5, DAY)}
+    server.status = 404
+    found, answered = satellite.look_up(wanted, {})
+    assert answered and found == {"old": [None, None], "new": "later", "gap": [None, None]} and len(server.asked) == 2
+    assert satellite.progress(wanted, found) == {"total": 3, "done": 3, "later": 1, "found": 0}
+    server.status = 200  # a few days on: only the one that was too new is asked again
+    again, _ = satellite.look_up(wanted, found)
+    assert list(again) == ["new"] and satellite.temperatures(satellite.dumps({**found, **again})) == {"new": 17.457}
+
+
+def test_samples_at_one_place_and_day_share_a_lookup(server):
+    found, _ = satellite.look_up({"a": (38.3001, 141.5, DAY), "b": (38.2999, 141.5, DAY)}, {})
+    assert len(server.asked) == 1 and found["a"] == [17.457, 1.1] and found["b"][0] == 17.457
+
+
+def test_very_large_datasets_are_refused(client, server, monkeypatch):  # noqa: F811
+    client, _ = client
+    dataset = ready(client)
+    monkeypatch.setattr(satellite, "MAX_LOOKUPS", 1)
+    assert look(client, dataset).json()["error"]["code"] == "too_many_lookups" and server.asked == []
+    assert user_data_routes.SATELLITE not in json.dumps(post(client, "get", {"id": dataset}).json()["dataset"]["details"])
+
+
+def test_controls_and_samples_without_a_place_are_left_out():
+    samples = b"sample_id,site,collected_at,lat,lon,is_control\nA1,Bay,2024-06-02 03:00,38.1,141.1,\nA2,Bay,2024-06-01,,,\nN1,Bay,2024-06-01,10,10,yes\n"
+    # 03:00 in Japan is still the day before in UTC, as for OCEAN's samples.
+    assert satellite.places({"samples": samples, "detections": DETECTIONS}, "Asia/Tokyo") == {"A1": (38.1, 141.1, DAY)}
