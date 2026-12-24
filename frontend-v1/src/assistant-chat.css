@@ -95,4 +95,5 @@
 /* Charts and maps drawn from the data an answer used */
 .assistant-figures { display: grid; gap: 12px; margin-top: 14px; }
 .assistant-figure { padding: 12px; border: 1px solid var(--line); background: var(--canvas); min-width: 0; }
+.assistant-figure-own { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--blue-ink); overflow-wrap: anywhere; }
 .assistant-figure-note { margin: 0; font-size: 11px; color: var(--muted); }

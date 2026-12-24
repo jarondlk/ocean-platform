@@ -6,6 +6,7 @@
 
 .ec-columns { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
 .ec-column { flex: 1 0 34px; min-width: 34px; display: grid; grid-template-rows: auto 120px auto auto; justify-items: center; gap: 3px; }
+.ec-own { --ec-edna: var(--blue-ink); }
 .ec-value { font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text); min-height: 13px; }
 .ec-track { width: 70%; height: 120px; display: flex; align-items: flex-end; background: color-mix(in srgb, var(--ec-edna) 8%, transparent); }
 .ec-fill { width: 100%; background: var(--ec-edna); }
@@ -107,5 +108,6 @@
 .ep-note p { margin: 0; overflow-wrap: anywhere; } .ep-note a { color: var(--blue-ink); }
 .ep-group { margin: 6px 0 0; font-size: 15px; font-weight: 550; }
 .cmap-own { fill: var(--blue-ink); fill-opacity: .15; stroke: var(--blue-ink); cursor: pointer; }
+.cmap-site.cmap-own { fill: var(--blue-ink); fill-opacity: .55; stroke: var(--blue-ink); }
 /* In a column its 320px basis would be a height. */
 .ep-page > .ep-search { flex: none; width: 100%; }

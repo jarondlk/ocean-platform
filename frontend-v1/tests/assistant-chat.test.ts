@@ -82,6 +82,25 @@ test("home offers the chat, the catalogue, example questions and the data figure
   assert.equal((off.match(/disabled=""/g) ?? []).length, 2 + chat.EXAMPLES.length);
 });
 
+test("charts of a person's own data say whose they are, and a comparison keeps both sides", () => {
+  const share = { kind: "share", by: "month", taxon: "Engraulis japonicus", columns: [{ key: "6", samples: 4, detected: 1 }, { key: "7", samples: 2, detected: 2 }] };
+  const map = { kind: "map", taxon: null, points: [{ label: "Mock Bay", lat: 38.31, lon: 141.52, samples: 3 }] };
+  const compare = { kind: "compare", taxon: "Engraulis japonicus", site: "Mock Bay", radius_km: 25, months: [6, 7], yours: { samples: 3, detected: 2 }, ocean: { samples: 8, detected: 2 } };
+  const own = (figure: unknown, more = {}) => ({ kind: "own", dataset: "My <b>survey</b>", figure, ...more });
+  const draw = (list: unknown[], locale: string) => renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures(list), locale }));
+  const en = draw([own(share), own(map, { not_shown: 1 }), own(compare)], "en");
+  assert.equal(en.match(/Your data: My &lt;b&gt;survey/g)?.length, 3);
+  assert.equal(en.match(/, beside OCEAN/g)?.length, 1);
+  assert.match(en, /1 more of your sites is not on this map/);
+  assert.match(en, /ec-column ec-own"[^>]*title="Your site: 2 of 3 samples/);
+  assert.match(en, /ec-column"[^>]*title="OCEAN, within 25 km: 2 of 8 samples/);
+  assert.match(en, /samples are from Jun, Jul\. The two may have been sampled differently/);
+  assert.match(draw([own({ ...compare, months: null })], "ja"), /自分のデータ：.*OCEAN（25 km以内）.*全ての月/s);
+  assert.doesNotMatch(draw([share], "en"), /ec-own|Your data/);
+  // Unnamed, nested or impossible ones are dropped, and a comparison is never drawn without the name around it.
+  assert.deepEqual(figures.parseFigures([own(own(share)), { ...own(share), dataset: 1 }, compare, own({ ...compare, yours: { samples: 1, detected: 2 } }), own({ ...compare, months: [13] })]), []);
+});
+
 test("answer figures draw the tool counts with labels in both languages", () => {
   const share = { kind: "share", by: "month", taxon: "Engraulis japonicus", columns: [{ key: "6", samples: 4, detected: 1 }, { key: "7", samples: 2, detected: 2 }] };
   const map = { kind: "map", taxon: null, points: [{ label: "Asamushi", lat: 40.9, lon: 140.86, samples: 3 }] };

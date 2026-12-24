@@ -5,7 +5,7 @@ import type { Family } from "./catalogue-summary";
 import type { Locale } from "./model";
 import "leaflet/dist/leaflet.css";
 
-export type MapSite = { lat: number; lon: number; count: number; label: string; key?: string };
+export type MapSite = { lat: number; lon: number; count: number; label: string; key?: string; own?: boolean };
 export type MapArea = { south: number; north: number; west: number; east: number; label: string; family: Family };
 export type MapPlace = { lat: number; lon: number; label: string; family: Family; key?: string; own?: boolean };
 export type MapLayers = { sites: MapSite[]; areas: MapArea[]; places: MapPlace[] };
@@ -51,7 +51,7 @@ export function CatalogueMap({ layers, locale, label, onPick, height = 360 }: { 
       layers.places.filter((p) => p.own).forEach(ring);
       const largest = Math.max(1, ...layers.sites.map((s) => s.count));
       for (const site of layers.sites) {
-        const dot = L.circleMarker([site.lat, site.lon], { className: "cmap-site cmap-edna", radius: 3 + 7 * Math.sqrt(site.count / largest), weight: 1 });
+        const dot = L.circleMarker([site.lat, site.lon], { className: `cmap-site cmap-${site.own ? "own" : "edna"}`, radius: 3 + 7 * Math.sqrt(site.count / largest), weight: 1 });
         dot.bindTooltip(escape(site.label));
         if (site.key) dot.on("click", () => pick.current?.(site.key!));
         dot.addTo(map); bounds.extend(dot.getLatLng());
