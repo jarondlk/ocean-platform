@@ -87,3 +87,11 @@
 .md-read table { border-collapse: collapse; }
 .md-read th, .md-read td { padding: 4px 24px 4px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
 .md-read th { color: var(--muted); font-size: 12px; }
+.md-map { display: grid; gap: 10px; min-width: 0; }
+.md-map h3 { margin: 0; font-size: 13px; font-weight: 550; }
+.md-away { display: flex; gap: 8px; margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.md-away svg { flex: none; margin-top: 2px; color: var(--warning); }
+.md-table { max-height: 320px; overflow: auto; font-size: 13px; }
+.md-table table { border-collapse: collapse; }
+.md-table th, .md-table td { padding: 5px 24px 5px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.md-table th { color: var(--muted); font-size: 12px; }

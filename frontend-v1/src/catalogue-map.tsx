@@ -14,9 +14,12 @@ const TILES = "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png";
 const ATTRIBUTION = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>';
 const FAMILY_CLASS: Record<Family, string> = { edna_metabarcoding: "edna", remote_sensing: "sst", ctd: "ctd", metagenome: "metagenome" };
 // Japan, for the moment before data bounds are known.
-// A person's own sites outside this area stay on the map but don't set its first view, which would show neither place.
+// A person's own sites outside this area stay on the map but, beside any inside it, don't set its first view, which would show neither place.
 const AROUND_JAPAN: [[number, number], [number, number]] = [[20, 118], [50, 158]];
 const JAPAN: [[number, number], [number, number]] = [[30, 128], [45.5, 146]];
+
+export const aroundJapan = (place: { lat: number; lon: number }): boolean =>
+  place.lat >= AROUND_JAPAN[0][0] && place.lat <= AROUND_JAPAN[1][0] && place.lon >= AROUND_JAPAN[0][1] && place.lon <= AROUND_JAPAN[1][1];
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -40,13 +43,14 @@ export function CatalogueMap({ layers, locale, label, onPick, height = 360 }: { 
         const box = L.rectangle([[area.south, area.west], [area.north, area.east]], { className: `cmap-area cmap-${FAMILY_CLASS[area.family]}`, weight: 1.5 });
         box.bindTooltip(escape(area.label), { sticky: true }).addTo(map); bounds.extend(box.getBounds());
       }
-      const around = L.latLngBounds(AROUND_JAPAN);
+      const near = [...layers.sites, ...layers.places].some(aroundJapan);
+      const inView = (place: MapSite | MapPlace) => !place.own || !near || aroundJapan(place);
       const ring = (place: MapPlace) => {
         // Own rings are wider than the largest circle and lie below, so a site of OCEAN's at the same place stays visible and can be picked.
         const mark = L.circleMarker([place.lat, place.lon], { className: `cmap-place cmap-${place.own ? "own" : FAMILY_CLASS[place.family]}`, radius: place.own ? 13 : 9, weight: 2, dashArray: "3 3" });
         if (place.key) mark.on("click", () => pick.current?.(place.key!));
         mark.bindTooltip(escape(place.label)).addTo(map);
-        if (!place.own || !layers.sites.length || around.contains(mark.getLatLng())) bounds.extend(mark.getLatLng());
+        if (inView(place)) bounds.extend(mark.getLatLng());
       };
       layers.places.filter((p) => p.own).forEach(ring);
       const largest = Math.max(1, ...layers.sites.map((s) => s.count));
@@ -54,7 +58,7 @@ export function CatalogueMap({ layers, locale, label, onPick, height = 360 }: { 
         const dot = L.circleMarker([site.lat, site.lon], { className: `cmap-site cmap-${site.own ? "own" : "edna"}`, radius: 3 + 7 * Math.sqrt(site.count / largest), weight: 1 });
         dot.bindTooltip(escape(site.label));
         if (site.key) dot.on("click", () => pick.current?.(site.key!));
-        dot.addTo(map); bounds.extend(dot.getLatLng());
+        dot.addTo(map); if (inView(site)) bounds.extend(dot.getLatLng());
       }
       layers.places.filter((p) => !p.own).forEach(ring);
       if (bounds.isValid()) map!.fitBounds(bounds, { padding: [24, 24], maxZoom: 11 });

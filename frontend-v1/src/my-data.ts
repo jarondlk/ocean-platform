@@ -18,10 +18,12 @@ export type KnownName = { name: string; rank: string; family: string | null };
 export type NameRow = { name: string; samples: number; status: "same" | "used" | "kept" | "ask" | "unknown"; match: KnownName | null; suggestion: KnownName | null };
 export type NameAnswers = Record<string, string | null>;
 export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null };
-export type Dataset = DatasetRow & { sites?: { key: string; site: string; samples: number }[]; names?: NameRow[] | null; details: Partial<Details>; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
+/** A site found by the check, with the middle of the coordinates written for it. */
+export type CheckedSite = { key?: string; site: string; samples: number; lat?: number | null; lon?: number | null };
+export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; details: Partial<Details>; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 export type Report = { ok: boolean; problems: Problem[]; summary: Summary };
-export type Replacement = { files: StoredFile[]; time_zone: Details["time_zone"]; report: Report };
+export type Replacement = { files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
 export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
@@ -112,6 +114,7 @@ export function problemText(problem: Problem, locale: Locale): string {
     future_date: [`${rows} with a date in the future.`, `未来の日付の行：${c}行`],
     needs_time_zone: ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
+    far_from_site: [`${rows} more than 50 km from the other samples of the same site. Check the coordinates and the site name.`, `同じ地点のほかの試料から50 km以上離れている行：${c}行。座標と地点名を確認してください。`],
     bad_number: [`“${column}” isn't a number in ${rows}.`, `「${column}」が数値ではない行：${c}行`],
     bad_flag: [`${rows} where is_control isn't yes or no.`, `is_controlが yes / no ではない行：${c}行`],
     unknown_sample: [`${rows} with a sample_id that isn't in the samples file.`, `試料ファイルにないsample_idの行：${c}行`],

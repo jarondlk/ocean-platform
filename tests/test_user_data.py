@@ -415,6 +415,28 @@ def test_the_site_list_says_where_each_site_is_as_its_own_page_does(named):
         assert json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))["answers"] == {"Mugil cephalus": None}
 
 
+def test_the_check_says_where_each_site_is_before_saving(client):
+    client, _ = client
+    dataset = draft(client)
+    found = upload(client, dataset, "samples", PLACED).json()["dataset"]["sites"]
+    assert [(s["site"], s["samples"], s["lat"], s["lon"]) for s in found] == [("Bay", 3, 38.2, 141.2), ("Cape", 1, None, None)]
+    saved = ready(client)
+    waiting = upload_new(client, saved, "samples", SAMPLES.replace(b"38.3", b"34.5")).json()["dataset"]
+    assert [(s["lat"], s["lon"]) for s in waiting["sites"]] == [(38.3, 141.5)]
+    assert waiting["replacement"]["sites"] == [{"site": "Bay", "samples": 2, "lat": 34.5, "lon": 141.5}]
+
+
+def test_a_sample_far_from_the_others_of_its_site_is_pointed_out():
+    # The middle of the site would hide it on the map.
+    rows = [b"sample_id,site,collected_at,lat,lon"] + [b"S%d,Bay,2024-06-01,%s,141.5" % (i, lat) for i, lat in enumerate([b"38.3", b"38.31", b"39.3", b"38.6"])]
+    report = run(b"\n".join(rows))
+    far = [p for p in report["problems"] if p["code"] == "far_from_site"]
+    assert [(p["level"], p["count"], p["examples"]) for p in far] == [("warning", 1, [{"row": 4, "value": "39.3, 141.5, Bay"}])]
+    # A degree of longitude is shorter in the north: 0.55 of them is 47 km here and 61 km at the equator.
+    at = lambda lat: b"sample_id,site,collected_at,lat,lon\n" + b"".join(b"S%d,Bay,2024-06-01,%s,%s\n" % (i, lat, lon) for i, lon in enumerate([b"141.0", b"141.0", b"141.55"]))  # noqa: E731
+    assert "far_from_site" not in codes(run(at(b"39.5"))) and "far_from_site" in codes(run(at(b"0.1")))
+
+
 def test_places_stay_inside_their_limit():
     rows = "".join(f"S{i:04d},Site {i:04d},2024-06-01,38.{i:05d},141.{i:05d}\n" for i in range(1500))
     report = run(("sample_id,site,collected_at,lat,lon\n" + rows).encode())
