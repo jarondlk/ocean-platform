@@ -1,6 +1,7 @@
 /** The combined catalogue summary: every sealed collection in one plain overview. */
 import type { Locale } from "./model";
 import { SITE_ID, TAXON_NAME } from "./edna-model.ts";
+import { ctdMode, type CtdMode } from "./ctd-model.ts";
 
 export type Text = { en: string; ja: string };
 export type Family = "edna_metabarcoding" | "remote_sensing" | "ctd" | "metagenome";
@@ -170,6 +171,7 @@ export function technicalUrl(d: Pick<SummaryDataset, "snapshot_id" | "id">, sect
   return `/?${query.toString()}`;
 }
 export type CatalogueMode = { kind: "home" } | { kind: "dataset"; id: string; snapshotId: string | null } | { kind: "browser" }
+  | CtdMode
   | { kind: "sites" } | { kind: "site"; id: string } | { kind: "taxa" } | { kind: "taxon"; name: string }
   | { kind: "compare"; of: "sites" | "taxa"; a: string | null; b: string | null };
 /** Which catalogue page an address shows: the overview, a dataset page, or the detailed browser. */
@@ -182,6 +184,8 @@ export function catalogueMode(search: string): CatalogueMode {
     const name = (key: string) => { const v = query.get(key); return v && (compare === "sites" ? SITE_ID : TAXON_NAME).test(v) ? v : null; };
     return { kind: "compare", of: compare, a: name("a"), b: name("b") };
   }
+  const ctd = ctdMode(query);
+  if (ctd) return ctd;
   if (site && SITE_ID.test(site)) return { kind: "site", id: site };
   if (taxon && TAXON_NAME.test(taxon)) return { kind: "taxon", name: taxon };
   if (query.get("sites") === "1") return { kind: "sites" };

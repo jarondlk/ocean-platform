@@ -262,6 +262,19 @@ rollback such a chat stays only in the browser.
 **4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
 **Third live release.**
 
+*Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
+a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
+depth profiles of a chosen cast, one chart per measurement, and one measurement near the surface over time:
+the median of each cast's readings from 0 to 2 m, with their number. The chosen cast and measurement are in
+the address. A station is an area and a name together, because areas reuse names such as `s1`.
+
+- Positions are not in the data, and the pages say so. Units are shown only where the files state one
+  (temperature, oxygen); for salinity, chlorophyll, turbidity and density the page says "unit not stated".
+- Values are shown as recorded, with a note that they are not quality-checked. `99999` is treated as no
+  reading. It occurs 5 times, all in one Onagawa cast of 2025-08-05.
+- `CtdPages` in `assistant/ctd_pages.py` takes any set of casts with its own units, limits and sources, so a
+  person's CTD data can use the same pages later. *Still to do:* CTD upload, and connecting uploads to these pages.
+
 **5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.

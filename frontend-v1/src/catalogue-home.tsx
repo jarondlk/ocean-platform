@@ -7,6 +7,7 @@ import { reviewLabel, reviewState } from "./review";
 import { FAMILIES, distinctNames, datasetUrl, familyDescription, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
 import { EdnaEntry } from "./edna-pages";
+import { CtdEntry } from "./ctd-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { sourceRecordUrl, type SourceRegister } from "./source-register";
 import type { Locale } from "./model";
@@ -118,6 +119,7 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
       <Stat label={say(locale, "Internally reviewed", "内部レビュー済み")} value={say(locale, `${reviewed} of ${all.length}`, `${all.length} 件中 ${reviewed}`)} detail={reviewed === 0 ? say(locale, "everything here is unreviewed beta data", "すべて未レビューのベータデータです") : ""} tone={reviewed === 0 ? "warn" : undefined} />
     </dl>
     <EdnaEntry locale={locale} go={go} />
+    <CtdEntry locale={locale} go={go} />
 
     <div className="ch-visuals">
       <section className="ch-panel" aria-labelledby="ch-when"><h2 id="ch-when">{say(locale, "When the data was collected", "データを集めた時期")}</h2>
