@@ -5,7 +5,7 @@ import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plu
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, listUrl, MAX_FILE, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
-  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Role } from "./my-data";
+  type Dataset, type DatasetRow, type Details, type Failure, type Listing, type MyDataClient, type NameAnswers, type NameRow, type Place, type Role, type Satellite } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import "./my-data.css";
 
@@ -211,6 +211,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}
     {failed("status")}
     {data.status === "ready" && onAsk && <ChatUse data={data} locale={locale} busy={!!busy} failure={failed("chat")} onChange={(chat) => void run("chat", () => client.update(id, { chat }))} onAsk={onAsk} />}
+    {data.status === "ready" && !!data.report.summary.with_coordinates && <SatelliteUse key={`satellite-${data.id}`} data={data} locale={locale} client={client} lost={lost} onChange={(satellite) => setData(now => now && { ...now, satellite })} />}
     {data.status === "ready" && !!data.sites?.length && <Sites data={data} locale={locale} />}
     <section className="md-delete">{confirming ? <div className="md-notice is-error" role="alertdialog" aria-label={say(locale, "Delete this dataset?", "このデータセットを削除しますか？")}>
       <p>{say(locale, "Delete this dataset and its files? This can't be undone. Copies may remain in database backups until those expire.", "このデータセットとファイルを削除しますか？元に戻せません。データベースのバックアップには、期限が切れるまでコピーが残る場合があります。")}</p>
@@ -233,6 +234,43 @@ export function ChatUse({ data, locale, busy, failure, onChange, onAsk }: { data
       "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites, dates, coordinates, water measurements, species and read counts, and the method you described. “Collected by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
       "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点、日付、座標、水質の測定値、種名、リード数、記入した分析方法です。「採取者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。")}</p>
     {failure}
+  </section>;
+}
+
+/** Satellite temperature for the samples. Nothing is sent until the person asks; the page then asks for one batch after another. */
+export function SatelliteUse({ data, locale, client, lost, onChange }: { data: Dataset; locale: Locale; client: MyDataClient; lost: (reason: Failure) => void; onChange: (satellite: Satellite | null) => void }) {
+  const [running, setRunning] = useState(false), [failure, setFailure] = useState<Failure | null>(null);
+  const turn = useRef(0); // a new turn ends the one before it, and so does leaving the page
+  useEffect(() => () => { turn.current += 1; }, []);
+  const ask = async (on: boolean) => {
+    const mine = ++turn.current;
+    setRunning(true); setFailure(null);
+    for (;;) {
+      const result = await client.satellite(data.id, on);
+      if (mine !== turn.current) return;
+      if (!result.ok) { lost(result.reason); setFailure(result.reason); break; }
+      const now = result.value.satellite ?? null;
+      onChange(now);
+      if (!now || now.done >= now.total) break;
+    }
+    setRunning(false);
+  };
+  const s = data.satellite, left = s ? s.total - s.done : 0;
+  return <section className="md-panel" aria-labelledby="md-satellite"><h2 id="md-satellite">{say(locale, "Satellite temperature", "衛星海面水温")}</h2>
+    {!s ? <p>{say(locale, "OCEAN can look up the satellite sea-surface temperature for each sample's place and day, and show it on your site pages.", "試料ごとの場所と日付について衛星の海面水温を調べ、自分の地点のページに表示できます。")}</p>
+      : <p role="status">{running && left > 0 ? say(locale, `Looking up: ${count(s.done)} of ${count(s.total)} samples done. You can leave this page and continue later.`, `取得中：${count(s.total)} 試料中 ${count(s.done)} 件が完了。このページを離れても、後で続きから再開できます。`)
+        : left > 0 ? say(locale, `Paused: ${count(s.done)} of ${count(s.total)} samples done.`, `一時停止中：${count(s.total)} 試料中 ${count(s.done)} 件が完了。`)
+        : say(locale, `Found for ${count(s.found)} of ${count(s.total)} samples with coordinates.`, `座標のある ${count(s.total)} 試料のうち ${count(s.found)} 件で見つかりました。`)}
+        {left === 0 && s.later > 0 && " " + say(locale, `${count(s.later)} ${s.later === 1 ? "is" : "are"} too recent: try again in a few days.`, `${count(s.later)} 件は日付が新しすぎます。数日後にもう一度お試しください。`)}
+        {left === 0 && s.total - s.found - s.later > 0 && " " + say(locale, "The others have no satellite value, for example because there is no sea within about 5 km.", "ほかの試料には衛星の値がありません（約5 km以内に海がない場合など）。")}</p>}
+    <div className="md-actions">
+      {!s ? <button type="button" className="button secondary" disabled={running} onClick={() => void ask(true)}>{running ? say(locale, "Looking up…", "取得中…") : say(locale, "Look up satellite temperature", "衛星海面水温を取得")}</button>
+        : <>{!running && (left > 0 || s.later > 0) && <button type="button" className="button secondary" onClick={() => void ask(true)}>{left > 0 ? say(locale, "Continue", "続ける") : say(locale, "Look up again", "もう一度取得")}</button>}
+          <button type="button" className="text-button" onClick={() => void ask(false)}>{say(locale, "Remove satellite temperature", "衛星海面水温を削除")}</button></>}</div>
+    <p className="md-muted">{say(locale,
+      "This sends your sampling places, rounded to about 1 km, and dates to NOAA's public server in the United States. Your name, sample names, species and results aren't sent. Removing it here deletes the temperatures from OCEAN, but can't take back what was sent.",
+      "採水場所（約1 km単位に丸めたもの）と日付が、米国にあるNOAAの公開サーバーに送信されます。氏名、試料名、種名、検出結果は送信されません。ここで削除するとOCEANから水温が消えますが、送信済みの情報は取り消せません。")}</p>
+    {failure && <Failed reason={failure} locale={locale} />}
   </section>;
 }
 

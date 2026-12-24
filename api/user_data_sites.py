@@ -64,8 +64,8 @@ def taxon_in(files: dict[str, bytes], zone: str | None, written: set[str]) -> di
             "sites": sorted(found, key=lambda s: (-s["detected"], s["site"]))}
 
 
-def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[str, dict]) -> dict | None:
-    """`names`: {name as written: OCEAN's row for it}. None when the site has no water samples."""
+def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[str, dict], satellite: dict[str, float] | None = None) -> dict | None:
+    """`names`: {name as written: OCEAN's row for it}. `satellite`: {sample_id: °C}. None when the site has no water samples."""
     read = _read(files, zone)
     here = {i: (time, record) for i, (name, time, record) in read[0].items() if name == site} if read else {}
     if not here:
@@ -84,7 +84,8 @@ def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[
                 unmatched.add(record["taxon"])
     total, dates = len(days), sorted(days.values())
     rows = sorted(found.items(), key=lambda item: (-len(item[1]), item[0]))
-    warmth = sorted((time, value) for time, record in here.values() if (value := _number(record.get("water_temp_c", ""))) is not None)
+    warmth = [(time, _number(record.get("water_temp_c", "")), (satellite or {}).get(i)) for i, (time, record) in here.items()]
+    warmth = sorted((w for w in warmth if w[1] is not None or w[2] is not None), key=lambda w: w[0])
     return {
         "name": site, "codes": [], "projects": sorted(projects - {""}), **_place([record for _, record in here.values()]),
         "samples": total, "taxa": len(rows), "first": _day(dates[0]), "last": _day(dates[-1]),
@@ -93,6 +94,6 @@ def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[
                         "share": round(len(ids) / total, 4), "first": _day(min(days[i] for i in ids)),
                         "last": _day(max(days[i] for i in ids)), "own": key[1]} for key, ids in rows[:MAX_TAXA]],
         "taxa_listed": min(len(rows), MAX_TAXA),
-        "temperature": [{"date": _day(time), "water_temp_c": value, "sst_c": None} for time, value in warmth],
+        "temperature": [{"date": _day(time), "water_temp_c": water, "sst_c": None if sst is None else round(sst, 2)} for time, water, sst in warmth],
         "unmatched": len(unmatched),
     }
