@@ -18,7 +18,7 @@ const ALLOWED_PATHS = new Set([
   "/catalogue/edna/sites", "/catalogue/edna/site", "/catalogue/edna/taxa", "/catalogue/edna/taxon", "/catalogue/edna/releases",
   "/research/assistant/chats/list", "/research/assistant/chats/get", CHAT_SAVE_PATH, "/research/assistant/chats/delete",
   "/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke", "/admin/evaluation/latest",
-  "/my-data/list", "/my-data/create", FILE_UPLOAD_PATH, "/my-data/get", "/my-data/update", FILE_DOWNLOAD_PATH, "/my-data/delete", "/my-data/sites", "/my-data/site", "/my-data/taxon", REPLACE_PATH, SATELLITE_PATH,
+  "/my-data/list", "/my-data/create", FILE_UPLOAD_PATH, "/my-data/get", "/my-data/update", FILE_DOWNLOAD_PATH, "/my-data/delete", "/my-data/sites", "/my-data/site", "/my-data/taxon", REPLACE_PATH, SATELLITE_PATH, "/my-data/casts",
 ]);
 export function proxyPath(path: string, method: string): boolean {
   return ALLOWED_PATHS.has(path) && (path === "/v1/runtime" ? method === "GET" : method === "POST");

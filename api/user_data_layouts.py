@@ -1,4 +1,4 @@
-"""Read a person's two tables, whatever common layout they are in, into the template's columns.
+"""Read a person's tables, whatever common layout they are in, into the template's columns.
 
 Accepted besides the template: other usual column names (English, Japanese, Darwin Core), species as
 rows with samples as columns, samples as rows with species as columns, one column per taxonomic rank,
@@ -16,7 +16,8 @@ import unicodedata
 MAX_ROWS = 300_000
 MAX_COLUMNS = 60
 MAX_WIDE = 3_000  # a table with samples (or species) as columns
-REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads")}
+REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads"),
+            "profiles": ("cast_id", "station", "date", "depth_m")}
 # Column names as `_plain` writes them. The first one present is used; the template's own name always comes first.
 SAMPLE_ID = ("sampleid", "sample", "samplename", "sampname", "eventid", "materialsampleid",
              "試料番号", "試料id", "試料名", "試料", "サンプル番号", "サンプルid", "サンプル名", "サンプル", "検体番号")
@@ -428,3 +429,131 @@ def read_detections(content: bytes, known, report):
     if not count:
         return report.add("no_rows", file)
     return None if missing or not good else (_add_variants(table, report), None)
+
+
+# ---- CTD profiles: one row per depth ----
+
+# What a cast may hold, with the units OCEAN can show and the spellings that state each in a column name (as `_bare` writes
+# them), and the values the sea and the instruments can give: anything outside is a gap marker or a fault. A little below zero is normal noise.
+MEASUREMENTS = {
+    "depth_m": {"m": (("m", "meter", "meters", "metre", "metres"), 0, 11_000)},
+    "temperature": {"°C": (("c", "degc", "celsius", "度"), -3, 45)},
+    "salinity": {"PSU": (("psu", "pss", "pss78"), -0.5, 50), "g/kg": (("gkg", "gkg1"), -0.5, 50), "‰": (("‰", "ppt"), -0.5, 50)},
+    "oxygen": {"mg/L": (("mgl", "mgl1"), -1, 30), "mL/L": (("mll", "mll1"), -1, 21), "µmol/L": (("umoll", "umoll1", "um"), -30, 950),
+               "µmol/kg": (("umolkg", "umolkg1"), -30, 950), "%": ((), -5, 400)},
+    "oxygen_saturation": {"%": (("%", "percent", "%sat", "sat%", "%saturation"), -5, 400)},
+    "chlorophyll": {"µg/L": (("ugl", "ugl1"), -5, 1000), "mg/m³": (("mgm3",), -5, 1000), "ppb": (("ppb",), -5, 1000), "RFU": (("rfu",), -5, 10_000)},
+    "turbidity": {"FTU": (("ftu",), -10, 10_000), "NTU": (("ntu",), -10, 10_000), "FNU": (("fnu",), -10, 10_000), "ppm": (("ppm",), -10, 10_000)},
+    "density": {"kg/m³": (("kgm3",), 950, 1100), "g/cm³": (("gcm3",), 0.95, 1.1)},
+    "sigma_t": {"kg/m³": (("kgm3",), -10, 80)},
+    "ph": {"": ((), 0, 14)},  # has no unit
+}
+# Usual names, best first. Everything in CTD_ALIAS_MAP (preprocessing/common.py) for these is here too (tested).
+_OXYGEN = ("do", "dissolvedoxygen", "oxygen", "o2", "溶存酸素", "溶存酸素量", "溶存酸素濃度")
+MEASURED_AS = {
+    "depth_m": ("depth", "waterdepth", "水深", "深度"),
+    "temperature": ("temperature", "temp", "watertemperature", "watertemp", "水温", "海水温"),
+    "salinity": ("salinity", "sal", "practicalsalinity", "塩分", "塩分濃度"),
+    "oxygen": _OXYGEN,
+    "oxygen_saturation": ("oxygensaturation", "dosaturation", "dosat", "o2saturation", "酸素飽和度", "溶存酸素飽和度"),
+    "chlorophyll": ("chla", "chlorophylla", "chl", "chlorophyll", "クロロフィルa", "クロロフィル", "chlflu", "chlorophyllfluorescence", "クロロフィル蛍光"),
+    "turbidity": ("turbidity", "turb", "濁度"),
+    "density": ("density", "waterdensity", "seawaterdensity", "密度", "海水密度"),
+    "sigma_t": ("sigmat", "σt", "シグマt"),
+    "ph": ("ph",),
+}
+NAMES["profiles"] = {
+    "cast_id": ("castid", "cast", "castno", "castnumber", "castname", "profileid", "sampleid", "label", "キャスト", "キャスト番号", "キャストid", "観測番号"),
+    "station": ("station", "stationname", "stationid", "stationno", "stn", "観測点", "観測点名", "測点", "測点名", "定点") + NAMES["samples"]["site"],
+    "date": ("date", "ctddate", "datetime", "castdate", "観測日", "観測日時", "測定日", "測定日時") + NAMES["samples"]["collected_at"],
+    "time": ("time", "casttime", "観測時刻", "測定時刻", "時刻"),
+    "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
+}
+NO_VALUE = {"", "na", "n/a", "nan", "null", "none", "-", "--"}
+
+
+def _bare(text: str) -> str:
+    """A column name as letters and digits only, so that "DO (mg/L)", "DO_mgL" and "do mg l-1" start alike."""
+    return re.sub(r"[\s_\-.#:/()\[\]{}°^*,]+", "", unicodedata.normalize("NFKC", text).casefold()).replace("μ", "u")
+
+
+def _measured(name: str):
+    """(measurement, how usual the name is, the unit the name states or None), or None. "?" stands for a unit OCEAN doesn't know."""
+    text = _bare(name)
+    if text in {name + spelling for name in _OXYGEN for spelling in MEASUREMENTS["oxygen_saturation"]["%"][0]}:
+        return "oxygen_saturation", 0, "%"
+    without = _bare(re.sub(r"[(\[].*[)\]]\s*$", "", unicodedata.normalize("NFKC", name)))
+    unknown = None
+    for target, names in MEASURED_AS.items():
+        for order, usual in enumerate(names):
+            if text == usual:
+                return target, order, next(iter(MEASUREMENTS[target])) if target in ("oxygen_saturation", "ph") else None
+            for unit, (spellings, _, _) in MEASUREMENTS[target].items():
+                if text in {usual + spelling for spelling in spellings}:
+                    return target, order, unit
+            if without == usual and unknown is None:
+                unknown = target, order, "?"
+    return unknown
+
+
+def read_profiles(content: bytes, report):
+    """([(line, record)], {measurement: (column as written, unit its name states or None)}), or None."""
+    file = "profiles"
+    opened = _open(content, file, report)
+    if opened is None:
+        return None
+    header, rows = opened
+    columns, stated = _columns(header, file, report), {}
+    taken, found = set(columns.values()), {}
+    for at, name in enumerate(header):
+        if at in taken or not (match := _measured(name)):
+            continue
+        target, order, unit = match
+        if unit == "?":
+            report.add("unknown_unit", file, level="warning", column=name)
+            taken.add(at)
+        else:
+            # A name that states its unit comes first; of two that do, the more usual one.
+            found.setdefault(target, []).append((unit is None, order, at, unit))
+    # A plain "DO" beside "DO_mgL" is what loggers call the saturation; its unit is still asked for.
+    if len(found.get("oxygen", ())) > 1 and "oxygen_saturation" not in found:
+        plain = [match for match in found["oxygen"] if match[0]]
+        if plain and len(plain) < len(found["oxygen"]):
+            found["oxygen_saturation"] = plain
+            found["oxygen"] = [match for match in found["oxygen"] if match not in plain]
+    for target, matches in found.items():
+        _, _, at, unit = min(matches)
+        columns[target], stated[target] = at, (header[at], unit)
+    missing = [name for name in REQUIRED[file] if name not in columns]
+    good = _usable(header, columns, file, report)
+    for name in missing:
+        report.add("missing_column", file, column=name)
+    if set(stated) <= {"depth_m"} and not missing:
+        report.add("no_measurements", file)
+        good = False
+    if len(header) <= MAX_COLUMNS:
+        # The measured columns are listed with their units instead.
+        named = {target: at for target, at in columns.items() if target not in stated}
+        _explain(header, named, file, report, used=taken | {columns[target] for target in stated})
+    try:
+        table = list(_records(rows, header, columns, file, report))
+    except csv.Error:
+        return report.add("unreadable", file)
+    if not table:
+        return report.add("no_rows", file)
+    if missing or not good:
+        return None
+    for _, record in table:
+        time = record.pop("time", "")
+        if time and record["date"] and not re.search(r"\d[T ]\s*\d|:|時", record["date"]):
+            record["date"] = f"{record['date']} {time}"
+    return table, stated
+
+
+def reading(text: str, measurement: str, unit: str | None):
+    """The number in a cell, or None for no value and for one the sea can't have."""
+    value = None if text.strip().casefold() in NO_VALUE else number(text)
+    if value is None or not unit and measurement != "ph":
+        return value
+    _, low, high = MEASUREMENTS[measurement][unit]
+    return value if low <= value <= high else None

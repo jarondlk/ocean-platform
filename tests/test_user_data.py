@@ -39,7 +39,7 @@ def test_a_clean_dataset_is_summarised():
 
 def test_the_downloadable_templates_pass_the_check():
     templates = json.loads((Path(__file__).parents[1] / "frontend-v1/src/my-data-templates.json").read_text())
-    report = check("edna", {role: content.encode() for role, content in templates.items()}, "Asia/Tokyo")
+    report = check("edna", {role: templates[role].encode() for role in ("samples", "detections")}, "Asia/Tokyo")
     assert report["ok"] and not report["problems"]
     assert report["summary"]["controls"] == 1 and report["summary"]["samples_without_detections"] == 1
 
@@ -284,7 +284,7 @@ def test_only_uploads_may_be_large(client):
 
 
 @pytest.mark.parametrize("name, body", [
-    ("create", {"name": " ", "kind": "edna"}), ("create", {"name": "a", "kind": "ctd"}), ("create", {"name": "a", "kind": "edna", "user_id": "x"}),
+    ("create", {"name": " ", "kind": "edna"}), ("create", {"name": "a", "kind": "logger"}), ("create", {"name": "a", "kind": "edna", "user_id": "x"}),
     ("get", {"id": "../x"}), ("upload", {"id": "0" * 32, "role": "original", "filename": "a", "content": "YQ=="}), ("list", {"user_id": "x"}),
 ])
 def test_malformed_requests_are_refused(client, name, body):
