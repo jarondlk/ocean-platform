@@ -34,7 +34,7 @@ def test_a_clean_dataset_is_summarised():
     report = run()
     assert report == {"ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
         "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1},
-        "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]]}
+        "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]], "places": [[38.3, 141.5]]}
 
 
 def test_the_downloadable_templates_pass_the_check():
@@ -292,9 +292,47 @@ def test_datasets_saved_before_matching_are_matched_when_opened(named):
     dataset = ready(client)
     with engine.begin() as connection:
         old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
-        del old["names"], old["answers"], old["sites"]
+        del old["names"], old["answers"], old["sites"], old["places"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps(old)})
     assert states(post(client, "get", {"id": dataset})) == {"Engraulis japonicus": ("same", "Engraulis japonicus")}
+
+
+PLACED = (b"sample_id,site,collected_at,lat,lon,is_control\nA1,Bay,2024-06-01,38.1,141.1,no\nA2,Bay,2024-06-02,38.2,141.9,no\nA3,Bay,2024-06-03,38.6,141.2,no\n"
+          b"N1,Bay,2024-06-01,10,10,yes\nB1,Cape,2024-06-01,,,no\n")
+
+
+def test_the_site_list_says_where_each_site_is_as_its_own_page_does(named):
+    client, engine = named
+    dataset = draft(client)
+    upload(client, dataset, "samples", PLACED)
+    upload(client, dataset, "detections", b"sample_id,taxon,reads\nA1,Mugil cephalus,5\n")
+    assert post(client, "update", {"id": dataset, "status": "ready"}).status_code == 200
+
+    def places():
+        return {s["site"]: (s["lat"], s["lon"], s["key"]) for s in post(client, "sites").json()["sites"]}
+    # By hand: the middle latitude and longitude of the three water samples; the control's place never counts.
+    assert {site: found[:2] for site, found in places().items()} == {"Bay": (38.2, 141.2), "Cape": (None, None)}
+    for lat, lon, key in places().values():
+        page = post(client, "site", {"id": dataset, "key": key}).json()
+        assert (page["lat"], page["lon"]) == (lat, lon)
+    assert "places" not in post(client, "get", {"id": dataset}).json()["dataset"]["report"]
+    # A dataset saved before places were kept gets them when the list is opened, and keeps its answers.
+    before = places()
+    with engine.begin() as connection:
+        old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
+        del old["places"]
+        connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps({**old, "answers": {"Mugil cephalus": None}})})
+    assert places() == before
+    with engine.connect() as connection:
+        assert json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))["answers"] == {"Mugil cephalus": None}
+
+
+def test_places_stay_inside_their_limit():
+    rows = "".join(f"S{i:04d},Site {i:04d},2024-06-01,38.{i:05d},141.{i:05d}\n" for i in range(1500))
+    report = run(("sample_id,site,collected_at,lat,lon\n" + rows).encode())
+    placed = [p for p in report["places"] if p]
+    assert len(report["places"]) == len(report["sites"]) and 500 < len(placed) < len(report["sites"])
+    assert len(json.dumps(placed, separators=(",", ":"))) <= 12_000 and report["places"][0] == [38.0, 141.0]
 
 
 def test_files_are_accepted_when_the_species_list_is_unavailable(client, monkeypatch):

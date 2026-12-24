@@ -8,9 +8,8 @@ names OCEAN doesn't have stay as written and are marked `own`.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from statistics import median
 
-from api.user_data_checks import TRUE, _number, _Report, parse_time
+from api.user_data_checks import TRUE, _number, _Report, parse_time, place
 from api.user_data_layouts import read_detections, read_samples
 
 MAX_TAXA = 2000  # as for OCEAN's sites; the page says when a list is cut short
@@ -30,10 +29,9 @@ def _read(files: dict[str, bytes], zone: str | None):
 
 
 def _place(records) -> dict:
-    """The middle of the coordinates written for a site, as for OCEAN's sites."""
     points = [(_number(r.get("lat", "")), _number(r.get("lon", ""))) for r in records]
-    points = [p for p in points if None not in p]
-    return {"lat": round(median(p[0] for p in points), 5), "lon": round(median(p[1] for p in points), 5)} if points else {"lat": None, "lon": None}
+    lat, lon = place([p for p in points if None not in p]) or (None, None)
+    return {"lat": lat, "lon": lon}
 
 
 def _day(value) -> str:

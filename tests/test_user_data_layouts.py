@@ -37,7 +37,7 @@ def test_the_mock_survey_by_hand():
 def test_every_layout_gives_the_same_survey(folder):
     reference, report = check("edna", files("1-template"), "Asia/Tokyo"), check("edna", files(folder), "Asia/Tokyo")
     assert report["ok"], report["problems"]
-    assert {k: report[k] for k in ("summary", "names", "sites")} == {k: reference[k] for k in ("summary", "names", "sites")}
+    assert {k: report[k] for k in ("summary", "names", "sites", "places")} == {k: reference[k] for k in ("summary", "names", "sites", "places")}
     for site in ("Mock Bay", "Mock Cape"):
         page, wanted = site_page(files(folder), "Asia/Tokyo", site, {}), site_page(files("1-template"), "Asia/Tokyo", site, {})
         if folder[0] in "4567":  # these layouts carry no water temperature
