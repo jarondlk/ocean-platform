@@ -1,0 +1,25 @@
+Sample name,ASV ID,Species,Read count
+MK01,mockASV1,Engraulis japonicus,1014
+MK01,mockASV2,Engraulis japonicus,506
+MK02,mockASV1,Engraulis japonicus,60
+MK02,mockASV2,Engraulis japonicus,30
+MK04,mockASV1,Engraulis japonicus,227
+MK04,mockASV2,Engraulis japonicus,113
+MK06,mockASV1,Engraulis japonicus,8
+MK06,mockASV2,Engraulis japonicus,4
+MKNC1,mockASV1,Engraulis japonicus,3
+MKNC1,mockASV2,Engraulis japonicus,1
+MK01,mockASV3,Mugil cephalus,207
+MK01,mockASV4,Mugil cephalus,103
+MK03,mockASV3,Mugil cephalus,30
+MK03,mockASV4,Mugil cephalus,15
+MK02,mockASV5,Acanthopagrus schlegelii,147
+MK02,mockASV6,Acanthopagrus schlegelii,73
+MK03,mockASV5,Acanthopagrus schlegelii,12
+MK03,mockASV6,Acanthopagrus schlegelii,6
+MK06,mockASV5,Acanthopagrus schlegelii,52
+MK06,mockASV6,Acanthopagrus schlegelii,25
+MK03,mockASV7,Takifugu,41
+MK03,mockASV8,Takifugu,20
+MK04,mockASV7,Takifugu,100
+MK04,mockASV8,Takifugu,50

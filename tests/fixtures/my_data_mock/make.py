@@ -90,6 +90,12 @@ write("7-community-matrix", "samples.csv", [["Sample ID", "Site name", "Date", "
     [i, s, "%04d%02d%02d" % d, t, a, o, int(c)] for i, s, d, t, a, o, w, c in SAMPLES])
 write("7-community-matrix", "detections.csv", [["", *(name(f).replace(" ", ".") for f in FISH)]] + [[i, *(f[6][k] for f in FISH)] for k, i in enumerate(IDS)])
 
+# 9. A long table with one row per sequence variant: each fish has two, whose reads add up to the survey's.
+write("9-long-variants", "samples.csv", [["Sample name", "Site", "Collection date", "Lat", "Lon", "Water temperature", "Control"]] + [
+    [i, s, f"{iso(d)} {t}", a, o, blank(w), "yes" if c else "no"] for i, s, d, t, a, o, w, c in SAMPLES])
+write("9-long-variants", "detections.csv", [["Sample name", "ASV ID", "Species", "Read count"]] + [
+    [i, f"mockASV{2 * k + v + 1}", name(f), part] for k, f in enumerate(FISH) for i, n in zip(IDS, f[6]) for v, part in enumerate((n - n // 3, n // 3)) if part])
+
 # 8. Mistakes that must be explained, not guessed at: an unlisted sample, text for a count, day/month dates, an unmarked blank.
 write("8-mistakes", "samples.csv", [["sample", "station", "date", "time"]] + [
     [i.replace("MKNC1", "Blank1"), s, "%02d/%02d/%04d" % (d[2], d[1], d[0]) if i == "MK02" else iso(d), t] for i, s, d, t, *_ in SAMPLES if i != "MK06"])

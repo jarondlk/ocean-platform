@@ -196,8 +196,9 @@ version; a map on the check step; ANEMONE's own column names.
 Japanese, Darwin Core), samples or species as columns, one column per rank, and a lineage in one cell.
 It shows how each file was read, and asks when something is unclear. Built and tested with invented files
 (`tests/fixtures/my_data_mock`), **not yet with a real one**. Several sequence variants of a species are
-added up in a table with samples as columns, but in a table with one row per detection they are
-still reported as repeats.
+added up and the person is told. In a table with one row per detection this needs an ID that tells the
+rows apart (variant, sequence or occurrence); without one, or with the same ID twice, they are
+reported as repeats, because they may be one row written twice.
 
 **2. Connect it to the pages (M–L).** The switch on site and species pages, comparison with
 ANEMONE sites, temperature lookup. **First live release.**
