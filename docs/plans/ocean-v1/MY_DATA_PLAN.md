@@ -280,7 +280,20 @@ time (`/my-data/casts`), one chart per measurement with depth downwards, and the
 - *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
 
 Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
-user's real file**. *Still to do in this phase:* the station pages for OCEAN's data, and showing uploads beside them.
+user's real file**. *Still to do in this phase:* showing uploads beside OCEAN's stations.
+
+*Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
+a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
+depth profiles of a chosen cast, one chart per measurement, and one measurement near the surface over time:
+the median of each cast's readings from 0 to 2 m, with their number. The chosen cast and measurement are in
+the address. A station is an area and a name together, because areas reuse names such as `s1`.
+
+- Positions are not in the data, and the pages say so. Units are shown only where the files state one
+  (temperature, oxygen); for salinity, chlorophyll, turbidity and density the page says "unit not stated".
+- Values are shown as recorded, with a note that they are not quality-checked. `99999` is treated as no
+  reading. It occurs 5 times, all in one Onagawa cast of 2025-08-05.
+- `CtdPages` in `assistant/ctd_pages.py` takes any set of casts with its own units, limits and sources, so a
+  person's CTD data can use the same pages later. *Still to do:* connecting uploads to these pages.
 
 **5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's

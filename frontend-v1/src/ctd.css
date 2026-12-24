@@ -1,0 +1,22 @@
+/* CTD station pages. The one series colour is the catalogue's CTD source colour (--ec-water in edna.css). */
+.ctd-line { fill: none; stroke: var(--ec-water); stroke-width: 1.75; stroke-linejoin: round; }
+.ctd-dot { fill: var(--ec-water); }
+.ctd-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.ctd-surface { max-width: 860px; }
+.ctd-readout { min-height: 34px; }
+.ctd-profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 24px 20px; }
+.ctd-profile h3 { margin: 0 0 8px; font-size: 13px; font-weight: 550; }
+/* Keeps the page from jumping while another cast loads. */
+.ctd-loading { min-height: 900px; }
+.ctd-cast { display: grid; gap: 14px; align-content: start; }
+.ctd-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
+.ctd-controls label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.ctd-controls select { min-height: 44px; max-width: 100%; padding: 0 10px; border: 1px solid var(--control-line); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.ctd-controls select:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
+.ctd-controls button { min-height: 44px; }
+.ctd-controls button:disabled { opacity: .45; cursor: default; }
+.ctd-measures { white-space: normal; line-height: 1.55; }
+.ep-table .ctd-measures { display: block; min-width: 420px; }
+@media (max-width: 560px) { .ctd-surface .ec-tick { font-size: 18px; } }
+.ctd-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.ep-table tr[aria-current] td { background: var(--selected); }

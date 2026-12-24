@@ -38,6 +38,7 @@ from api.catalogue_browser_routes import router as browser_router
 from api.catalogue_routes import router as catalogue_router
 from api.source_register_routes import router as sources_router
 from api.catalogue_summary_routes import router as summary_router
+from api import ctd_routes
 from api import edna_routes
 from api import user_data_routes
 from api import v1_admin_routes as admin_routes
@@ -59,6 +60,7 @@ READ_POST_PATHS = frozenset({
     '/catalogue/coverage', '/catalogue/query', '/catalogue/relationships', '/catalogue/analysis/get-published',
     '/catalogue/sources', '/catalogue/sources/files', '/catalogue/summary',
 }) | edna_routes.PATHS
+READ_POST_PATHS |= ctd_routes.PATHS
 
 
 class HostConfigurationError(ValueError):
@@ -327,6 +329,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
 
     for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, edna_routes.router, admin_routes.router, evaluation_routes.router, user_data_routes.router):
         app.include_router(router)
+    app.include_router(ctd_routes.router)
     if assistant_paths:
         app.include_router(assistant_routes.router)
         app.include_router(chat_store_routes.router)

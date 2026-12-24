@@ -19,7 +19,7 @@ import uvicorn
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from api import assistant_routes, chat_store_routes, edna_routes, source_register_routes, user_data_routes
+from api import assistant_routes, chat_store_routes, ctd_routes, edna_routes, source_register_routes, user_data_routes
 from api.rate_limit import InMemoryRateLimiter
 from db.app_models import AppUser, AssistantChat, UserDataset, UserDatasetFile
 
@@ -42,6 +42,7 @@ app.include_router(assistant_routes.router)
 app.include_router(chat_store_routes.router)
 app.include_router(source_register_routes.router)
 app.include_router(edna_routes.router)
+app.include_router(ctd_routes.router)
 app.include_router(user_data_routes.router)
 
 if __name__ == "__main__":
