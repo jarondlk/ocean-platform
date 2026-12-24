@@ -20,6 +20,8 @@ test("every code the check can report has its own words in both languages", () =
     const text = problemText({ code, level: "error", file: "samples", column: "reads", to: "site", count: 2, examples: [] }, locale);
     assert.doesNotMatch(text, /needs a look|確認が必要な点/, code); assert.doesNotMatch(text, /undefined|#/, code);
   }
+  assert.match(problemText({ code: "far_from_site", level: "warning", file: "profiles", count: 2, examples: [] }, "en"), /station's other casts/);
+  assert.match(problemText({ code: "read_as", level: "note", file: "profiles", column: "DO", to: "oxygen", count: 1, examples: [] }, "ja"), /溶存酸素として/);
   assert.match(problemText({ code: "new_code", level: "error", file: "samples", count: 1, examples: [] }, "en"), /needs a look/);
 });
 
@@ -87,6 +89,18 @@ test("accepting every suggestion answers only open ones and stays a small reques
   let sent: any;
   await createMyDataClient(async (_path, init) => { sent = JSON.parse(String(init?.body)); return Response.json({ dataset }); }).update(id, { names: { a: null } });
   assert.deepEqual(sent, { id, names: { a: null } });
+});
+
+test("a CTD dataset is created as one, its units go alone, and a cast is opened by its key", async () => {
+  const sent: [string, any][] = [];
+  const profile = { key: "0123456789abcdef", cast: "C1", station: "S", date: "2024-06-01", lat: null, lon: null, depths: 2, max_depth: 5, every: 1, depth_values: [1, 5], measurements: [{ name: "temperature", unit: "°C", values: [17, null] }] };
+  const client = createMyDataClient(async (path, init) => { sent.push([path, JSON.parse(String(init!.body))]); return Response.json(path.endsWith("/casts") ? { casts: [], total: 1, profile } : { dataset }); });
+  await client.create("A"); await client.create("A", "ctd"); assert.deepEqual(sent.map(s => s[1].kind), ["edna", "ctd"]);
+  await client.update(id, { units: { salinity: "PSU" } }); assert.deepEqual(sent.at(-1)![1], { id, units: { salinity: "PSU" } });
+  await client.replace(id, "check", "UTC", { salinity: null }); assert.deepEqual(sent.at(-1)![1], { id, action: "check", time_zone: "UTC", units: { salinity: null } });
+  const opened = await client.casts(id, profile.key); assert.ok(opened.ok); assert.deepEqual(opened.value.profile.depthsAt, [1, 5]);
+  assert.deepEqual(sent.at(-1), ["/my-data/casts", { id, key: profile.key }]);
+  assert.equal((await createMyDataClient(async () => Response.json({ casts: [] })).casts(id)).ok, false);
 });
 
 test("a person's own site opens as a site page marked as theirs", async () => {

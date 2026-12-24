@@ -266,6 +266,22 @@ rollback such a chat stays only in the browser.
 **4. CTD (L).** CTD upload, plus CTD station pages for OCEAN's data and uploads alike.
 **Third live release.**
 
+*Uploads built (2026-12-24):* CTD profiles are a second type beside eDNA: template, checks, saving, replacing, downloading and
+deleting go through the same routes, without a database change. The saved dataset's page lists its stations and casts and draws one cast at a
+time (`/my-data/casts`), one chart per measurement with depth downwards, and the same numbers as a table. Values are never converted, averaged or filled in.
+
+- *Units.* A unit in the column name ("DO (mg/L)", `temperature_c`) counts as stated. Every other one, depth included, must be chosen before saving.
+  A unit OCEAN doesn't know leaves the column unused, with a warning. A plain "DO" beside "DO_mgL" is read as saturation, as in OCEAN's files, and its unit is still asked for.
+- *Blocks saving:* negative depth or below 11,000 m, one `cast_id` at two stations or on days 24 hours or more apart, times without a time zone, and a column where more than
+  half of the values are impossible in its unit.
+- *Only warns:* a repeated depth in a cast, and single impossible values, which the charts leave out. OCEAN's own CTD files have both (273 repeated depths, and
+  markers such as 99999, in 98,284 rows), so blocking on them would refuse ordinary instrument files.
+- *Not offered for CTD:* species names, site comparison, satellite temperature, Ask OCEAN and own sites on OCEAN's maps. The routes refuse or leave them out too.
+- *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
+
+Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
+user's real file**. *Still to do in this phase:* the station pages for OCEAN's data, and showing uploads beside them.
+
 **5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
