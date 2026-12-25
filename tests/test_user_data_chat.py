@@ -220,3 +220,57 @@ def test_every_own_question_can_be_answered_from_the_tools():
     assert len(questions) == 16 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
     for q in questions:
         assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
+
+
+@pytest.mark.skipif(not Path("data/assistant/ctd_profiles.parquet").is_file(), reason="assistant data not present")
+def test_every_question_about_own_casts_can_be_answered_from_the_tools():
+    from assistant.tools import OceanData, Tools
+    from evaluation.system import metrics
+    from evaluation.system.questions import Data
+    root = Path("data/assistant")
+    real, data = Tools(OceanData(root)), Data(root)
+    tools = survey.tools(real, "ctd")
+    june = {"date_from": "2024-06-01", "date_to": "2024-06-30"}
+    looked_up = {
+        "casts": [tools.my_datasets()], "month": [tools.my_ctd_profiles("temperature")],
+        "depth": [tools.my_ctd_profiles("temperature", station="Mock Pier", group_by="depth")], "salinity": [tools.my_ctd_profiles("salinity")],
+        "compare": [tools.my_ctd_profiles("temperature", **june), real.ctd_profiles(area="Onagawa", variable="temperature_c", **june)],
+        "oxygen": [tools.my_ctd_profiles("oxygen", **june)], "ph": [tools.my_ctd_profiles("ph")]}
+    questions = survey.own_questions(data, "ctd")
+    assert {q.id for q in questions} == {f"own-ctd-{key}-{lang}" for key in looked_up for lang in ("en", "ja")}
+    for q in questions:
+        results = looked_up[q.id.split("-")[2]]
+        assert set(q.tools) <= set(tools.functions), q.id
+        assert all(metrics.results_hold(metrics.numbers_in_results(results), n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
+        assert all(name in str(results) for name in q.gold["mentions"]), q.id
+        assert q.gold["answerable"] == ("error" not in results[0]), q.id
+    # The file holds what the questions are about: a mean that rises again further down, and values that are left out.
+    assert "both down and up" in str(looked_up["depth"]) and looked_up["salinity"][0]["datasets"][0]["left_out"] == {"no_value": 1, "impossible_value": 1}
+
+
+@pytest.mark.skipif(not Path("data/assistant/ctd_profiles.parquet").is_file(), reason="assistant data not present")
+def test_both_kinds_together_drop_the_question_the_casts_make_unclear():
+    from assistant.tools import OceanData, Tools
+    from evaluation.system.questions import Data
+    root = Path("data/assistant")
+    ids = {own: {q.id for q in survey.own_questions(Data(root), own)} for own in survey.KINDS}
+    assert ids["edna"] | ids["ctd"] == ids["both"] | {"own-salinity-en", "own-salinity-ja"} and len(ids["both"]) == 28
+    assert set(survey.tools(Tools(OceanData(root)), "both").functions) == set(OWN_TOOL_NAMES)
+
+
+@pytest.mark.skipif(not Path("data/assistant/ctd_profiles.parquet").is_file(), reason="assistant data not present")
+def test_a_run_can_ask_only_about_the_invented_casts(tmp_path, monkeypatch):
+    from evaluation.system import run
+    asked = []
+
+    def ask(self, text, history=()):
+        asked.append((self.use_own, text))
+        return {"answer": "", "tool_calls": [], "sources": [], "tool_results": [], "seconds": 1.0, "usage": {}, "model_calls": 0, "error": None}
+    monkeypatch.setattr(run.Runner, "ask", ask)
+    out = tmp_path / "own.json"
+    assert run.main(["--own", "ctd", "--only-own", "--no-judge", "--consistency", "0", "--out", str(out)]) == 0
+    document = json.loads(out.read_text())
+    assert len(asked) == 14 and {own for own, _ in asked} == {"ctd"}
+    assert document["run"]["questions"]["version"].endswith("+own-ctd-only") and document["run"]["limited"] is True
+    with pytest.raises(SystemExit):
+        run.main(["--only-own"])
