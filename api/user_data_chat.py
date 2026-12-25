@@ -47,7 +47,7 @@ def frames(files: dict[str, bytes], zone: str | None, names: dict[str, dict]) ->
 def switched_on(session_factory, user_id) -> list[OwnDataset]:
     """The person's datasets for this question. Their files are read later, and only when needed."""
     with session_factory() as session:
-        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.kind == "edna", UserDataset.status == "ready")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
         return [OwnDataset(row.dataset_id, row.name, json.loads(row.details_json).get("method", ""),
                            _loader(session_factory, user_id, row.dataset_id)) for row in rows if _switched_on(row)]

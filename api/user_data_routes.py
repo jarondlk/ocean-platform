@@ -212,7 +212,9 @@ def _view(row: UserDataset, files, *, full=True) -> dict:
 
 
 def _one(session, user_id, dataset_id, *, lock=False):
-    return session.get(UserDataset, (user_id, dataset_id), with_for_update=lock or None)
+    # A later release keeps other types of data here. This version can't read them, so it leaves them alone.
+    row = session.get(UserDataset, (user_id, dataset_id), with_for_update=lock or None)
+    return row if row is not None and row.kind in KINDS else None
 
 
 def _lock_owner(session, user_id):
@@ -321,7 +323,7 @@ async def list_datasets(request: Request):
                                                     UserDataset.dataset_id == UserDatasetFile.dataset_id).scalar_subquery()
         session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.version > current,
             UserDatasetFile.uploaded_at < datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS)).execution_options(synchronize_session=False))
-        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id)
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.kind.in_(KINDS))
                                .order_by(UserDataset.updated_at.desc())).all()
         files = _files(session, user_id)
         return {"datasets": [_view(row, files, full=False) for row in rows],
@@ -509,7 +511,7 @@ async def delete_dataset(request: Request):
 @router.post("/sites")
 async def list_sites(request: Request):
     def work(session, user_id, _body):
-        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.kind.in_(KINDS), UserDataset.status == "ready")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
         result = []
         for row in rows:
@@ -557,7 +559,7 @@ async def find_taxon(request: Request):
             return _error(503, "my_data_unavailable", "Species names are unavailable right now")
         if body.name not in known.rows:
             return _error(404, "not_found", "This taxon is not in OCEAN's data")
-        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.kind.in_(KINDS), UserDataset.status == "ready")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
         result = []
         for row in rows:

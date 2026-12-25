@@ -550,3 +550,21 @@ def test_a_site_page_has_the_fields_of_oceans_own():
     source = inspect.getsource(EdnaPages.site) + inspect.getsource(EdnaPages._site_rows.func)
     for field in set(page) - {"unmatched"} | set(page["taxa_found"][0]) - {"own"}:
         assert f'"{field}"' in source, field
+
+
+def test_datasets_of_a_later_type_are_left_alone(named):
+    client, engine = named
+    kept, later = ready(client), ready(client)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE user_dataset SET kind = 'ctd', report_json = :r, details_json = :d WHERE dataset_id = :i"),
+                           {"r": json.dumps({"rules": 2, "ok": True, "problems": [], "summary": {"casts": 1}, "names": [], "sites": [["St1", 1]], "places": [None]}),
+                            "d": json.dumps({"chat": True, "units": {"salinity": "PSU"}}), "i": later})
+        connection.execute(text("UPDATE user_dataset_file SET role = 'profiles' WHERE dataset_id = :i AND role = 'samples'"), {"i": later})
+        before = connection.execute(text("SELECT * FROM user_dataset WHERE dataset_id = :i"), {"i": later}).all()
+    assert [d["id"] for d in post(client, "list").json()["datasets"]] == [kept]
+    assert {s["dataset"] for s in post(client, "sites").json()["sites"]} == {kept}
+    assert [d["dataset"] for d in post(client, "taxon", {"name": "Engraulis japonicus"}).json()["datasets"]] == [kept]
+    for name, body in (("get", {}), ("update", {"name": "X"}), ("site", {"key": "0" * 16})):
+        assert post(client, name, {"id": later, **body}).status_code == 404
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT * FROM user_dataset WHERE dataset_id = :i"), {"i": later}).all() == before
