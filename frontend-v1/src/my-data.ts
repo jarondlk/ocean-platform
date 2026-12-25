@@ -1,6 +1,7 @@
 /** A person's own datasets: calls to the service, page addresses, and the check report in words. */
 import type { Locale } from "./model.ts";
 import { mySiteId, parseSite, type EdnaSitePage, type OwnTaxon } from "./edna-model.ts";
+import { parseCast, parseStation, type CtdCast, type CtdStationPage, type OwnStationRow } from "./ctd-model.ts";
 import templates from "./my-data-templates.json" with { type: "json" };
 
 export type Kind = "edna" | "ctd";
@@ -77,6 +78,15 @@ export function createMyDataClient(fetcher: Fetcher) {
     casts: (id: string, key?: string) => call<Casts>(fetcher, "casts", { id, ...(key ? { key } : {}) }, v => {
       const p = v.profile, lists = p && Array.isArray(p.depth_values) && Array.isArray(p.measurements);
       return Array.isArray(v.casts) && lists ? { casts: v.casts, total: v.total, profile: { ...p, depthsAt: p.depth_values } } : undefined;
+    }),
+    stations: () => call<OwnStationRow[]>(fetcher, "stations", {}, v => Array.isArray(v.stations) ? v.stations : undefined),
+    station: (id: string, key: string) => call<CtdStationPage>(fetcher, "station", { id, key }, v => {
+      const address = mySiteId(id, key);
+      try { return v.id === key ? parseStation({ ...v, id: address, own: { dataset: id, name: v.dataset_name, method: v.method ?? "", collectedBy: v.collected_by ?? "" } }, address) : undefined; } catch { return undefined; }
+    }),
+    stationCast: (id: string, key: string, cast: string) => call<CtdCast>(fetcher, "station-cast", { id, key, cast }, v => {
+      const address = mySiteId(id, key);
+      try { return v.station === key ? parseCast({ ...v, station: address }, address, cast) : undefined; } catch { return undefined; }
     }),
     remove: (id: string) => call<{ deleted: boolean }>(fetcher, "delete", { id }, v => typeof v.deleted === "boolean" ? v : undefined),
   };

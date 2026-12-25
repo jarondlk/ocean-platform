@@ -280,7 +280,7 @@ time (`/my-data/casts`), one chart per measurement with depth downwards, and the
 - *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
 
 Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
-user's real file**. *Still to do in this phase:* showing uploads beside OCEAN's stations.
+user's real file**. Uploads beside OCEAN's stations: see *Own stations* below.
 
 *Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
 a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
@@ -293,7 +293,18 @@ the address. A station is an area and a name together, because areas reuse names
 - Values are shown as recorded, with a note that they are not quality-checked. `99999` is treated as no
   reading. It occurs 5 times, all in one Onagawa cast of 2025-08-05.
 - `CtdPages` in `assistant/ctd_pages.py` takes any set of casts with its own units, limits and sources, so a
-  person's CTD data can use the same pages later. *Still to do:* connecting uploads to these pages.
+  person's CTD data use the same pages (next entry).
+
+*Own stations, built 2026-12-25, not deployed:* with "Also show my stations" on, the station list also lists the stations of the
+person's CTD datasets in use, with the dataset's name, and each opens a page like OCEAN's in the units the person chose. On an OCEAN
+station's page one own station can be chosen to stand beside it: two charts for each view, never one line, each with its name and colour.
+
+- *One scale only when both units are stated and the same:* at present temperature (°C), oxygen saturation (%) and oxygen in mg/L. For the
+  rest each chart has its own axis and the page says why: OCEAN's unit isn't stated, the units differ, or pH, which has no unit and more
+  than one scale. An oxygen amount is never set against a share of saturation.
+- *Positions:* OCEAN's files give none, and the page says that it can't tell how far apart two stations are.
+- *Routes:* `/my-data/stations`, `/my-data/station` and `/my-data/station-cast` (`api/user_data_station_routes.py`). Addresses hold keys,
+  never the names of stations or casts. A page lists up to 2,000 casts, and a cast's charts show up to 2,000 readings.
 
 *Tested with broken and awkward files, 2026-12-24, and fixed 2026-12-25:* two accounts could not see each other's data in
 any way tried. What was wrong, and what happens now:
