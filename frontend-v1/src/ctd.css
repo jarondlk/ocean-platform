@@ -20,3 +20,15 @@
 @media (max-width: 560px) { .ctd-surface .ec-tick { font-size: 18px; } }
 .ctd-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
 .ep-table tr[aria-current] td { background: var(--selected); }
+/* A person's own station: its own colour, so that it is never taken for OCEAN's, and the "My data" label beside it. */
+.ctd-mine, .ep-page.ctd-own-page { --ec-water: #a8246a; }
+:root[data-theme="dark"] .ctd-mine, :root[data-theme="dark"] .ep-page.ctd-own-page { --ec-water: #ec7fae; }
+:root .ctd-mine .ec-figure.ec-figure, :root .ctd-own-page .ec-figure.ec-figure { --ec-water: inherit; }
+.ctd-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
+.ctd-side { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.ctd-side h4 { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ctd-key { display: inline-block; width: 14px; height: 3px; margin-right: 7px; vertical-align: middle; background: var(--ec-water); }
+.ctd-side .ctd-profile { max-width: 330px; }
+.ctd-own-page .ch-tag .ch-dot { background: var(--ec-water); }
+.ctd-beside { grid-template-columns: minmax(0, 1fr); }
+.ctd-controls label { max-width: 100%; grid-template-columns: minmax(0, 1fr); }

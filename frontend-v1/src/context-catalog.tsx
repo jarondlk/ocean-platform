@@ -33,8 +33,8 @@ export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (questio
   const { onAsk: _onAsk, mine, ...browserProps } = props;
   return <div ref={anchor} style={{ display: "contents" }}>{mode.kind === "home" ? <CatalogueHome client={client} locale={props.locale} go={go} />
     : mode.kind === "dataset" ? <CatalogueDataset key={mode.id} client={client} locale={props.locale} id={mode.id} snapshotId={mode.snapshotId} go={go} />
-    : mode.kind === "ctd-stations" ? <CtdStations client={client} locale={props.locale} go={go} />
-    : mode.kind === "ctd-station" ? <CtdStation key={mode.id} client={client} locale={props.locale} go={go} stay={stay} id={mode.id} cast={mode.cast} measure={mode.measure} />
+    : mode.kind === "ctd-stations" ? <CtdStations client={client} mine={mine} locale={props.locale} go={go} />
+    : mode.kind === "ctd-station" ? <CtdStation key={mode.id} client={client} mine={mine} locale={props.locale} go={go} stay={stay} id={mode.id} cast={mode.cast} measure={mode.measure} beside={mode.beside} besideCast={mode.besideCast} />
     : mode.kind === "sites" ? <EdnaSites client={client} mine={mine} locale={props.locale} go={go} />
     : mode.kind === "site" ? <EdnaSite key={mode.id} client={client} mine={mine} locale={props.locale} go={go} id={mode.id} onAsk={props.onAsk} />
     : mode.kind === "taxa" ? <EdnaTaxa client={client} locale={props.locale} go={go} />

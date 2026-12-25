@@ -118,3 +118,18 @@ test("only a source that is one of the person's datasets counts as theirs", () =
   assert.equal(ownSource("my-data-" + id), id);
   for (const other of ["anemone", "my-data-", "my-data-x", id, null, undefined]) assert.equal(ownSource(other), null);
 });
+
+test("own CTD stations come back under their address, with the dataset they are from", async () => {
+  const dataset = "a".repeat(32), key = "b".repeat(16), cast = "c".repeat(16), address = `my:${dataset}:${key}`, sent: unknown[] = [];
+  const answer = (value: unknown) => createMyDataClient(async (path, init) => { sent.push([path, JSON.parse(String(init?.body))]); return Response.json(value); });
+  const page = { id: key, area: "", station: "Bay", casts: 1, measures: [{ id: "temperature", unit: "°C", casts: 1 }], limits: [], sources: [], cast_list: [{ id: cast, label: "C1", date: "2024-06-01" }],
+    near_surface: { depth_m: 2, series: { temperature: [] } }, dataset_name: "Casts", method: "", collected_by: "Me" };
+  const opened = await answer(page).station(dataset, key);
+  assert.ok(opened.ok); assert.equal(opened.value.id, address); assert.deepEqual(opened.value.own, { dataset, name: "Casts", method: "", collectedBy: "Me" });
+  const profile = { station: key, id: cast, date: "2024-06-01", readings: 1, one_way: true, depth: [1], measures: [{ id: "temperature", unit: "°C", readings: 1, values: [17] }] };
+  const drawn = await answer(profile).stationCast(dataset, key, cast);
+  assert.ok(drawn.ok); assert.equal(drawn.value.station, address);
+  assert.deepEqual(sent, [["/my-data/station", { id: dataset, key }], ["/my-data/station-cast", { id: dataset, key, cast }]]);
+  // An answer about another station is refused.
+  assert.equal((await answer({ ...page, id: cast }).station(dataset, key)).ok, false); assert.equal((await answer({ ...profile, station: cast }).stationCast(dataset, key, cast)).ok, false);
+});
