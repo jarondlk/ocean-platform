@@ -39,6 +39,10 @@ def policy_for_request(method: str, path: str) -> Optional[RateLimitPolicy]:
         return RateLimitPolicy('my_data_site', 30)  # reads the datasets' files each time
     if method == 'POST' and path == '/my-data/casts':
         return RateLimitPolicy('my_data_casts', 60)  # one for each cast opened; reads the file each time
+    if method == 'POST' and path == '/my-data/station':
+        return RateLimitPolicy('my_data_station', 30)
+    if method == 'POST' and path == '/my-data/station-cast':
+        return RateLimitPolicy('my_data_casts', 60)
     if method == 'POST' and path == '/my-data/satellite':
         return RateLimitPolicy('my_data_satellite', 30)  # each asks NOAA's server for up to 24 places
     if method == 'POST' and path == '/research/experiment-executions/cancel':

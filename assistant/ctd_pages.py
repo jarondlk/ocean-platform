@@ -108,13 +108,15 @@ class CtdPages:
 
         The median, because the first reading is often taken partly out of the water.
         """
-        points = []
-        for cast_id, date in zip(casts.cast_id, casts.date):
-            rows = self._by_cast[cast_id]
-            values = rows.loc[rows.depth <= NEAR_SURFACE_M, measure].dropna()
-            points.append({"cast": cast_id, "date": _day(date), "n": int(len(values)), "median": _num(values.median(), 4),
-                           "min": _num(values.min(), 4), "max": _num(values.max(), 4)})
-        return points
+        shallow = self._shallow.reindex(casts.cast_id)[measure]
+        return [{"cast": cast_id, "date": _day(date), "n": int(n) if n == n else 0, "median": _num(median, 4), "min": _num(low, 4), "max": _num(high, 4)}
+                for cast_id, date, n, median, low, high in zip(casts.cast_id, casts.date, shallow["count"], shallow["median"], shallow["min"], shallow["max"])]
+
+    @cached_property
+    def _shallow(self) -> pd.DataFrame:
+        """For each cast and measurement: the number, median, lowest and highest of the readings near the surface."""
+        near = self.profiles[self.profiles.depth <= NEAR_SURFACE_M]
+        return near.groupby("cast_id")[self.measures].agg(["count", "median", "min", "max"])
 
     def cast(self, sid: str, cast_id: str) -> dict | None:
         """Every reading of one cast, in recorded order (a few casts go down and come back up)."""

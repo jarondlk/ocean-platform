@@ -8,8 +8,9 @@ Kinds:
   share  share of samples with a taxon per year, month, season or SST half
   map    eDNA sampling points (samples, or samples with a taxon by site)
   sst    monthly or yearly mean satellite SST for a named area
-  own    a figure from one of the person's own datasets, with its name: share, map, or
-         compare (one of their sites beside OCEAN's nearby samples, as two separate shares).
+  own    a figure from one of the person's own datasets, with its name: share, map,
+         compare (one of their sites beside OCEAN's nearby samples, as two separate shares), or
+         ctd (one measurement of their casts by depth or month: mean, lowest and highest).
          A kind of its own, so a page that doesn't know it draws nothing rather than showing
          the person's numbers as if they were OCEAN's.
 """
@@ -181,6 +182,18 @@ def _own_compare(row: dict) -> dict | None:
                        "radius_km": float(row["radius_km"]), "months": None if used == "all" else sorted({int(m) for m in used}), **sides}}
 
 
+def _own_ctd(row: dict) -> dict | None:
+    by, groups = row["group_by"], row["groups"]
+    # A chart of only some of the groups would look complete.
+    if by not in ("depth", "month") or len(groups) < 2 or "not_shown" in row:
+        return None
+    return {"figure": {"kind": "ctd", "by": by, "variable": row["variable"], "unit": None if row["unit"] == "no unit" else row["unit"],
+                       "station": row["station"][:120] if row.get("station") else None, "depth_max_m": row.get("depth_max_m"), "casts": row["casts"],
+                       "stations": row["stations"], "first": row["dates"][0], "last": row["dates"][1],
+                       "groups": [{"key": str(g[by]).removesuffix(" m").replace("–", "-"), "n": g["observations"], "mean": float(g["mean"]), "min": float(g["min"]), "max": float(g["max"])}
+                                  for g in groups]}}
+
+
 def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
     if name == "my_detection_frequency":
         if not row.get("matched_as"):  # a name the dataset doesn't have: no chart of zeros
@@ -189,7 +202,9 @@ def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
             return _own_places(dataset, args, row)
         share = _share(args, row)
         return share and {"figure": share}
-    if name == "my_datasets":
+    if name == "my_ctd_profiles":
+        return _own_ctd(row)
+    if name == "my_datasets" and dataset.kind == "edna":
         samples = dataset.counts.data.samples
         return _own_map(samples, {site: {"samples": int(n)} for site, n in samples.site.value_counts().items()}, None)
     if name == "my_samples":

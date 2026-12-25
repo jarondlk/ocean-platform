@@ -13,9 +13,10 @@ import re
 from statistics import median
 import unicodedata
 
-from api.user_data_layouts import (CONTROL_NAME, FALSE, MEASUREMENTS, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
+from api.user_data_layouts import (CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
+RULES = 3  # raise it when the same files would now give another report, so that saved ones are checked again
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
@@ -55,7 +56,7 @@ class _Report:
 
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
-        return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
+        return {"rules": RULES, "ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
                 "names": self.names, "sites": self.sites, "places": self.places}
 
 
@@ -138,7 +139,9 @@ def _coordinates(record, file, row, report):
     if lat.casefold() in NO_VALUE and lon.casefold() in NO_VALUE:
         return None
     a, b = _number(lat), _number(lon)
-    if a is None or b is None or not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
+    if a is None or b is None:
+        return report.add("coordinates_not_numbers", file, row=row, value=lat + "; " + lon)
+    if not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
         return report.add("bad_coordinates", file, row=row, value=lat + ", " + lon)
     return a, b
 
@@ -255,7 +258,7 @@ def written_day(time: datetime, zone: str | None) -> str:
 def _profiles(table, stated, zone, units, report, now):
     file, casts, stations, points, lines, times = "profiles", {}, {}, {}, {}, {}
     measured = {name: stated[name][1] if stated[name][1] is not None else units.get(name) for name in MEASUREMENTS if name in stated}
-    counts, impossible, deepest = dict.fromkeys(measured, 0), dict.fromkeys(measured, 0), None
+    counts, impossible, marks, deepest = dict.fromkeys(measured, 0), dict.fromkeys(measured, 0), dict.fromkeys(measured, 0), None
     for name, unit in measured.items():
         if unit not in MEASUREMENTS[name]:
             measured[name] = None
@@ -292,6 +295,7 @@ def _profiles(table, stated, zone, units, report, now):
             counts[name] += 1
             if unit is not None and reading(text, name, unit) is None:
                 impossible[name] += 1
+                marks[name] += bool(NO_READING.fullmatch(text))
                 report.add("impossible_value", file, level="warning", column=stated[name][0], row=row, value=text)
         spot = _coordinates(record, file, row, report)
         if not cast or not station:
@@ -315,7 +319,7 @@ def _profiles(table, stated, zone, units, report, now):
         if good:
             stations.setdefault(station, set()).add(cast)
     for name, count in impossible.items():
-        if count * 2 > counts[name]:  # not a few faults: the unit, or the column, must be another
+        if (count - marks[name]) * 2 > counts[name] - marks[name]:  # not a few faults: the unit, or the column, must be another
             report.add("unit_does_not_fit", file, column=stated[name][0], to=measured[name], count=count)
     for name, count in counts.items():
         if not count and name != "depth_m":

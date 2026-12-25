@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 from api import user_data_routes
 from api import user_data_satellite as satellite
+from api import user_data_station_routes
 from api.user_data_chat import _loader, switched_on
 from assistant.own_data import OwnDataset, OwnTools
 from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
@@ -53,7 +54,7 @@ def requests_for(dataset, key):
             *[("download", {"role": role}) for role in ("samples", "detections")],
             *[("upload", {"role": role, "replace": replace, **content}) for role in ("samples", "detections") for replace in (False, True)],
             *[("replace", {"action": action}) for action in ("check", "use", "cancel")],
-            ("site", {"key": key}), ("casts", {}), ("satellite", {"on": True}), ("satellite", {"on": False}), ("delete", {})]
+            ("site", {"key": key}), ("casts", {}), ("station", {"key": key}), ("station-cast", {"key": key, "cast": key}), ("satellite", {"on": True}), ("satellite", {"on": False}), ("delete", {})]
 
 
 def table(engine):
@@ -62,8 +63,8 @@ def table(engine):
 
 
 def test_every_route_is_covered_here():
-    without_id = {"list", "create", "sites", "taxon"}
-    assert {"/my-data/" + name for name, _ in requests_for("", "")} | {"/my-data/" + name for name in without_id} == user_data_routes.PATHS
+    without_id = {"list", "create", "sites", "taxon", "stations"}
+    assert {"/my-data/" + name for name, _ in requests_for("", "")} | {"/my-data/" + name for name in without_id} == user_data_routes.PATHS | user_data_station_routes.PATHS
 
 
 @pytest.mark.parametrize("state", ["draft", "ready", "off", "waiting", "deleted"])
@@ -81,7 +82,7 @@ def test_a_guessed_id_answers_exactly_like_one_that_never_existed(named, monkeyp
         assert (mine.status_code, mine.content) == (nobody.status_code, nobody.content), (name, body)
         assert name == "delete" or mine.status_code == 404
         assert b"Secret" not in mine.content
-    for name, body in (("list", {}), ("sites", {}), ("taxon", {"name": FISH})):
+    for name, body in (("list", {}), ("sites", {}), ("stations", {}), ("taxon", {"name": FISH})):
         assert b"Secret" not in post(http, name, body, **OTHER).content and dataset.encode() not in post(http, name, body, **OTHER).content
     assert table(engine) == before
 

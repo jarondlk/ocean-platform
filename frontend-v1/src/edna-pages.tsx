@@ -9,7 +9,7 @@ import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, num
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
 import { MyTaxon, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
 import type { Locale } from "./model";
-import { datasetUrl, jump, type MyDataClient } from "./my-data";
+import { datasetUrl, jump, utcDays, type MyDataClient } from "./my-data";
 import "./catalogue-home.css";
 import "./edna.css";
 
@@ -140,6 +140,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
       <div><dt>{say(locale, "Project", "プロジェクト")}</dt><dd>{page.projects.join(", ") || "—"}</dd></div>
     </dl>
     {page.own && <OwnSource dataset={page.own.dataset} name={page.own.name} method={page.own.method} collectedBy={page.own.collectedBy} unmatched={page.own.unmatched} locale={locale} />}
+    {page.own && <p className="ch-caption">{utcDays(locale)}</p>}
     <div className="ep-actions">{link(go, compareUrl("sites", page.id), <><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare with another site", "別の地点と比較")}</>, "button secondary")}
       {onAsk && !page.own && <button className="button secondary" onClick={() => onAsk(say(locale, `What fish were detected at ${page.name}, and how did that change over time?`, `${page.name}で検出された魚と、その時間的な変化を教えてください。`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this site", "この地点についてOCEANに質問")}</button>}</div>
     <div className="ch-visuals">

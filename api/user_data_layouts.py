@@ -8,6 +8,7 @@ person can see it; what is ambiguous is reported as an error and never guessed.
 from __future__ import annotations
 
 import csv
+from functools import lru_cache
 import io
 import math
 import re
@@ -16,6 +17,7 @@ import unicodedata
 MAX_ROWS = 300_000
 MAX_COLUMNS = 60
 MAX_WIDE = 3_000  # a table with samples (or species) as columns
+MAX_NAME = 200  # characters in the name of a measured column
 MAX_CELLS = 20_000  # in one line; Excel itself writes up to 16,384, most of them empty
 REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads"),
             "profiles": ("cast_id", "station", "date", "depth_m")}
@@ -88,6 +90,7 @@ def number(text: str):
     return value if math.isfinite(value) else None
 
 
+@lru_cache(maxsize=4096)
 def _is_unnamed(text: str) -> bool:
     return re.sub(r"\s", "", text).casefold() in UNNAMED
 
@@ -106,14 +109,28 @@ def _stopped(error, file, report):
     return report.add("unreadable", file)
 
 
+def _japanese(text: str) -> bool:
+    """Whether text decoded as Japanese looks like it. Accented letters read this way give single characters inside or after Latin words, or lone half-width kana."""
+    yes = no = 0
+    for found in re.finditer(r"[^\x00-\x7f]+", text[:200_000]):
+        run, beside = found[0], text[max(found.start() - 1, 0):found.start()] + text[found.end():found.end() + 1]
+        if len(run) > 1 or not re.search("[A-Za-z\uff61-\uff9f]", run + beside):
+            yes += len(run)
+        else:
+            no += 1
+    return yes > no
+
+
 def _older_encoding(content: bytes) -> tuple[str, ...]:
     """The encodings to try for text that isn't UTF-8, the likeliest first. Shift-JIS accepts nearly any bytes, so it can't be tried blindly."""
-    if re.search(rb"[\x80-\x9f]", content):  # the first byte of kana and of all usual kanji in Shift-JIS
-        return "cp932", "cp1252"
-    # Accented letters stand alone or in twos inside a word; a degree sign or "µ" stands alone.
-    if re.search(rb"[A-Za-z][\xc0-\xff]{1,2}(?:[A-Za-z]|\b)|(?<![\x80-\xff])[\xc0-\xff][a-z]", content) or set(re.findall(rb"[\x80-\xff]", content)) <= {b"\xb0", b"\xb5"}:
-        return "cp1252", "cp932"
-    return "euc_jp", "cp932", "cp1252"
+    japanese = []
+    for encoding in ("euc_jp", "cp932"):  # Shift-JIS text is hardly ever valid EUC-JP, but not the other way round
+        try:
+            if _japanese(content.decode(encoding)):
+                japanese.append(encoding)
+        except UnicodeDecodeError:
+            pass
+    return *japanese, "cp1252", "cp932"
 
 
 ENCODING_NAMES = {"cp932": "Shift-JIS", "euc_jp": "EUC-JP", "cp1252": "Windows-1252"}
@@ -146,24 +163,36 @@ def _grid(text: str):
     """
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
-    mark, ended = "\t" if tabs else ",", False
+    # Excel writes these where the comma is the decimal sign. Reading them would mean guessing what "38,3" is.
+    if len(start) > 1 and all(line.count(";") > 1 for line in start[:2]) and not re.search(r"[,\t]", start[0]):
+        raise _Broken("semicolons", None)
+    mark, ended, held = "\t" if tabs else ",", False, []  # `held`: the lines of the row being read
 
     def lines():
         nonlocal ended
         for number, line in enumerate(io.StringIO(text, newline=""), 1):
             if len(line) > MAX_CELLS and line.count(mark) > MAX_CELLS:
                 raise _Broken("too_many_columns", number)
+            held.append(line)
             yield line
         ended = True
+
+    def closed():
+        """Whether the quotation marks of a row over several lines are in pairs: one that ends a cell is followed by a separator."""
+        try:
+            return len(list(csv.reader(held, delimiter=mark, strict=True))) == 1
+        except csv.Error:
+            return False
 
     reader, width, last = csv.reader(lines(), delimiter=mark), 2, 0
     for cells in reader:
         first, last = last + 1, reader.line_num
         # The reader asks for a line after the last one only when a quotation mark is still open.
-        if ended or last > first and any("\n" in cell or "\r" in cell for cell in cells) and any(
-                cell.count(mark) >= width - 1 and ("\n" in cell or "\r" in cell) for cell in cells):
+        # A line inside a cell with as many separators as the table has is a row, even if a later mark happens to close the cell.
+        if ended or last > first and (not closed() or any(part.count(mark) >= width - 1 for cell in cells for part in cell.splitlines()[1:])):
             raise _Broken("open_quote", first)
         width = max(width, len(cells))
+        held.clear()
         if any(cell.strip() for cell in cells) and not cells[0].startswith("#q2:"):
             yield reader.line_num, cells
 
@@ -235,7 +264,7 @@ def _records(rows, header, columns, file, report):
 
 def _cell(text: str) -> str:
     text = text.strip()
-    return re.sub(r"\s*[\r\n]+\s*", " ", text) if "\n" in text or "\r" in text else text
+    return " ".join(part.strip() for part in text.splitlines()) if "\n" in text or "\r" in text else text
 
 
 def _usable(header, columns, file, report, width=MAX_COLUMNS):
@@ -381,6 +410,21 @@ def _wide(header, rows, columns, known, report):
     return records, {header[at] for at in picked}
 
 
+MEASURE_WORDS = {"temp", "temperature", "depth", "mean", "avg", "average", "max", "min", "conc", "concentration", "rate", "ratio", "count", "volume", "altitude", "time", "date", "level"}
+
+
+def _like_a_taxon(name: str) -> bool:
+    """Whether a column name could be a species or a group. Only for a warning: no list of other columns can be complete."""
+    if ";" in name or "__" in name:
+        return True
+    words = re.split(r"[\s._]+", name.strip()[:MAX_NAME])
+    if re.search(r"[ぁ-んァ-ヶー一-龠]", name):
+        return not re.search(r"[一-龠]", re.sub(r"[一亜][種属科目]|[種属科目綱門類]", "", name))
+    if MEASURE_WORDS & {word.casefold() for word in words}:
+        return False
+    return bool(re.match(r"[A-Z][a-z]{2}" if len(words) == 1 else r"[A-Za-z][a-z]+$", words[0])) and not re.search(r"[/%°]", name)
+
+
 def _matrix(header, rows, at_sample, report):
     """Samples as rows, species as columns."""
     file, cells_of, holds, count = "detections", [], {}, 0
@@ -408,6 +452,9 @@ def _matrix(header, rows, at_sample, report):
         return None
     _explain(header, {"sample_id": at_sample}, file, report, used=holds)
     report.add("matrix_table", file, level="note", count=len(holds))
+    for at in holds:
+        if not _like_a_taxon(header[at]):
+            report.add("maybe_not_species", file, level="warning", column=header[at])
     names = {at: taxon_name({"taxon": header[at].replace(".", " ").strip() if _DOTTED.fullmatch(header[at]) else header[at]}) for at in holds}
     for _ in [at for at in holds if not names[at]]:
         report.add("unnamed_rows", file, level="warning")
@@ -419,6 +466,8 @@ def _add_variants(table, report):
 
     Without different ids they may be one row written twice, so they stay apart and the check refuses them.
     """
+    if not any(record.get("variant") for _, record in table):
+        return [(line, {k: v for k, v in record.items() if k != "variant"}) if "variant" in record else (line, record) for line, record in table]
     found, kept, combined = {}, [], set()
     for line, record in table:
         variant, reads = record.pop("variant", "").casefold(), number(record["reads"])
@@ -537,6 +586,7 @@ NAMES["profiles"] = {
     "time": ("time", "casttime", "観測時刻", "測定時刻", "時刻"),
     "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
 }
+NO_READING = re.compile(r"[-+]?(?:9{3,}|99)(?:\.[09]*)?|[-+]?9\.990*e-?\d+", re.I)  # usual marks for a missing measurement
 NO_VALUE = {"", "na", "n/a", "nan", "null", "none", "-", "--"}
 
 
@@ -547,6 +597,8 @@ def _bare(text: str) -> str:
 
 def _measured(name: str):
     """(measurement, how usual the name is, the unit the name states or None), or None. "?" stands for a unit OCEAN doesn't know."""
+    if len(name) > MAX_NAME:  # the patterns below take far longer for a long text
+        return None
     text = _bare(name)
     if text in {name + spelling for name in _OXYGEN for spelling in MEASUREMENTS["oxygen_saturation"]["%"][0]}:
         return "oxygen_saturation", 0, "%"
@@ -589,6 +641,11 @@ def read_profiles(content: bytes, report):
         if plain and len(plain) < len(found["oxygen"]):
             found["oxygen_saturation"] = plain
             found["oxygen"] = [match for match in found["oxygen"] if match not in plain]
+    if len(found.get("depth_m", ())) > 1:
+        # Beside another depth, "water depth" is that of the bottom, whichever of the two states its unit.
+        own = [match for match in found["depth_m"] if _bare(re.sub(r"[(\[].*$", "", header[match[2]])).removesuffix("m") not in ("waterdepth", "水深")]
+        found["depth_m"] = own or found["depth_m"]
+        report.add("two_depths", file, level="warning", column=header[min(found["depth_m"])[2]])
     for target, matches in found.items():
         _, _, at, unit = min(matches)
         columns[target], stated[target] = at, (header[at], unit)
@@ -621,6 +678,8 @@ def read_profiles(content: bytes, report):
 def reading(text: str, measurement: str, unit: str | None):
     """The number in a cell, or None for no value and for one the sea can't have."""
     value = None if text.strip().casefold() in NO_VALUE else number(text)
+    if value and abs(value) < 1e-20:  # Sea-Bird's software writes -9.990e-29 for a bad value
+        return None
     if value is None or not unit and measurement != "ph":
         return value
     _, low, high = MEASUREMENTS[measurement][unit]

@@ -239,7 +239,6 @@ def test_a_site_name_with_a_line_break_is_listed_or_refused():
     assert report["sites"] or not report["ok"]
 
 
-@pytest.mark.xfail(strict=True, reason="Spellings of one fish that all match OCEAN's name count as several taxa in the chat, but as one on the site page")
 def test_spellings_of_one_fish_count_once_in_a_sample(ocean):  # noqa: F811
     _, files, names, own = one(ocean, BAY, "sample_id,taxon,reads\nA1,Mugil cephalus,3\nA1,Mugil_cephalus,4\n")
     assert site_page(files, "Asia/Tokyo", "Bay", names)["taxa"] == 1

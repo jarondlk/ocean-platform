@@ -97,3 +97,10 @@
 .assistant-figure { padding: 12px; border: 1px solid var(--line); background: var(--canvas); min-width: 0; }
 .assistant-figure-own { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--blue-ink); overflow-wrap: anywhere; }
 .assistant-figure-note { margin: 0; font-size: 11px; color: var(--muted); }
+.assistant-ctd { max-width: 480px; }
+.assistant-ctd h3 { margin: 0; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.assistant-ctd-now { margin: 2px 0 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.assistant-ctd svg { touch-action: pan-y; } .assistant-ctd .ec-tick { font-size: 10.5px; }
+.assistant-ctd-range { stroke: var(--blue-ink); stroke-opacity: .28; }
+.assistant-ctd-line { fill: none; stroke: var(--blue-ink); stroke-width: 1.75; stroke-linejoin: round; }
+.assistant-ctd-dot { fill: var(--blue-ink); stroke: var(--canvas); stroke-width: 1; }

@@ -276,11 +276,22 @@ time (`/my-data/casts`), one chart per measurement with depth downwards, and the
   half of the values are impossible in its unit.
 - *Only warns:* a repeated depth in a cast, and single impossible values, which the charts leave out. OCEAN's own CTD files have both (273 repeated depths, and
   markers such as 99999, in 98,284 rows), so blocking on them would refuse ordinary instrument files.
-- *Not offered for CTD:* species names, site comparison, satellite temperature, Ask OCEAN and own sites on OCEAN's maps. The routes refuse or leave them out too.
+- *Not offered for CTD:* species names, site comparison, satellite temperature and own sites on OCEAN's maps. The routes refuse or leave them out too.
 - *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
 
 Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
-user's real file**. *Still to do in this phase:* showing uploads beside OCEAN's stations.
+user's real file**. Uploads beside OCEAN's stations: see *Own stations* below.
+
+*In Ask OCEAN, built 2026-12-25, not deployed:* the dataset's chat switch now also exists for CTD, off by default, with its own text on what is sent.
+Two lookups read a person's casts (`assistant/own_data.py`): `my_casts` lists them, and `my_ctd_profiles` summarizes one measurement by month, cast or
+depth, counted like OCEAN's `ctd_profiles` (tested on the same numbers). The unit is always given and never converted; empty cells and impossible
+values are left out and counted. A result names OCEAN's matching measurement, or says that the units differ and can't be compared.
+
+- The model is offered, and told about, only the lookups for the kinds switched on. With only eDNA switched on it gets exactly what it got before.
+- One chart per lookup by depth or month: mean, lowest and highest. Depth bands are 5 m, and wider only where a cast is deeper than 300 m.
+- As for the other charts of own data, an API from before this release refuses to save a chat that holds one, and older pages leave the chart out.
+- *Still to do:* **no answer from the real model has been checked** (the tests use a scripted one). Add questions about invented casts to
+  `evaluation/system/own.py` and run `--own` before release.
 
 *Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
 a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
@@ -293,7 +304,18 @@ the address. A station is an area and a name together, because areas reuse names
 - Values are shown as recorded, with a note that they are not quality-checked. `99999` is treated as no
   reading. It occurs 5 times, all in one Onagawa cast of 2025-08-05.
 - `CtdPages` in `assistant/ctd_pages.py` takes any set of casts with its own units, limits and sources, so a
-  person's CTD data can use the same pages later. *Still to do:* connecting uploads to these pages.
+  person's CTD data use the same pages (next entry).
+
+*Own stations, built 2026-12-25, not deployed:* with "Also show my stations" on, the station list also lists the stations of the
+person's CTD datasets in use, with the dataset's name, and each opens a page like OCEAN's in the units the person chose. On an OCEAN
+station's page one own station can be chosen to stand beside it: two charts for each view, never one line, each with its name and colour.
+
+- *One scale only when both units are stated and the same:* at present temperature (°C), oxygen saturation (%) and oxygen in mg/L. For the
+  rest each chart has its own axis and the page says why: OCEAN's unit isn't stated, the units differ, or pH, which has no unit and more
+  than one scale. An oxygen amount is never set against a share of saturation.
+- *Positions:* OCEAN's files give none, and the page says that it can't tell how far apart two stations are.
+- *Routes:* `/my-data/stations`, `/my-data/station` and `/my-data/station-cast` (`api/user_data_station_routes.py`). Addresses hold keys,
+  never the names of stations or casts. A page lists up to 2,000 casts, and a cast's charts show up to 2,000 readings.
 
 *Tested with broken and awkward files, 2026-12-24, and fixed 2026-12-25:* two accounts could not see each other's data in
 any way tried. What was wrong, and what happens now:
@@ -311,6 +333,13 @@ any way tried. What was wrong, and what happens now:
 *Still open:* two spellings of one species count twice in the chat's lists of samples; "Use the new files" can use files
 sent from another tab; days are in UTC, so an early morning sample in Japan falls on the day before, which no page explains;
 some messages (decimal commas, semicolons, a change in another tab) could say better what to do.
+
+**Reading files, second round.** A cast's rows keep the order of the file, so the way down and the way up are two
+lines; rows in no order are sorted by depth. Of two depth columns, "water depth" (水深) is taken as that of the bottom, and
+the page says which one is used. A column read as a species whose name doesn't look like one is pointed out, because no list
+of other columns can be complete. Sea-Bird's `-9.990e-29` is no value. Reports carry the version of the rules they were made
+with (`RULES`); a saved dataset with an older one is checked again when it is opened or used, and one that no longer passes is
+left out of the species and site pages instead of counting as "not detected".
 
 **5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's

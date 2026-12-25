@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from api import user_data_routes
 from api.auth import ROLE_PERMISSIONS, route_permission
-from api.user_data_checks import check, parse_time
+from api.user_data_checks import RULES, check, parse_time
 from api.user_data_names import KnownNames
 from db.app_models import AppUser
 from tests.test_v1_host import app, headers, independent  # noqa: F401  (fixture)
@@ -32,7 +32,7 @@ def run(samples=SAMPLES, detections=DETECTIONS, zone="Asia/Tokyo"):
 
 def test_a_clean_dataset_is_summarised():
     report = run()
-    assert report == {"ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
+    assert report == {"rules": RULES, "ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
         "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1},
         "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]], "places": [[38.3, 141.5]]}
 
@@ -380,7 +380,7 @@ def test_datasets_saved_before_matching_are_matched_when_opened(named):
     dataset = ready(client)
     with engine.begin() as connection:
         old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
-        del old["names"], old["answers"], old["sites"], old["places"]
+        del old["rules"], old["names"], old["answers"], old["sites"], old["places"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps(old)})
     assert states(post(client, "get", {"id": dataset})) == {"Engraulis japonicus": ("same", "Engraulis japonicus")}
 
@@ -408,7 +408,7 @@ def test_the_site_list_says_where_each_site_is_as_its_own_page_does(named):
     before = places()
     with engine.begin() as connection:
         old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
-        del old["places"]
+        del old["rules"], old["places"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps({**old, "answers": {"Mugil cephalus": None}})})
     assert places() == before
     with engine.connect() as connection:
