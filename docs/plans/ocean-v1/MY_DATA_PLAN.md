@@ -293,8 +293,8 @@ values are left out and counted. A result names OCEAN's matching measurement, or
 - *Answer check:* before release, 13 questions on invented casts were asked of the real model and read by hand. Three slips were found and
   fixed (a value called left out that wasn't, "falls with depth" where the deepest band was warmer again, and oxygen "only in mg/L");
   five questions asked again showed none. Such questions are now part of the evaluation: `python -m evaluation.system.run --own ctd
-  --only-own` asks 14 (7 in each language), and `--own both` switches the invented survey and casts on together. **That set has not been run yet** (billed; needs
-  the owner's OK).
+  --only-own` asks 14 (7 in each language), and `--own both` switches the invented survey and casts on together. First run
+  2026-12-25: all 14 right when read by hand, and none of the three slips came back.
 
 *Station pages, live since 2026-12-25:* OCEAN's own CTD data has a list of its 24 stations by area and
 a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
