@@ -7,13 +7,14 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/list     {}                                  -> {"datasets", "usage", "limits"}
 - /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
 - /my-data/upload   {"id", "role", "filename", "content", "replace"?} -> {"dataset"} (content is base64)
-- /my-data/replace  {"id", "action", "time_zone"?}      -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's)
+- /my-data/replace  {"id", "action", "time_zone"?, "units"?} -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's)
 - /my-data/get      {"id"}                              -> {"dataset"}
-- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?} -> {"dataset"}
+- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?, "units"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
 - /my-data/delete   {"id"}                              -> {"deleted"}
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
 - /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
+- /my-data/casts    {"id", "key"?}                    -> a CTD dataset's casts, and the profile of one (the first without a key)
 - /my-data/satellite {"id", "on"}                      -> {"dataset"}   (one batch of lookups, or removes them all)
 - /my-data/taxon    {"name"}                            -> where one of OCEAN's taxa was found, by dataset that is ready
 
@@ -23,6 +24,11 @@ Matches are worked out on each read against the names OCEAN has now, so only the
 
 "chat": whether Ask OCEAN may use the dataset. Off until the person turns it on, as it sends results to
 Google's AI model (api/user_data_chat.py). Kept beside the details, which never change it.
+
+"units": the units of CTD columns whose name states none, {measurement: unit}. Kept beside the details; like the
+time zone they change how a file is read, so a saved dataset's change only with its files.
+
+Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
 
 Satellite temperature is looked up only when the person asks for it, as that sends places and days to
 NOAA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
@@ -46,6 +52,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import gzip
 import hashlib
+from itertools import zip_longest
 import json
 import logging
 from typing import Literal, Optional
@@ -60,7 +67,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from api import edna_routes
 from api import user_data_satellite as satellite
-from api.user_data_checks import KINDS, MAX_NAMES, check
+from api.user_data_casts import MAX_CASTS, cast_list, profile
+from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
+from api.user_data_layouts import MEASUREMENTS
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
@@ -68,7 +77,7 @@ from db.app_models import AppUser, UserDataset, UserDatasetFile
 logger = logging.getLogger("ocean.userdata")
 router = APIRouter(prefix="/my-data", tags=["my-data"])
 UPLOAD_PATH = "/my-data/upload"
-PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace")})
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace", "casts")})
 MAX_FILE = 10 * 1024 * 1024
 MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
@@ -78,6 +87,8 @@ MAX_ANSWERS_TEXT = 50_000  # with the names, stays inside the stored report's li
 DATASET_ID = r"^[0-9a-f]{32}$"
 SATELLITE = "satellite"  # the stored temperatures: not a file of the person's
 WAITING_ZONE = "waiting_zone"  # in the details: the time zone chosen for the files waiting to replace the dataset's
+UNITS, WAITING_UNITS = "units", "waiting_units"  # in the details: units chosen for the dataset's files, and for those waiting
+BESIDE = ("chat", SATELLITE, WAITING_ZONE, UNITS, WAITING_UNITS)  # kept in the details, but not the person's answers there
 
 
 class _Strict(BaseModel):
@@ -97,7 +108,7 @@ class Empty(_Strict):
 
 class Create(_Strict):
     name: str = Field(max_length=120)
-    kind: Literal["edna"]
+    kind: Literal["edna", "ctd"]
     _name = field_validator("name")(_clean)
 
 
@@ -106,11 +117,15 @@ class DatasetId(_Strict):
 
 
 class FileId(DatasetId):
-    role: Literal["samples", "detections"]
+    role: Literal["samples", "detections", "profiles"]
 
 
 class SiteOf(DatasetId):
     key: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class CastOf(DatasetId):
+    key: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{16}$")
 
 
 class Satellite(DatasetId):
@@ -118,9 +133,18 @@ class Satellite(DatasetId):
     version: Optional[int] = None  # the one on the person's page: after its files were replaced they are asked again
 
 
+def _known_units(units):
+    if units is not None and any(name not in MEASUREMENTS or unit is not None and unit not in MEASUREMENTS[name] for name, unit in units.items()):
+        raise ValueError("Unknown unit")
+    return units
+
+
 class Replace(DatasetId):
+    token: Optional[str] = Field(default=None, max_length=16)
     action: Literal["check", "use", "cancel"]
     time_zone: Optional[Literal["Asia/Tokyo", "UTC"]] = None
+    units: Optional[dict[str, Optional[str]]] = None
+    _units = field_validator("units")(_known_units)
 
 
 class Taxon(_Strict):
@@ -143,11 +167,14 @@ class Details(_Strict):
 
 
 class Update(DatasetId):
+    token: Optional[str] = Field(default=None, max_length=16)
     name: Optional[str] = Field(default=None, max_length=120)
     status: Optional[Literal["ready", "off"]] = None
     details: Optional[Details] = None
     names: Optional[dict[str, Optional[str]]] = Field(default=None, max_length=MAX_NAMES)
     chat: Optional[bool] = None
+    units: Optional[dict[str, Optional[str]]] = None
+    _units = field_validator("units")(_known_units)
 
     @field_validator("name")
     @classmethod
@@ -159,6 +186,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
+FILES_CHANGED = (409, "files_changed", "These files were changed after this check")
 NOT_FOUND = (404, "not_found", "This dataset does not exist")
 
 
@@ -184,7 +212,7 @@ def known_names() -> KnownNames | None:
 def _files(session, user_id, dataset_id=None):
     """File facts without their contents, which are only read to check or download them."""
     query = select(UserDatasetFile.dataset_id, UserDatasetFile.version, UserDatasetFile.role, UserDatasetFile.filename,
-                   UserDatasetFile.size_bytes).where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE)
+                   UserDatasetFile.size_bytes, UserDatasetFile.sha256).where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE)
     if dataset_id is not None:
         query = query.where(UserDatasetFile.dataset_id == dataset_id)
     return session.execute(query.order_by(UserDatasetFile.role.desc())).all()
@@ -194,19 +222,28 @@ def _site_key(row: UserDataset, site: str) -> str:
     return hashlib.sha256(f"{row.dataset_id}:{site}".encode()).hexdigest()[:16]
 
 
+def _sites(sites, places) -> list[dict]:
+    """The sites a check found and where each is, as far as its coordinates tell."""
+    return [{"site": name, "samples": n, "lat": place and place[0], "lon": place and place[1]} for (name, n), place in zip_longest(sites, places)]
+
+
+def _token(files, zone, units) -> str:
+    """Stands for the files and choices a check was made of. The page sends it back when the person accepts that check."""
+    return hashlib.sha256(json.dumps([sorted([f.role, f.sha256] for f in files), zone, units], sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
-    chat, looked_up = details.pop("chat", False), details.pop(SATELLITE, None)
-    details.pop(WAITING_ZONE, None)
-    report.pop("places", None)
+    chat, looked_up, *_ = [details.pop(key, None) for key in BESIDE]
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
+    where = _sites(sites, report.pop("places", []))
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
-    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": chat, "satellite": looked_up, "version": row.version,
+    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
-            **({"details": details, "report": report,
-                "sites": [{"key": _site_key(row, name), "site": name, "samples": n} for name, n in sites],
+            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), details.get(UNITS)),
+                "sites": [{"key": _site_key(row, site["site"]), **site} for site in where],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
 
@@ -235,7 +272,8 @@ def _contents(session, row, version=None):
 
 def _recheck(session, row, contents):
     answers = json.loads(row.report_json).get("answers", {})
-    _store(row, {**check(row.kind, contents, json.loads(row.details_json).get("time_zone")), "answers": answers})
+    details = json.loads(row.details_json)
+    _store(row, {**check(row.kind, contents, details.get("time_zone"), details.get(UNITS)), "answers": answers})
 
 
 def _store(row, report):
@@ -256,8 +294,8 @@ def _answer_names(row, new) -> bool:
 
 
 def _current(session, row):
-    """Check again a dataset saved before the report listed its names, its sites or where they are."""
-    if not {"names", "sites", "places"} <= json.loads(row.report_json).keys():
+    """Check again a dataset saved before the files were read as they are now."""
+    if json.loads(row.report_json).get("rules") != RULES:
         _recheck(session, row, _contents(session, row))
 
 
@@ -268,9 +306,9 @@ def _replacement(session, row, files) -> dict | None:
         return None
     contents = {**_contents(session, row), **_contents(session, row, row.version + 1)}
     details = json.loads(row.details_json)
-    zone = details.get(WAITING_ZONE, details.get("time_zone"))
-    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting],
-            "time_zone": zone, "checked": check(row.kind, contents, zone), "contents": contents}
+    zone, units = details.get(WAITING_ZONE, details.get("time_zone")), details.get(WAITING_UNITS, details.get(UNITS))
+    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting], "token": _token(waiting, zone, units),
+            "time_zone": zone, "units": units, "checked": check(row.kind, contents, zone, units), "contents": contents}
 
 
 def _answer(session, row, user_id):
@@ -279,8 +317,13 @@ def _answer(session, row, user_id):
     waiting = _replacement(session, row, files)
     if waiting:
         checked = waiting.pop("checked")
-        waiting = {"files": waiting["files"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")}}
+        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")},
+                   "sites": _sites(checked["sites"], checked["places"])}
     return {"dataset": {**_view(row, files), "replacement": waiting}}
+
+
+def _with_units(units, change) -> dict:
+    return {name: unit for name, unit in {**(units or {}), **change}.items() if unit is not None}
 
 
 class _Then:
@@ -300,8 +343,10 @@ async def _handle(request: Request, model, work):
             return _error(422, "invalid_request", "The request is not valid")
         try:
             with request.app.state.chat_session_factory() as session:
-                with session.begin():
+                with session.begin() as transaction:
                     result = work(session, request.state.current_user.id, body)
+                    if isinstance(result, JSONResponse) and result.status_code >= 400:
+                        transaction.rollback()  # a refused change must not be half saved
             return result.work() if isinstance(result, _Then) else result
         except SQLAlchemyError as failure:
             # The error text could quote stored values; its type is enough to act on.
@@ -364,9 +409,12 @@ async def upload_file(request: Request):
         if body.replace == (row.status == "draft"):
             return _error(409, "not_a_draft", "A saved dataset's files can only be replaced")
         version = row.version + body.replace
-        used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0)).where(UserDatasetFile.user_id == user_id))
+        used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0))
+                              .where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE))  # as in the space shown
         stored = session.get(UserDatasetFile, (user_id, body.id, version, body.role))
-        if used - (stored.size_bytes if stored else 0) + len(content) > MAX_TOTAL:
+        # The file it takes the place of will be gone, so it doesn't count twice.
+        leaving = [stored, session.get(UserDatasetFile, (user_id, body.id, row.version, body.role))] if body.replace else [stored]
+        if used - sum(file.size_bytes for file in leaving if file) + len(content) > MAX_TOTAL:
             return _error(409, "storage_full", "There is no space left for this file")
         if stored is None:
             stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=version, role=body.role)
@@ -407,7 +455,10 @@ def _use(session, row, waiting):
     if kept:
         _keep_satellite(session, row.user_id, row.dataset_id, new, kept)
     details.pop(WAITING_ZONE, None)
+    details.pop(WAITING_UNITS, None)
     details["time_zone"] = zone
+    if waiting["units"]:
+        details[UNITS] = waiting["units"]
     row.version, row.updated_at = new, datetime.now(timezone.utc)
     row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
     present = {name for name, _ in waiting["checked"]["names"]}
@@ -425,6 +476,8 @@ async def replace_files(request: Request):
         if waiting is None:  # used or cancelled in another tab: the answer shows how it is now
             return _answer(session, row, user_id)
         if body.action == "use":
+            if body.token not in (None, waiting["token"]):
+                return _error(*FILES_CHANGED)
             if not waiting["checked"]["ok"]:
                 return _error(409, "has_problems", "Fix the problems in the files first")
             _use(session, row, waiting)
@@ -433,9 +486,12 @@ async def replace_files(request: Request):
         details.pop(WAITING_ZONE, None)
         if body.action == "check":
             details[WAITING_ZONE] = body.time_zone
+            if body.units is not None:
+                details[WAITING_UNITS] = _with_units(waiting["units"], body.units)
         else:
             session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
                 UserDatasetFile.version > row.version).execution_options(synchronize_session=False))
+            details.pop(WAITING_UNITS, None)
         row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
         return _answer(session, row, user_id)
     return await _handle(request, Replace, work)
@@ -458,15 +514,28 @@ async def update_dataset(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
+        if row.kind != "edna" and body.names or row.kind != "ctd" and body.units:
+            return _error(422, "invalid_request", "This type of dataset has no such setting")
+        if body.token is not None and row.status == "draft":
+            details = json.loads(row.details_json)
+            files = [f for f in _files(session, user_id, body.id) if f.version == row.version]
+            if body.token != _token(files, details.get("time_zone"), details.get(UNITS)):
+                return _error(*FILES_CHANGED)
         if body.details is not None:
             stored = json.loads(row.details_json)
-            before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in ("chat", SATELLITE, WAITING_ZONE) if k in stored}}
+            before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in BESIDE if k in stored}}
             if row.status != "draft" and body.details.time_zone != before:
                 return _error(409, "not_a_draft", "Only a draft's time zone can be changed")
             row.details_json = json.dumps({**body.details.model_dump(), **kept}, ensure_ascii=False, separators=(",", ":"))
             if body.details.time_zone != before:
                 _recheck(session, row, _contents(session, row))
-        if body.names is not None and not _answer_names(row, body.names):
+        if body.units is not None:
+            if row.status != "draft":
+                return _error(409, "not_a_draft", "Only a draft's units can be changed")
+            details = json.loads(row.details_json)
+            row.details_json = json.dumps({**details, UNITS: _with_units(details.get(UNITS), body.units)}, ensure_ascii=False, separators=(",", ":"))
+            _recheck(session, row, _contents(session, row))
+        if body.names and not _answer_names(row, body.names):
             return _error(422, "invalid_names", "These names could not be saved")
         if body.name is not None:
             row.name = body.name
@@ -509,12 +578,14 @@ async def delete_dataset(request: Request):
 @router.post("/sites")
 async def list_sites(request: Request):
     def work(session, user_id, _body):
-        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready", UserDataset.kind == "edna")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
         result = []
         for row in rows:
             _current(session, row)
             report = json.loads(row.report_json)
+            if not report["ok"]:  # its pages can't be read either
+                continue
             result += [{"dataset": row.dataset_id, "dataset_name": row.name, "key": _site_key(row, site), "site": site, "samples": samples,
                         "lat": place and place[0], "lon": place and place[1]}
                        for (site, samples), place in zip(report["sites"], report["places"], strict=True)]
@@ -526,21 +597,41 @@ async def list_sites(request: Request):
 async def open_site(request: Request):
     def work(session, user_id, body):
         row = _one(session, user_id, body.id)
-        if row is None or row.status != "ready":
+        if row is None or row.status != "ready" or row.kind != "edna":
             return _error(*NOT_FOUND)
+        _current(session, row)
         report, known = json.loads(row.report_json), known_names()
         site = next((name for name, _ in report.get("sites", []) if _site_key(row, name) == body.key), None)
         if site is None:
             return _error(*NOT_FOUND)
         if known is None:  # without it every name would look unmatched
             return _error(503, "my_data_unavailable", "Species names are unavailable right now")
-        names = {name: known.rows[match] for name, match in known.matched(report.get("names", []), report.get("answers", {})).items()}
+        names = known.lookup(report.get("answers", {}))
         contents = _contents(session, row)
         page = site_page(contents, json.loads(row.details_json).get("time_zone"), site, names, satellite.temperatures(contents.get(SATELLITE)))
         if page is None:
             return _error(*NOT_FOUND)
         return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, **_origin(row)}
     return await _handle(request, SiteOf, work)
+
+
+@router.post("/casts")
+async def open_casts(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id)
+        if row is None or row.status != "ready" or row.kind != "ctd":
+            return _error(*NOT_FOUND)
+        _current(session, row)
+        if not json.loads(row.report_json)["ok"]:
+            return _error(*NOT_FOUND)
+        casts, rows = cast_list(_contents(session, row), json.loads(row.details_json).get("time_zone"))
+        casts = [{"key": _site_key(row, cast["cast"]), **cast} for cast in casts]
+        chosen = next((cast for cast in casts if body.key in (None, cast["key"])), None)
+        if chosen is None:
+            return _error(*NOT_FOUND)
+        shown = json.loads(row.report_json)["summary"]["measurements"]
+        return {"casts": casts[:MAX_CASTS], "total": len(casts), "profile": {**chosen, **profile(rows[chosen["cast"]], shown)}}
+    return await _handle(request, CastOf, work)
 
 
 def _origin(row) -> dict:
@@ -557,21 +648,24 @@ async def find_taxon(request: Request):
             return _error(503, "my_data_unavailable", "Species names are unavailable right now")
         if body.name not in known.rows:
             return _error(404, "not_found", "This taxon is not in OCEAN's data")
-        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
+        rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready", UserDataset.kind == "edna")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
         result = []
         for row in rows:
             _current(session, row)
             report = json.loads(row.report_json)
-            matched = known.matched(report["names"], report.get("answers", {}))
-            written, summary = {name for name, match in matched.items() if match == body.name}, report["summary"]
-            # The files are only read when the dataset has the taxon.
-            found = taxon_in(_contents(session, row), json.loads(row.details_json).get("time_zone"), written) if written else None
+            if not report["ok"]:  # what is read today can't be used: no numbers, rather than wrong ones
+                continue
+            answers, summary = report.get("answers", {}), report["summary"]
+            matched, listed = known.matched(report["names"], answers), len(report["names"]) == summary["taxa"]
+            # The files are only read when the dataset has the taxon, or may have it because not all its names are in the report.
+            found = (taxon_in(_contents(session, row), json.loads(row.details_json).get("time_zone"), known.lookup(answers), body.name)
+                     if not listed or body.name in matched.values() else None)
             samples = summary["samples"] - summary["controls"]
             found = found or {"samples": samples, "detected": 0, "share": 0.0 if samples else None, "by_month": [], "sites": []}
             result.append({"dataset": row.dataset_id, "dataset_name": row.name, **_origin(row), **found,
                            "sites": [{"key": _site_key(row, site["site"]), **site} for site in found["sites"]],
-                           "unmatched": summary["taxa"] - len(matched)})
+                           "unmatched": summary["taxa"] - len(matched) if listed or "unmatched" not in found else found["unmatched"]})
         return {"name": body.name, "datasets": result}
     return await _handle(request, Taxon, work)
 
@@ -597,7 +691,7 @@ async def look_up_satellite(request: Request):
     """Asking for it is the permission, and is needed for every batch: there is no lookup without a request from the person."""
     def work(session, user_id, body):
         row = _one(session, user_id, body.id, lock=True)
-        if row is None or row.status != "ready":
+        if row is None or row.status != "ready" or row.kind != "edna":
             return _error(*NOT_FOUND)
         if body.on and body.version not in (None, row.version):
             return _answer(session, row, user_id)

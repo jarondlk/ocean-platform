@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from api import user_data_routes
 from api.auth import ROLE_PERMISSIONS, route_permission
-from api.user_data_checks import check, parse_time
+from api.user_data_checks import RULES, check, parse_time
 from api.user_data_names import KnownNames
 from db.app_models import AppUser
 from tests.test_v1_host import app, headers, independent  # noqa: F401  (fixture)
@@ -32,14 +32,14 @@ def run(samples=SAMPLES, detections=DETECTIONS, zone="Asia/Tokyo"):
 
 def test_a_clean_dataset_is_summarised():
     report = run()
-    assert report == {"ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
+    assert report == {"rules": RULES, "ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
         "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1},
         "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]], "places": [[38.3, 141.5]]}
 
 
 def test_the_downloadable_templates_pass_the_check():
     templates = json.loads((Path(__file__).parents[1] / "frontend-v1/src/my-data-templates.json").read_text())
-    report = check("edna", {role: content.encode() for role, content in templates.items()}, "Asia/Tokyo")
+    report = check("edna", {role: templates[role].encode() for role in ("samples", "detections")}, "Asia/Tokyo")
     assert report["ok"] and not report["problems"]
     assert report["summary"]["controls"] == 1 and report["summary"]["samples_without_detections"] == 1
 
@@ -284,7 +284,7 @@ def test_only_uploads_may_be_large(client):
 
 
 @pytest.mark.parametrize("name, body", [
-    ("create", {"name": " ", "kind": "edna"}), ("create", {"name": "a", "kind": "ctd"}), ("create", {"name": "a", "kind": "edna", "user_id": "x"}),
+    ("create", {"name": " ", "kind": "edna"}), ("create", {"name": "a", "kind": "logger"}), ("create", {"name": "a", "kind": "edna", "user_id": "x"}),
     ("get", {"id": "../x"}), ("upload", {"id": "0" * 32, "role": "original", "filename": "a", "content": "YQ=="}), ("list", {"user_id": "x"}),
 ])
 def test_malformed_requests_are_refused(client, name, body):
@@ -380,7 +380,7 @@ def test_datasets_saved_before_matching_are_matched_when_opened(named):
     dataset = ready(client)
     with engine.begin() as connection:
         old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
-        del old["names"], old["answers"], old["sites"], old["places"]
+        del old["rules"], old["names"], old["answers"], old["sites"], old["places"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps(old)})
     assert states(post(client, "get", {"id": dataset})) == {"Engraulis japonicus": ("same", "Engraulis japonicus")}
 
@@ -408,11 +408,33 @@ def test_the_site_list_says_where_each_site_is_as_its_own_page_does(named):
     before = places()
     with engine.begin() as connection:
         old = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
-        del old["places"]
+        del old["rules"], old["places"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps({**old, "answers": {"Mugil cephalus": None}})})
     assert places() == before
     with engine.connect() as connection:
         assert json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))["answers"] == {"Mugil cephalus": None}
+
+
+def test_the_check_says_where_each_site_is_before_saving(client):
+    client, _ = client
+    dataset = draft(client)
+    found = upload(client, dataset, "samples", PLACED).json()["dataset"]["sites"]
+    assert [(s["site"], s["samples"], s["lat"], s["lon"]) for s in found] == [("Bay", 3, 38.2, 141.2), ("Cape", 1, None, None)]
+    saved = ready(client)
+    waiting = upload_new(client, saved, "samples", SAMPLES.replace(b"38.3", b"34.5")).json()["dataset"]
+    assert [(s["lat"], s["lon"]) for s in waiting["sites"]] == [(38.3, 141.5)]
+    assert waiting["replacement"]["sites"] == [{"site": "Bay", "samples": 2, "lat": 34.5, "lon": 141.5}]
+
+
+def test_a_sample_far_from_the_others_of_its_site_is_pointed_out():
+    # The middle of the site would hide it on the map.
+    rows = [b"sample_id,site,collected_at,lat,lon"] + [b"S%d,Bay,2024-06-01,%s,141.5" % (i, lat) for i, lat in enumerate([b"38.3", b"38.31", b"39.3", b"38.6"])]
+    report = run(b"\n".join(rows))
+    far = [p for p in report["problems"] if p["code"] == "far_from_site"]
+    assert [(p["level"], p["count"], p["examples"]) for p in far] == [("warning", 1, [{"row": 4, "value": "39.3, 141.5, Bay"}])]
+    # A degree of longitude is shorter in the north: 0.55 of them is 47 km here and 61 km at the equator.
+    at = lambda lat: b"sample_id,site,collected_at,lat,lon\n" + b"".join(b"S%d,Bay,2024-06-01,%s,%s\n" % (i, lat, lon) for i, lon in enumerate([b"141.0", b"141.0", b"141.55"]))  # noqa: E731
+    assert "far_from_site" not in codes(run(at(b"39.5"))) and "far_from_site" in codes(run(at(b"0.1")))
 
 
 def test_places_stay_inside_their_limit():

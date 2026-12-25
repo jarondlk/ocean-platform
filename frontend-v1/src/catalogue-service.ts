@@ -4,6 +4,7 @@ import type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, 
 import { parseFileList, parseRegister, type SourceFileList, type SourceRegister } from "./source-register.ts";
 import { parseSummary, type SummaryState } from "./catalogue-summary.ts";
 import { parseReleases, parseSite, parseSites, parseTaxa, parseTaxon, type DataRelease, type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model.ts";
+import { parseCast, parseStation, parseStations, type CtdCast, type CtdStationList, type CtdStationPage } from "./ctd-model.ts";
 export type { CatalogueFilters, CatalogueListing, CatalogueNode, EvidenceScope, Ordering } from "./catalogue-contract.ts";
 
 export type CatalogueBaseRequest = { schema_version?: "context-catalogue-v1"; snapshot_id: string; scope: EvidenceScope };
@@ -39,6 +40,9 @@ export type CatalogueClient = {
   ednaTaxa?(signal?: AbortSignal): Promise<{ coverage: EdnaCoverage; taxa: EdnaTaxonRow[] }>;
   ednaTaxon?(name: string, signal?: AbortSignal): Promise<EdnaTaxonPage>;
   releases?(signal?: AbortSignal): Promise<DataRelease[]>;
+  ctdStations?(signal?: AbortSignal): Promise<CtdStationList>;
+  ctdStation?(id: string, signal?: AbortSignal): Promise<CtdStationPage>;
+  ctdCast?(station: string, id: string, signal?: AbortSignal): Promise<CtdCast>;
 };
 export class CatalogueClientError extends Error {
   readonly code: string; readonly status_code: number;
@@ -281,5 +285,8 @@ export function createCatalogueClient(options: { fetcher?: (input: string, init?
     ednaTaxa: (signal?: AbortSignal) => register("edna/taxa", {}, signal, parseTaxa),
     ednaTaxon: (name: string, signal?: AbortSignal) => register("edna/taxon", { name }, signal, (raw) => parseTaxon(raw, name)),
     releases: (signal?: AbortSignal) => register("edna/releases", {}, signal, parseReleases),
+    ctdStations: (signal?: AbortSignal) => register("ctd/stations", {}, signal, parseStations),
+    ctdStation: (id: string, signal?: AbortSignal) => register("ctd/station", { id }, signal, (raw) => parseStation(raw, id)),
+    ctdCast: (station: string, id: string, signal?: AbortSignal) => register("ctd/cast", { station, id }, signal, (raw) => parseCast(raw, station, id)),
   } as CatalogueClient;
 }

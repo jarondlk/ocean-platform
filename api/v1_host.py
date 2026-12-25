@@ -38,8 +38,10 @@ from api.catalogue_browser_routes import router as browser_router
 from api.catalogue_routes import router as catalogue_router
 from api.source_register_routes import router as sources_router
 from api.catalogue_summary_routes import router as summary_router
+from api import ctd_routes
 from api import edna_routes
 from api import user_data_routes
+from api import user_data_station_routes
 from api import v1_admin_routes as admin_routes
 from api import v1_evaluation_routes as evaluation_routes
 from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, policy_for_request
@@ -59,6 +61,7 @@ READ_POST_PATHS = frozenset({
     '/catalogue/coverage', '/catalogue/query', '/catalogue/relationships', '/catalogue/analysis/get-published',
     '/catalogue/sources', '/catalogue/sources/files', '/catalogue/summary',
 }) | edna_routes.PATHS
+READ_POST_PATHS |= ctd_routes.PATHS
 
 
 class HostConfigurationError(ValueError):
@@ -281,7 +284,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
                 internal_secret.get_secret_value())
             await checkpoint()
             if not ((request.method == 'GET' and request.url.path in {'/me', '/v1/runtime'})
-                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | assistant_paths | admin_routes.PATHS | evaluation_routes.PATHS | user_data_routes.PATHS):
+                    or request.method == 'POST' and request.url.path in READ_POST_PATHS | assistant_paths | admin_routes.PATHS | evaluation_routes.PATHS | user_data_routes.PATHS | user_data_station_routes.PATHS):
                 return _failure(403, 'readonly_stage', 'This action is unavailable in the read-only v1 stage')
             permission = route_permission(request.method, request.url.path)
             if permission is None or permission not in user.permissions:
@@ -327,6 +330,8 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
 
     for router in (runtime_router, catalogue_router, browser_router, sources_router, summary_router, edna_routes.router, admin_routes.router, evaluation_routes.router, user_data_routes.router):
         app.include_router(router)
+    app.include_router(ctd_routes.router)
+    app.include_router(user_data_station_routes.router)
     if assistant_paths:
         app.include_router(assistant_routes.router)
         app.include_router(chat_store_routes.router)

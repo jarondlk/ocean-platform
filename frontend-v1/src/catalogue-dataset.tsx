@@ -8,6 +8,7 @@ import { datasetName, familyDescription, familyName, formatPeriod, formatPoint, 
 import { CatalogueMap } from "./catalogue-map";
 import { mapLayers, useCatalogueSummary } from "./catalogue-home";
 import { ProvenanceCard } from "./provenance-card";
+import { CtdEntry } from "./ctd-pages";
 import type { Locale } from "./model";
 
 const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
@@ -54,6 +55,7 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
       <div><dt>{say(locale, "Where", "場所")}</dt><dd>{where}</dd></div>
       <div><dt>{say(locale, "Status", "状態")}</dt><dd>{reviewLabel(review, locale)}</dd></div>
     </dl>
+    {dataset.family === "ctd" && <CtdEntry locale={locale} go={go} separate />}
     <div className="ch-visuals">
       <section className="ch-panel"><h2>{say(locale, "Records per month", "月ごとの記録数")}</h2>{dataset.months.length ? <MonthBars dataset={dataset} locale={locale} />
         : <p className="ch-caption">{dataset.family === "remote_sensing" ? say(locale, `One value per day, ${formatPeriod(dataset.period, locale)}${dataset.missing_days ? `; ${dataset.missing_days} days have no value` : ""}.`, `${formatPeriod(dataset.period, locale)}の毎日1つの値${dataset.missing_days ? `（${dataset.missing_days} 日は値なし）` : ""}。`) : say(locale, "No collection dates are recorded.", "収集日の記録はありません。")}</p>}</section>

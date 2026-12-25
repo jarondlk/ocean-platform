@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import * as ednaModel from "../src/edna-model.ts";
+import * as myData from "../src/my-data.ts";
+
+const require = createRequire(import.meta.url);
+function load(file: string, deps: Record<string, unknown> = {}) {
+  const module = { exports: {} as Record<string, any> };
+  const code = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  new Function("require", "module", "exports", code)((name: string) => name.endsWith(".css") ? {} : deps[name] ?? require(name), module, module.exports);
+  return module.exports;
+}
+const maps: any[] = [];
+const { aroundJapan } = load("catalogue-map.tsx");
+const casts = load("my-data-casts.tsx", { "./my-data": myData });
+const page = load("my-data-page.tsx", { "./my-data-casts": casts, "./my-data": myData, "./edna-model": ednaModel, "./catalogue-map": { aroundJapan, CatalogueMap: (props: any) => { maps.push(props); return null; } } });
+const render = (component: any, props: object) => renderToStaticMarkup(React.createElement(component, props as any)).replaceAll("&quot;", '"');
+
+test("the check shows where each site is, and says which are not near Japan or have no place", () => {
+  const sites = [{ site: "Bay", samples: 3, lat: 38.3, lon: 141.5 }, { site: "Cape", samples: 1, lat: 38.2, lon: -141.4 }, { site: "Pier", samples: 1, lat: null, lon: null }];
+  const en = render(page.SiteMap, { sites, locale: "en" }), ja = render(page.SiteMap, { sites, locale: "ja" });
+  assert.deepEqual(maps[0].layers.sites.map((s: any) => [s.lat, s.lon, s.count, s.own]), [[38.3, 141.5, 3, true], [38.2, -141.4, 1, true]]);
+  assert.match(en, /Not near Japan: Cape \(38\.2, -141\.4\)\./); assert.match(en, /1 site isn.*t on the map/); assert.match(en, /<td>Pier<\/td><td>–<\/td>/);
+  assert.match(ja, /日本周辺にない地点：Cape/); assert.match(ja, /1地点は/);
+  assert.equal(render(page.SiteMap, { sites: sites.slice(0, 1), locale: "en" }).includes("Not near Japan"), false);
+  for (const none of [undefined, [], sites.slice(2)]) assert.equal(render(page.SiteMap, { sites: none, locale: "en" }), "");
+});
+
+const cast = { key: "k", cast: "C1", station: "St1", date: "2024-06-01", lat: null, lon: null, depths: 4, max_depth: 10, every: 1, depthsAt: [1, 2, 5, 10],
+  measurements: [{ name: "temperature", unit: "°C", values: [18, 17.5, null, 12] }, { name: "salinity", unit: "PSU", values: [null, 33, 33.2, 33.4] }, { name: "ph", unit: "", values: [null, null, null, null] }] };
+
+test("each measurement has its own chart, a gap stays a gap, and the numbers are in a table", () => {
+  const en = render(casts.ProfileView, { profile: cast, locale: "en" }), ja = render(casts.ProfileView, { profile: cast, locale: "ja" });
+  assert.equal(en.match(/<svg/g)?.length, 2); assert.match(en, /Temperature \(°C\) by depth: 12 to 18, from 1 to 10 m/); assert.match(en, /No values in this cast: pH/);
+  assert.match(ja, /水温（°C）の深さ方向の変化/); assert.match(ja, /この観測の数値/);
+  const lines = [...en.matchAll(/<polyline points="([^"]+)"/g)].map(m => m[1].split(" ").length);
+  assert.deepEqual(lines, [2, 3]); // temperature stops at the gap; its last value is a dot
+  // Deeper is lower on the page.
+  const ys = [...en.matchAll(/<polyline points="([^"]+)"/g)][1][1].split(" ").map(p => Number(p.split(",")[1])); assert.ok(ys[0] < ys[1] && ys[1] < ys[2]);
+  assert.match(render(casts.ProfileView, { profile: { ...cast, every: 3, depths: 6000 }, locale: "en" }), /6,000 rows: one in 3/);
+});
+
+test("scales have round steps that hold every value, also when all are the same or negative", () => {
+  for (const [low, high] of [[12, 18], [33.1, 33.4], [0, 46], [5, 5], [0, 0], [-0.05, 0.02], [1022.3, 1025]]) {
+    const found = casts.ticks(low, high, 3); assert.ok(found.length >= 2 && found.length <= 6, String(found)); assert.ok(found[0] <= low && found.at(-1) >= high, `${low}–${high}: ${found}`);
+  }
+});
+
+test("units the file doesn't state are asked for, and only shown once saved", () => {
+  const rows = [{ name: "temperature", column: "temp_c", unit: "°C", stated: true, values: 3 }, { name: "oxygen", column: "DO", unit: null, stated: false, values: 3, options: ["mg/L", "%"] }, { name: "ph", column: "pH", unit: "", stated: true, values: 3 }];
+  const asked = render(page.UnitTable, { rows, locale: "en", busy: false, onUnit: () => undefined });
+  assert.equal(asked.match(/<select/g)?.length, 1); assert.match(asked, /Unit of DO/); assert.match(asked, /1 column/); assert.doesNotMatch(asked, /pH/);
+  assert.match(render(page.UnitTable, { rows, locale: "ja", busy: false, onUnit: () => undefined }), /1列の単位/);
+  assert.doesNotMatch(render(page.UnitTable, { rows: [{ ...rows[1], unit: "mg/L" }], locale: "en", busy: false }), /<select/);
+  assert.equal(render(page.UnitTable, { rows: undefined, locale: "en", busy: false }), "");
+});
+
+test("a CTD check counts casts and stations and leaves the units to their table", () => {
+  const report = { ok: false, summary: { casts: 2, stations: 1, depths: 9, max_depth: 10, first: "2024-06-01", last: "2024-06-02", with_coordinates: 0, measurements: [] }, problems: [{ code: "needs_unit", level: "error", file: "profiles", column: "DO", count: 1, examples: [] }] };
+  const en = render(page.Check, { report, locale: "en" }); assert.match(en, /Casts<\/dt><dd>2/); assert.doesNotMatch(en, /Choose the unit|Samples|No problems/);
+  assert.match(render(page.Check, { report, locale: "ja" }), /観測回数/);
+});
+
+test("the chat switch says what is sent for each type of dataset", () => {
+  const draw = (kind: string, chat: boolean, locale: string) => render(page.ChatUse, { data: { kind, chat, name: "Mine" }, locale, busy: false, failure: null, onChange: () => undefined, onAsk: () => undefined });
+  const ctd = draw("ctd", false, "en"), edna = draw("edna", false, "en");
+  assert.match(ctd, /Allow in Ask OCEAN/); assert.match(ctd, /stations and cast names, dates, coordinates, depths, measurements with their units/); assert.match(ctd, /“Measured by” and your notes aren.*t sent/); assert.doesNotMatch(ctd, /species/);
+  assert.match(edna, /species and read counts/); assert.doesNotMatch(edna, /casts?\b/);
+  assert.match(draw("ctd", true, "ja"), /使用をやめる/); assert.match(draw("ctd", false, "ja"), /測定値とその単位.*「観測者・機関」とメモは送信されません/);
+});

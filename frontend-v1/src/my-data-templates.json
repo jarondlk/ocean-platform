@@ -1,4 +1,5 @@
 {
   "samples": "sample_id,site,collected_at,lat,lon,water_temp_c,salinity,volume_ml,device,is_control,project\r\nEX-001,Example Bay,2024-06-01 09:30,38.300,141.500,16.2,33.1,1000,Sterivex,no,Example project\r\nEX-002,Example Bay,2024-07-01 09:45,38.300,141.500,20.4,32.8,1000,Sterivex,no,Example project\r\nEX-003,Example Bay,2024-07-01 10:00,,,,,1000,Sterivex,yes,Example project\r\n",
-  "detections": "sample_id,taxon,reads\r\nEX-001,Engraulis japonicus,1520\r\nEX-001,Mugil cephalus,310\r\n"
+  "detections": "sample_id,taxon,reads\r\nEX-001,Engraulis japonicus,1520\r\nEX-001,Mugil cephalus,310\r\n",
+  "profiles": "cast_id,station,date,depth_m,temperature_c,salinity_psu,oxygen_mg_l,chlorophyll_ug_l,turbidity_ntu,density_kg_m3,ph,lat,lon\r\nEX-C1,Example Station,2024-06-01 09:30,0.5,17.8,32.9,8.4,1.2,0.6,1023.8,8.1,38.300,141.500\r\nEX-C1,Example Station,2024-06-01 09:30,5,17.1,33.1,8.3,1.9,0.5,1024.2,8.1,38.300,141.500\r\nEX-C1,Example Station,2024-06-01 09:30,10,15.2,33.5,8.0,2.4,0.7,1025.0,8.0,38.300,141.500\r\nEX-C2,Example Station,2024-07-01 09:45,0.5,21.6,32.4,7.6,0.9,0.4,1022.3,8.1,38.300,141.500\r\nEX-C2,Example Station,2024-07-01 09:45,5,20.2,32.8,7.7,1.4,0.4,1023.0,8.1,38.300,141.500\r\nEX-C2,Example Station,2024-07-01 09:45,10,17.4,33.4,7.4,2.0,0.6,1024.3,8.0,38.300,141.500\r\n"
 }

@@ -5,7 +5,7 @@ import type { Locale } from "./model";
 import { number, percent, say } from "./edna-model";
 import "./edna.css";
 
-export type ShareColumn = { key: string; label: string; samples: number; detected: number; share: number | null };
+export type ShareColumn = { key: string; label: string; samples: number; detected: number; share: number | null; /** From the person's own data: drawn in its colour. */ own?: boolean };
 
 function DataTable({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
   return <table className="sr-only"><caption>{caption}</caption><thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -16,7 +16,7 @@ function DataTable({ caption, head, rows }: { caption: string; head: string[]; r
 export function ShareColumns({ columns, title, locale }: { columns: ShareColumn[]; title: string; locale: Locale }) {
   return <figure className="ec-figure">
     <div className="ec-columns" aria-hidden="true">
-      {columns.map((c) => <div key={c.key} className="ec-column" title={say(locale, `${c.label}: ${c.detected} of ${c.samples} samples (${percent(c.share, locale)})`, `${c.label}：${c.samples} サンプル中 ${c.detected}（${percent(c.share, locale)}）`)}>
+      {columns.map((c) => <div key={c.key} className={c.own ? "ec-column ec-own" : "ec-column"} title={say(locale, `${c.label}: ${c.detected} of ${c.samples} samples (${percent(c.share, locale)})`, `${c.label}：${c.samples} サンプル中 ${c.detected}（${percent(c.share, locale)}）`)}>
         <span className="ec-value">{c.samples ? percent(c.share, locale) : ""}</span>
         <span className="ec-track"><span className="ec-fill" style={{ height: `${Math.max(c.share ? 2 : 0, (c.share ?? 0) * 100)}%` }} /></span>
         <span className="ec-label">{c.label}</span>

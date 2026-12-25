@@ -13,17 +13,24 @@ const remembered = () => { try { return localStorage.getItem(KEY) === "1"; } cat
 
 export type Own = { available: boolean; shown: boolean; failure: Failure | null; sites: OwnSiteRow[]; set: (on: boolean) => void; taxon: (name: string) => () => Promise<OwnTaxon[]> };
 
-/** The switch's state, kept in this browser. Someone without a dataset in use never sees the switch. */
+/** Whether own data is switched on: one choice for every page, kept in this browser. */
+export function useShown(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(false);
+  useEffect(() => setOn(remembered()), []);
+  const set = useCallback((value: boolean) => { setOn(value); try { localStorage.setItem(KEY, value ? "1" : "0"); } catch { /* the choice lasts until the page closes */ } }, []);
+  return [on, set];
+}
+
+/** The switch's state and the person's sites. Someone without a dataset in use never sees the switch. */
 export function useOwn(mine?: MyDataClient): Own {
-  const [on, setOn] = useState(false), [sites, setSites] = useState<OwnSiteRow[]>([]), [failure, setFailure] = useState<Failure | null>(null);
+  const [on, set] = useShown(), [sites, setSites] = useState<OwnSiteRow[]>([]), [failure, setFailure] = useState<Failure | null>(null);
   useEffect(() => {
-    setOn(remembered()); setSites([]); setFailure(null);
+    setSites([]); setFailure(null);
     if (!mine) return;
     let current = true;
     void mine.sites().then((result) => { if (!current) return; if (result.ok) setSites(result.value); else setFailure(result.reason); });
     return () => { current = false; };
   }, [mine]);
-  const set = useCallback((value: boolean) => { setOn(value); try { localStorage.setItem(KEY, value ? "1" : "0"); } catch { /* the choice lasts until the page closes */ } }, []);
   const taxon = (name: string) => async () => { const result = await mine!.taxon(name); if (result.ok) return result.value; throw new Error(result.reason); };
   return { available: sites.length > 0, shown: on && sites.length > 0, failure: on ? failure : null, sites, set, taxon };
 }
@@ -34,7 +41,7 @@ export async function openOwnSite(mine: MyDataClient | undefined, id: string): P
   throw Object.assign(new Error("site unavailable"), { status_code: !result || result.reason === "missing" ? 404 : 503 });
 }
 
-export function OwnSwitch({ own, locale, label }: { own: Own; locale: Locale; label: string }) {
+export function OwnSwitch({ own, locale, label }: { own: Pick<Own, "available" | "shown" | "failure" | "set">; locale: Locale; label: string }) {
   // Said only to someone who had it on: for everyone else the page is as before.
   if (own.failure && own.failure !== "access") return <p className="ep-more" role="status">{say(locale, "Your own data couldn't be loaded.", "自分のデータを読み込めませんでした。")} {failureText(own.failure, locale)}</p>;
   if (!own.available) return null;

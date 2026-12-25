@@ -20,6 +20,8 @@ test("every code the check can report has its own words in both languages", () =
     const text = problemText({ code, level: "error", file: "samples", column: "reads", to: "site", count: 2, examples: [] }, locale);
     assert.doesNotMatch(text, /needs a look|確認が必要な点/, code); assert.doesNotMatch(text, /undefined|#/, code);
   }
+  assert.match(problemText({ code: "far_from_site", level: "warning", file: "profiles", count: 2, examples: [] }, "en"), /station's other casts/);
+  assert.match(problemText({ code: "read_as", level: "note", file: "profiles", column: "DO", to: "oxygen", count: 1, examples: [] }, "ja"), /溶存酸素として/);
   assert.match(problemText({ code: "new_code", level: "error", file: "samples", count: 1, examples: [] }, "en"), /needs a look/);
 });
 
@@ -89,6 +91,18 @@ test("accepting every suggestion answers only open ones and stays a small reques
   assert.deepEqual(sent, { id, names: { a: null } });
 });
 
+test("a CTD dataset is created as one, its units go alone, and a cast is opened by its key", async () => {
+  const sent: [string, any][] = [];
+  const profile = { key: "0123456789abcdef", cast: "C1", station: "S", date: "2024-06-01", lat: null, lon: null, depths: 2, max_depth: 5, every: 1, depth_values: [1, 5], measurements: [{ name: "temperature", unit: "°C", values: [17, null] }] };
+  const client = createMyDataClient(async (path, init) => { sent.push([path, JSON.parse(String(init!.body))]); return Response.json(path.endsWith("/casts") ? { casts: [], total: 1, profile } : { dataset }); });
+  await client.create("A"); await client.create("A", "ctd"); assert.deepEqual(sent.map(s => s[1].kind), ["edna", "ctd"]);
+  await client.update(id, { units: { salinity: "PSU" } }); assert.deepEqual(sent.at(-1)![1], { id, units: { salinity: "PSU" } });
+  await client.replace(id, "check", "UTC", { salinity: null }); assert.deepEqual(sent.at(-1)![1], { id, action: "check", time_zone: "UTC", units: { salinity: null } });
+  const opened = await client.casts(id, profile.key); assert.ok(opened.ok); assert.deepEqual(opened.value.profile.depthsAt, [1, 5]);
+  assert.deepEqual(sent.at(-1), ["/my-data/casts", { id, key: profile.key }]);
+  assert.equal((await createMyDataClient(async () => Response.json({ casts: [] })).casts(id)).ok, false);
+});
+
 test("a person's own site opens as a site page marked as theirs", async () => {
   const page = { name: "Bay", samples: 2, samples_by_month: [], taxa_found: [], temperature: [], dataset: id, dataset_name: "Survey", unmatched: 3 };
   const client = createMyDataClient(async (path) => Response.json(path.endsWith("/sites") ? { sites: [{ dataset: id, dataset_name: "Survey", key: "0123456789abcdef", site: "Bay", samples: 2 }] } : page));
@@ -103,4 +117,19 @@ test("a person's own site opens as a site page marked as theirs", async () => {
 test("only a source that is one of the person's datasets counts as theirs", () => {
   assert.equal(ownSource("my-data-" + id), id);
   for (const other of ["anemone", "my-data-", "my-data-x", id, null, undefined]) assert.equal(ownSource(other), null);
+});
+
+test("own CTD stations come back under their address, with the dataset they are from", async () => {
+  const dataset = "a".repeat(32), key = "b".repeat(16), cast = "c".repeat(16), address = `my:${dataset}:${key}`, sent: unknown[] = [];
+  const answer = (value: unknown) => createMyDataClient(async (path, init) => { sent.push([path, JSON.parse(String(init?.body))]); return Response.json(value); });
+  const page = { id: key, area: "", station: "Bay", casts: 1, measures: [{ id: "temperature", unit: "°C", casts: 1 }], limits: [], sources: [], cast_list: [{ id: cast, label: "C1", date: "2024-06-01" }],
+    near_surface: { depth_m: 2, series: { temperature: [] } }, dataset_name: "Casts", method: "", collected_by: "Me" };
+  const opened = await answer(page).station(dataset, key);
+  assert.ok(opened.ok); assert.equal(opened.value.id, address); assert.deepEqual(opened.value.own, { dataset, name: "Casts", method: "", collectedBy: "Me" });
+  const profile = { station: key, id: cast, date: "2024-06-01", readings: 1, one_way: true, depth: [1], measures: [{ id: "temperature", unit: "°C", readings: 1, values: [17] }] };
+  const drawn = await answer(profile).stationCast(dataset, key, cast);
+  assert.ok(drawn.ok); assert.equal(drawn.value.station, address);
+  assert.deepEqual(sent, [["/my-data/station", { id: dataset, key }], ["/my-data/station-cast", { id: dataset, key, cast }]]);
+  // An answer about another station is refused.
+  assert.equal((await answer({ ...page, id: cast }).station(dataset, key)).ok, false); assert.equal((await answer({ ...profile, station: cast }).stationCast(dataset, key, cast)).ok, false);
 });

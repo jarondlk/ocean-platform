@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from api.user_data_checks import TRUE, _number, _Report, parse_time, place
+from api.user_data_checks import TRUE, _number, _Report, measured, parse_time, place
 from api.user_data_layouts import read_detections, read_samples
 
 MAX_TAXA = 2000  # as for OCEAN's sites; the page says when a list is cut short
@@ -38,12 +38,16 @@ def _day(value) -> str:
     return value.date().isoformat()
 
 
-def taxon_in(files: dict[str, bytes], zone: str | None, written: set[str]) -> dict | None:
-    """Where and when one taxon was found in a dataset. `written`: the names in the file that stand for it."""
+def taxon_in(files: dict[str, bytes], zone: str | None, names, taxon: str) -> dict | None:
+    """Where and when one taxon was found in a dataset. `names` as for `site_page`; `taxon`: OCEAN's name.
+
+    `unmatched`: how many names in the dataset OCEAN doesn't have."""
     read = _read(files, zone)
     if read is None:
         return None
     water, detections = read
+    known = {name: names.get(name) for name in {record["taxon"] for record in detections}}
+    written = {name for name, row in known.items() if row and row["name"] == taxon}
     hit = {record["sample_id"] for record in detections if record["taxon"] in written}
     months, sites = defaultdict(list), defaultdict(list)
     for identifier, (site, time, _) in water.items():
@@ -59,11 +63,11 @@ def taxon_in(files: dict[str, bytes], zone: str | None, written: set[str]) -> di
         if days:
             found.append({"site": site, **_place([water[i][2] for i in ids]), **row(ids), "first": _day(min(days)), "last": _day(max(days))})
     return {**row(list(water)), "by_month": [{"month": m, **row(ids)} for m, ids in sorted(months.items())],
-            "sites": sorted(found, key=lambda s: (-s["detected"], s["site"]))}
+            "sites": sorted(found, key=lambda s: (-s["detected"], s["site"])), "unmatched": sum(row is None for row in known.values())}
 
 
-def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[str, dict], satellite: dict[str, float] | None = None) -> dict | None:
-    """`names`: {name as written: OCEAN's row for it}. `satellite`: {sample_id: °C}. None when the site has no water samples."""
+def site_page(files: dict[str, bytes], zone: str | None, site: str, names, satellite: dict[str, float] | None = None) -> dict | None:
+    """`names`: a dictionary, or a `Lookup`: name as written -> OCEAN's row for it. `satellite`: {sample_id: °C}. None when the site has no water samples."""
     read = _read(files, zone)
     here = {i: (time, record) for i, (name, time, record) in read[0].items() if name == site} if read else {}
     if not here:
@@ -82,7 +86,7 @@ def site_page(files: dict[str, bytes], zone: str | None, site: str, names: dict[
                 unmatched.add(record["taxon"])
     total, dates = len(days), sorted(days.values())
     rows = sorted(found.items(), key=lambda item: (-len(item[1]), item[0]))
-    warmth = [(time, _number(record.get("water_temp_c", "")), (satellite or {}).get(i)) for i, (time, record) in here.items()]
+    warmth = [(time, measured(record, "water_temp_c"), (satellite or {}).get(i)) for i, (time, record) in here.items()]
     warmth = sorted((w for w in warmth if w[1] is not None or w[2] is not None), key=lambda w: w[0])
     return {
         "name": site, "codes": [], "projects": sorted(projects - {""}), **_place([record for _, record in here.values()]),

@@ -8,12 +8,18 @@ Kinds:
   share  share of samples with a taxon per year, month, season or SST half
   map    eDNA sampling points (samples, or samples with a taxon by site)
   sst    monthly or yearly mean satellite SST for a named area
+  own    a figure from one of the person's own datasets, with its name: share, map,
+         compare (one of their sites beside OCEAN's nearby samples, as two separate shares), or
+         ctd (one measurement of their casts by depth or month: mean, lowest and highest).
+         A kind of its own, so a page that doesn't know it draws nothing rather than showing
+         the person's numbers as if they were OCEAN's.
 """
 from __future__ import annotations
 
 import math
 
 from assistant.edna_pages import site_id
+from assistant.own_data import SOURCE_PREFIX, OwnDataset, OwnTools
 
 MAX_FIGURES = 3
 MAX_COLUMNS = 60
@@ -138,6 +144,91 @@ def build(name: str, args: dict, result, data) -> dict | None:
     except Exception:  # noqa: BLE001 - a broken figure must not break the answer
         return None
     return None
+
+
+def _own_map(frame, points: dict[str, dict], taxon: str | None) -> dict | None:
+    """One point per site as the person named it, plus how many of the sites are not on the map."""
+    placed = []
+    for site, where in frame.groupby("site")[["lat", "lon"]].median().iterrows():
+        at = _coords(where.lat, where.lon)
+        if at and site in points:
+            placed.append({"label": str(site)[:120], "lat": at[0], "lon": at[1], **points[site]})
+    if not placed:
+        return None
+    placed = sorted(placed, key=lambda p: -p["samples"])[:MAX_POINTS]
+    return {"not_shown": int(frame.site.nunique()) - len(placed),
+            "figure": {"kind": "map", "taxon": taxon and taxon[:160], "points": placed}}
+
+
+def _own_places(dataset: OwnDataset, args: dict, row: dict) -> dict | None:
+    # Counted from every matching sample: the tool's own list may be cut short.
+    filters = {key: args.get(key) for key in ("place", "date_from", "date_to", "months", "years")}
+    frame, _ = dataset.counts._select(**filters)
+    if "groups" not in row:
+        return _own_map(frame, {site: {"samples": int(n)} for site, n in frame.site.value_counts().items()}, None)
+    points = {r["site"]: {"samples": int(r["samples"]), "detected": int(r["detected"])} for r in row["groups"]}
+    return _own_map(frame, points, str(row["taxon"]))
+
+
+def _own_compare(row: dict) -> dict | None:
+    sides = {}
+    for side, key in (("yours", "yours"), ("ocean", "ocean_nearby")):
+        samples, detected = _int((row.get(key) or {}).get("samples")), _int((row.get(key) or {}).get("samples_with_taxon"))
+        if not samples or detected is None:
+            return None
+        sides[side] = {"samples": samples, "detected": detected}
+    used = row["ocean_months_used"]
+    return {"figure": {"kind": "compare", "taxon": str(row["taxon"])[:160], "site": str(row["your_site"]["site"])[:120],
+                       "radius_km": float(row["radius_km"]), "months": None if used == "all" else sorted({int(m) for m in used}), **sides}}
+
+
+def _own_ctd(row: dict) -> dict | None:
+    by, groups = row["group_by"], row["groups"]
+    # A chart of only some of the groups would look complete.
+    if by not in ("depth", "month") or len(groups) < 2 or "not_shown" in row:
+        return None
+    return {"figure": {"kind": "ctd", "by": by, "variable": row["variable"], "unit": None if row["unit"] == "no unit" else row["unit"],
+                       "station": row["station"][:120] if row.get("station") else None, "depth_max_m": row.get("depth_max_m"), "casts": row["casts"],
+                       "stations": row["stations"], "first": row["dates"][0], "last": row["dates"][1],
+                       "groups": [{"key": str(g[by]).removesuffix(" m").replace("–", "-"), "n": g["observations"], "mean": float(g["mean"]), "min": float(g["min"]), "max": float(g["max"])}
+                                  for g in groups]}}
+
+
+def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
+    if name == "my_detection_frequency":
+        if not row.get("matched_as"):  # a name the dataset doesn't have: no chart of zeros
+            return None
+        if args.get("group_by") == "site":
+            return _own_places(dataset, args, row)
+        share = _share(args, row)
+        return share and {"figure": share}
+    if name == "my_ctd_profiles":
+        return _own_ctd(row)
+    if name == "my_datasets" and dataset.kind == "edna":
+        samples = dataset.counts.data.samples
+        return _own_map(samples, {site: {"samples": int(n)} for site, n in samples.site.value_counts().items()}, None)
+    if name == "my_samples":
+        return _own_places(dataset, args, row)
+    if name == "compare_my_site":
+        return _own_compare(row)
+    return None
+
+
+def build_own(name: str, args: dict, result, own: OwnTools) -> list[dict]:
+    """Figures for one lookup in the person's own data, one per dataset and never merged. Never raises."""
+    figures: list[dict] = []
+    if not isinstance(result, dict) or result.get("error"):
+        return figures
+    # A dataset is known by its id, as two may have the same name; results and their sources are in the same order.
+    datasets = {SOURCE_PREFIX + d.id: d for d in own.datasets}
+    for row, source in zip(result.get("datasets") or [], result.get("sources") or []):
+        try:
+            found = None if row.get("error") else _own(name, args, row, datasets[source["id"]])
+        except Exception:  # noqa: BLE001 - a broken figure must not break the answer
+            continue
+        if found:
+            figures.append({"kind": "own", "dataset": row["dataset"][:120], "not_shown": 0, **found})
+    return figures[:MAX_FIGURES]
 
 
 def keep(figures: list[dict]) -> list[dict]:

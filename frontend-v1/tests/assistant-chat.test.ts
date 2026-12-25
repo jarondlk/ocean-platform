@@ -16,8 +16,9 @@ function load(file: string, deps: Record<string, unknown> = {}) {
 }
 const markdown = load("markdown.tsx", { "./markdown-inline": load("markdown-inline.ts") });
 const ednaModel = load("edna-model.ts");
-const figures = load("answer-figures.ts", { "./edna-model.ts": ednaModel });
-const figureView = load("answer-figures-view.tsx", { "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel }), "./edna-model": ednaModel, "./answer-figures": figures });
+const ctdModel = load("ctd-model.ts", { "./edna-model.ts": ednaModel });
+const figures = load("answer-figures.ts", { "./edna-model.ts": ednaModel, "./my-data.ts": myData });
+const figureView = load("answer-figures-view.tsx", { "./ctd-model": ctdModel, "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel }), "./edna-model": ednaModel, "./answer-figures": figures });
 const store = load("chat-store.ts");
 const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./my-data": myData, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
@@ -45,8 +46,8 @@ test("stream reader splits events across chunk boundaries", async () => {
 });
 test("every assistant tool has a plain label in both languages", () => {
   const tools = /TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/tools.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
-  const own = /OWN_TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
-  assert.equal(own.length, 5);
+  const own = [...readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8").matchAll(/(?:EDNA_TOOLS|CTD_TOOLS|OWN_TOOL_NAMES) = \(([^)]+)\)/g)].map(m => m[1]).join().match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
+  assert.equal(own.length, 7);
   for (const name of [...tools, ...own]) for (const locale of ["en", "ja"]) assert.notEqual(chat.toolLabel(name, locale), name, `${name} ${locale}`);
 });
 test("a person's own dataset is named as theirs among the sources", () => {
@@ -80,6 +81,42 @@ test("home offers the chat, the catalogue, example questions and the data figure
   }
   const off = renderToStaticMarkup(React.createElement(home.HomeView, { locale: "en", onAsk() {}, onBrowse() {}, canAsk: false, canBrowse: false }));
   assert.equal((off.match(/disabled=""/g) ?? []).length, 2 + chat.EXAMPLES.length);
+});
+
+test("charts of a person's own data say whose they are, and a comparison keeps both sides", () => {
+  const share = { kind: "share", by: "month", taxon: "Engraulis japonicus", columns: [{ key: "6", samples: 4, detected: 1 }, { key: "7", samples: 2, detected: 2 }] };
+  const map = { kind: "map", taxon: null, points: [{ label: "Mock Bay", lat: 38.31, lon: 141.52, samples: 3 }] };
+  const compare = { kind: "compare", taxon: "Engraulis japonicus", site: "Mock Bay", radius_km: 25, months: [6, 7], yours: { samples: 3, detected: 2 }, ocean: { samples: 8, detected: 2 } };
+  const own = (figure: unknown, more = {}) => ({ kind: "own", dataset: "My <b>survey</b>", figure, ...more });
+  const draw = (list: unknown[], locale: string) => renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures(list), locale }));
+  const en = draw([own(share), own(map, { not_shown: 1 }), own(compare)], "en");
+  assert.equal(en.match(/Your data: My &lt;b&gt;survey/g)?.length, 3);
+  assert.equal(en.match(/, beside OCEAN/g)?.length, 1);
+  assert.match(en, /1 more of your sites is not on this map/);
+  assert.match(en, /ec-column ec-own"[^>]*title="Your site: 2 of 3 samples/);
+  assert.match(en, /ec-column"[^>]*title="OCEAN, within 25 km: 2 of 8 samples/);
+  assert.match(en, /samples are from Jun, Jul\. The two may have been sampled differently/);
+  assert.match(draw([own({ ...compare, months: null })], "ja"), /自分のデータ：.*OCEAN（25 km以内）.*全ての月/s);
+  assert.doesNotMatch(draw([share], "en"), /ec-own|Your data/);
+  // Unnamed, nested or impossible ones are dropped, and a comparison is never drawn without the name around it.
+  assert.deepEqual(figures.parseFigures([own(own(share)), { ...own(share), dataset: 1 }, compare, own({ ...compare, yours: { samples: 1, detected: 2 } }), own({ ...compare, months: [13] })]), []);
+});
+
+test("a chart of a person's casts shows the mean and range by depth or month, with the unit", () => {
+  const depth = { kind: "ctd", by: "depth", variable: "temperature", unit: "°C", station: "St <1>", depth_max_m: 20, casts: 2, stations: 1, first: "2024-06-01", last: "2024-07-02",
+    groups: [{ key: "0-5", n: 4, mean: 17.5, min: 16, max: 19 }, { key: "5-10", n: 1, mean: 14, min: 14, max: 14 }, { key: "15-20", n: 2, mean: 11, min: 10.5, max: 11.5 }] };
+  const month = { ...depth, by: "month", variable: "ph", unit: null, station: null, depth_max_m: null, groups: [{ key: "2024-06", n: 4, mean: 8.1, min: 8, max: 8.2 }, { key: "2024-07", n: 3, mean: 8, min: 8, max: 8 }] };
+  const own = (figure: unknown) => ({ kind: "own", dataset: "Casts", not_shown: 0, figure });
+  const draw = (figure: unknown, locale: string) => renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures([own(figure)]), locale }));
+  const en = draw(depth, "en"), ja = draw(depth, "ja");
+  assert.match(en, /Your data: Casts/); assert.match(en, /Temperature \(°C\) by depth at St &lt;1&gt;/); assert.match(en, /From 7 readings in 2 casts at 1 station, 2024-06-01 to 2024-07-02, down to 20 m\./);
+  assert.match(ja, /St &lt;1&gt;の水深別の水温（°C）/); assert.match(ja, /1観測点・2回の観測の測定値7件/);
+  assert.equal(en.match(/assistant-ctd-range/g)?.length, 3); assert.equal(en.match(/<polyline/g)?.length, 2); // nothing between 10 and 15 m: the line stops there
+  const ys = [...en.matchAll(/<circle [^>]*cy="([\d.]+)"/g)].map(m => Number(m[1])); assert.ok(ys[0] < ys[1] && ys[1] < ys[2]); // the surface is at the top
+  assert.match(draw(month, "en"), /<h3>pH by month<\/h3>/); assert.match(draw(month, "ja"), /2024年6月/); assert.equal(draw(month, "en").match(/<polyline/g)?.length, 1);
+  assert.ok(!/NaN|Infinity/.test(en + draw({ ...month, groups: month.groups.map(g => ({ ...g, mean: 8, min: 8, max: 8 })) }, "en")));
+  // Only with the dataset's name around it, and only whole.
+  assert.deepEqual(figures.parseFigures([depth, own({ ...depth, by: "cast" }), own({ ...depth, groups: month.groups }), own({ ...depth, groups: [{ ...depth.groups[0], min: 20 }, depth.groups[1]] }), own({ ...depth, groups: depth.groups.slice(0, 1) }), own({ ...depth, first: "June" })]), []);
 });
 
 test("answer figures draw the tool counts with labels in both languages", () => {

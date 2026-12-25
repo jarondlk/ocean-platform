@@ -87,3 +87,43 @@
 .md-read table { border-collapse: collapse; }
 .md-read th, .md-read td { padding: 4px 24px 4px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
 .md-read th { color: var(--muted); font-size: 12px; }
+.md-map { display: grid; gap: 10px; min-width: 0; }
+.md-map h3 { margin: 0; font-size: 13px; font-weight: 550; }
+.md-away { display: flex; gap: 8px; margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.md-away svg { flex: none; margin-top: 2px; color: var(--warning); }
+.md-table { max-height: 320px; overflow: auto; font-size: 13px; }
+.md-table table { border-collapse: collapse; }
+.md-table th, .md-table td { vertical-align: middle; padding: 5px 24px 5px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.md-table th { color: var(--muted); font-size: 12px; }
+
+/* CTD profiles */
+.md-kinds { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.md-kinds legend { padding: 0; margin-bottom: 10px; font-size: 14px; font-weight: 550; }
+.md-kinds label { display: flex; gap: 10px; padding: 12px 14px; border: 1px solid var(--control-line); cursor: pointer; }
+.md-kinds label:has(input:checked) { border-color: var(--blue-ink); background: var(--blue-wash); }
+.md-kinds input { flex: none; margin: 3px 0 0; }
+.md-kinds strong { display: block; font-size: 13px; font-weight: 550; }
+.md-kinds small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.md-units { display: grid; gap: 10px; min-width: 0; }
+.md-units h3, .md-cast-name { margin: 0; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.md-units p { margin: 0; font-size: 13px; line-height: 1.55; }
+.md-units p.md-muted { font-size: 12px; }
+.md-units .md-table { max-height: none; }
+.md-units small { color: var(--muted); font-size: 12px; }
+.md-units select { min-height: 34px; font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--control-line); border-radius: var(--box-radius); padding: 4px 8px; }
+.md-units select.is-open { border-color: var(--warning); }
+.md-cast { display: flex; align-items: flex-end; gap: 10px 16px; flex-wrap: wrap; }
+.md-cast .md-field { flex: 0 1 auto; }
+.md-cast select { max-width: 100%; }
+.md-cast .md-actions { min-height: 40px; }
+.md-profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 22px 18px; }
+.md-profile { margin: 0; min-width: 0; }
+.md-profile figcaption { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; font-size: 12px; font-weight: 550; color: var(--text); }
+.md-profile figcaption span { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
+.md-profile svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.md-profile text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.md-profile .md-grid { stroke: var(--line); stroke-width: 1; }
+.md-profile polyline { fill: none; stroke: var(--blue-ink); stroke-width: 2; stroke-linejoin: round; }
+.md-profile circle { fill: var(--blue-ink); }
+.md-profile .md-at { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.md-profile .md-at-dot { stroke: var(--surface); stroke-width: 2; }

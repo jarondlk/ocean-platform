@@ -108,7 +108,52 @@ class SstFigure(_Strict):
     points: list[SstPoint] = Field(max_length=120)
 
 
-StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure], Field(discriminator="kind")]
+class Counted(_Strict):
+    samples: int = Field(ge=0)
+    detected: int = Field(ge=0)
+
+
+class CompareFigure(_Strict):
+    kind: Literal["compare"]
+    taxon: str = Field(max_length=160)
+    site: str = Field(max_length=120)
+    radius_km: float = Field(ge=0, le=1000)
+    months: Optional[list[Annotated[int, Field(ge=1, le=12)]]] = Field(default=None, max_length=12)
+    yours: Counted
+    ocean: Counted
+
+
+class CtdGroup(_Strict):
+    key: str = Field(pattern=r"^(\d{1,5}-\d{1,5}|\d{4}-\d{2})$")  # a depth band in metres, or a month
+    n: int = Field(ge=1)
+    mean: float
+    min: float
+    max: float
+
+
+class CtdFigure(_Strict):
+    kind: Literal["ctd"]
+    by: Literal["depth", "month"]
+    variable: str = Field(max_length=40)
+    unit: Optional[str] = Field(default=None, max_length=20)
+    station: Optional[str] = Field(default=None, max_length=120)
+    depth_max_m: Optional[float] = None
+    casts: int = Field(ge=1)
+    stations: int = Field(ge=1)
+    first: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    last: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    groups: list[CtdGroup] = Field(min_length=2, max_length=120)
+
+
+class OwnFigure(_Strict):
+    """A chart from one of the person's own datasets, always with that dataset's name."""
+    kind: Literal["own"]
+    dataset: str = Field(max_length=120)
+    not_shown: int = Field(default=0, ge=0)
+    figure: Annotated[Union[ShareFigure, MapFigure, CompareFigure, CtdFigure], Field(discriminator="kind")]
+
+
+StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure, OwnFigure], Field(discriminator="kind")]
 
 
 class StoredMessage(_Strict):
