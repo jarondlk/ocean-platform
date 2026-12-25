@@ -262,7 +262,7 @@ def _view(row: UserDataset, files, *, full=True) -> dict:
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
-            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), units, choices), "columns_chosen": bool(choices),
+            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), units, choices), "columns_chosen": sorted(choices or {}),
                 "sites": [{"key": _site_key(row, site["site"]), **site} for site in where],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
@@ -339,7 +339,7 @@ def _answer(session, row, user_id):
     waiting = _replacement(session, row, files)
     if waiting:
         checked = waiting.pop("checked")
-        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary", "columns")}, "columns_chosen": bool(waiting["columns"]),
+        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary", "columns")}, "columns_chosen": sorted(waiting["columns"]),
                    "sites": _sites(checked["sites"], checked["places"])}
     return {"dataset": {**_view(row, files), "replacement": waiting}}
 
@@ -496,8 +496,13 @@ def _use(session, row, waiting):
     details.pop(WAITING_UNITS, None)
     details.pop(WAITING_CHOICES, None)
     details.pop(CHOICES, None)
-    if waiting["columns"]:
-        details[CHOICES] = waiting["columns"]
+    # A choice of a column the new file doesn't have was pointed out in the check, and has no use from here on.
+    listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items()}
+    choices = {file: {target: name for target, name in chosen.items() if not name or file not in listed or name in listed[file]}
+               for file, chosen in waiting["columns"].items()}
+    if choices := {file: chosen for file, chosen in choices.items() if chosen}:
+        details[CHOICES] = choices
+    waiting["checked"]["problems"] = [p for p in waiting["checked"]["problems"] if p["code"] != "chosen_column_gone" or p["file"] not in listed]
     details["time_zone"] = zone
     details.pop(UNITS, None)
     if waiting["units"]:

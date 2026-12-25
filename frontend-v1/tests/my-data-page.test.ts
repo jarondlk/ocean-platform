@@ -81,7 +81,7 @@ test("columns can be chosen: open while one is missing, with every column of the
   assert.match(en, /<details class="md-columns" open/); assert.equal(en.match(/<select/g)?.length, 3); assert.match(en, /Sample ID<small> \(sample_id\)<\/small><\/td>/); assert.match(en, /Site<small> needed<\/small>/); assert.match(en, /Choose a column/);
   assert.match(en, /<option value="code" selected="">code/); assert.equal(en.match(/class="is-open"/g)?.length, 1); assert.doesNotMatch(en, /Undo/);
   assert.match(ja, /地点/); assert.match(ja, /このファイルにはない/); assert.match(ja, /（必須）/);
-  const fine = render(page.ColumnTable, { report: { ...report, problems: [] }, chosen: true, locale: "en", busy: false, onColumns() {} });
-  assert.doesNotMatch(fine, /<details[^>]* open/); assert.match(fine, /Undo my column choices/);
+  const fine = render(page.ColumnTable, { report: { ...report, problems: [] }, chosen: ["samples"], locale: "en", busy: false, onColumns() {} });
+  assert.doesNotMatch(fine, /<details[^>]* open/); assert.match(fine, /Undo my choices<span class="md-sr"> Samples/);
   for (const columns of [undefined, {}]) assert.equal(render(page.ColumnTable, { report: { ...report, columns }, locale: "en", busy: false, onColumns() {} }), "");
 });

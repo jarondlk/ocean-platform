@@ -131,6 +131,20 @@ def test_a_saved_dataset_changes_its_columns_only_with_its_files(named):  # noqa
     assert upload_new(client, dataset, "samples", RENAMED).json()["dataset"]["replacement"]["report"]["columns"]["samples"]["read"] == SAMPLE_COLUMNS
 
 
+def test_choices_a_new_file_has_no_use_for_go_when_it_is_used(named):  # noqa: F811
+    client, _ = named  # noqa: F811
+    dataset = ready(client)
+    upload_new(client, dataset, "samples", RENAMED)
+    upload_new(client, dataset, "detections", DETECTIONS.replace(b"S1", b"A1"))
+    post(client, "replace", {"id": dataset, "action": "check", "time_zone": "Asia/Tokyo", "columns": {"samples": SAMPLE_COLUMNS, "detections": FISH_COLUMNS}})
+    assert post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]["columns_chosen"] == ["detections", "samples"]
+    waiting = upload_new(client, dataset, "samples", b"sample_id,site,collected_at\nA1,Bay,2024-06-01 10:00\n").json()["dataset"]["replacement"]
+    assert waiting["report"]["ok"] and "chosen_column_gone" in codes(waiting["report"], "warning")
+    used = post(client, "replace", {"id": dataset, "action": "use", "token": waiting["token"]}).json()["dataset"]
+    assert used["columns_chosen"] == ["detections"] and "chosen_column_gone" not in codes(used["report"], "warning")
+    assert used["report"]["columns"]["detections"]["read"] == FISH_COLUMNS
+
+
 def test_choices_that_make_no_sense_are_refused(client):  # noqa: F811
     client, _ = client
     dataset = post(client, "create", {"name": "Bay", "kind": "edna"}).json()["dataset"]["id"]
