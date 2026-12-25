@@ -10,15 +10,16 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 
 from api.user_data_checks import TRUE, _number, _Report, measured, parse_time, place
-from api.user_data_layouts import read_detections, read_samples
+from api.user_data_layouts import CHOICES, read_detections, read_samples
 
 MAX_TAXA = 2000  # as for OCEAN's sites; the page says when a list is cut short
 
 
 def _read(files: dict[str, bytes], zone: str | None):
     """({sample_id: (site, UTC time, record)} of the water samples, detections above zero), or None."""
-    samples = read_samples(files["samples"], _Report())
-    detections = samples and read_detections(files["detections"], {record["sample_id"] for _, record in samples}, _Report())
+    choices = files.get(CHOICES, {})
+    samples = read_samples(files["samples"], _Report(), choices.get("samples"))
+    detections = samples and read_detections(files["detections"], {record["sample_id"] for _, record in samples}, _Report(), choices.get("detections"))
     if not detections:
         return None
     water = {record["sample_id"]: (record.get("site"), parse_time(record["collected_at"], zone)[0], record)

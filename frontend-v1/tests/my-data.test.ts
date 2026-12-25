@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, listUrl, ownSource, placeFrom, problemText, TEMPLATES, type NameRow, type Problem } from "../src/my-data.ts";
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, listUrl, ownSource, placeFrom, problemText, TEMPLATES, type NameRow, type Problem } from "../src/my-data.ts";
 
 const id = "0123456789abcdef0123456789abcdef";
 const dataset = { id, name: "Bay", kind: "edna", status: "draft", version: 1, created: "", updated: "", summary: {}, bytes: 0, details: {}, report: { ok: false, problems: [], summary: {} }, files: [] };
@@ -132,4 +132,16 @@ test("own CTD stations come back under their address, with the dataset they are 
   assert.deepEqual(sent, [["/my-data/station", { id: dataset, key }], ["/my-data/station-cast", { id: dataset, key, cast }]]);
   // An answer about another station is refused.
   assert.equal((await answer({ ...page, id: cast }).station(dataset, key)).ok, false); assert.equal((await answer({ ...profile, station: cast }).stationCast(dataset, key, cast)).ok, false);
+});
+
+test("column choices are sent as they are, and the new files' with their check", async () => {
+  const sent: unknown[] = [], client = createMyDataClient(async (_path, init) => { sent.push(JSON.parse(String(init?.body))); return Response.json({ dataset }); });
+  await client.update(id, { columns: { samples: { site: "spot", lat: "" } } });
+  await client.replace(id, "check", "UTC", undefined, undefined, { samples: { site: null } });
+  assert.deepEqual(sent, [{ id, columns: { samples: { site: "spot", lat: "" } } }, { id, action: "check", time_zone: "UTC", columns: { samples: { site: null } } }]);
+});
+
+test("every column a person can choose has a name in both languages", () => {
+  for (const field of ["sample_id", "site", "collected_at", "time", "lat", "lon", "water_temp_c", "volume_ml", "device", "is_control", "project", "taxon", "reads", "cast_id", "station", "date", "depth_m", "temperature"])
+    { assert.notEqual(fieldName(field, "en"), field); assert.match(fieldName(field, "ja"), /[ぁ-んァ-ヶ一-龠]/); }
 });

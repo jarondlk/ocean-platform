@@ -14,10 +14,10 @@ from statistics import median
 import unicodedata
 
 from api.user_data_excel import ERRORS as EXCEL_ERRORS
-from api.user_data_layouts import (CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
+from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 4  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read
+RULES = 5  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
@@ -43,6 +43,7 @@ class _Report:
         self.summary: dict = {}
         self.names: list = []
         self.sites: list = []
+        self.columns: dict = {}  # {file: its column names, and which are read as what}
         self.places: list = []  # [lat, lon] or None for each of `sites`, in the same order
 
     def add(self, code, file, *, level="error", column=None, row=None, value=None, to=None, count=1):
@@ -57,7 +58,7 @@ class _Report:
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
         return {"rules": RULES, "ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
-                "names": self.names, "sites": self.sites, "places": self.places}
+                "names": self.names, "sites": self.sites, "places": self.places, "columns": self.columns}
 
 
 def _fitting(counts, limit):
@@ -336,8 +337,9 @@ def _profiles(table, stated, zone, units, report, now):
 def check(kind: str, files: dict[str, bytes], zone: str | None = None, units: dict[str, str] | None = None, *, now: datetime | None = None) -> dict:
     """Check every file of a dataset together. `ok` is false while anything must be fixed or is missing.
 
-    `units`: what the person chose for CTD columns whose name states no unit.
+    `units`: what the person chose for CTD columns whose name states no unit. The columns they chose come with the files, as CHOICES.
     """
+    choices = files.get(CHOICES, {})
     if kind not in KINDS:
         raise ValueError("Unknown dataset type")
     report = _Report()
@@ -346,12 +348,12 @@ def check(kind: str, files: dict[str, bytes], zone: str | None = None, units: di
             report.add("missing_file", file)
     now = now or datetime.now(timezone.utc)
     if kind == "ctd":
-        if "profiles" in files and (read := read_profiles(files["profiles"], report)):
+        if "profiles" in files and (read := read_profiles(files["profiles"], report, choices.get("profiles"))):
             _profiles(*read, zone, units or {}, report, now)
         return report.result()
-    table = read_samples(files["samples"], report) if "samples" in files else None
+    table = read_samples(files["samples"], report, choices.get("samples")) if "samples" in files else None
     samples = _samples(table, zone, report, now) if table else None
-    found = read_detections(files["detections"], set(samples) if samples else None, report) if "detections" in files else None
+    found = read_detections(files["detections"], set(samples) if samples else None, report, choices.get("detections")) if "detections" in files else None
     if found:
         records, covered = found
         _detections(records, samples, report)
