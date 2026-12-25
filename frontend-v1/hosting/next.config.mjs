@@ -6,7 +6,8 @@ export default {
   poweredByHeader: false,
   output: "standalone",
   outputFileTracingRoot: resolve(dirname(fileURLToPath(import.meta.url)), ".."),
-  experimental: { cpus: 2, externalDir: true },
+  // Next cuts a body that passes the middleware at 10 MB. A 10 MB file sent as base64 is larger; lib/proxy.ts sets the real limits.
+  experimental: { cpus: 2, externalDir: true, middlewareClientMaxBodySize: 14 * 1024 * 1024 },
   async headers() {
     return [{ source: "/:path*", headers: [
       // Browsers use HTTPS only for this exact host (legacy. is separate, so no includeSubDomains).

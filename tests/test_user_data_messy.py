@@ -66,11 +66,11 @@ def test_what_cannot_be_read_blocks_saving(samples, detections, code):
 
 def test_every_problem_has_words_in_both_languages():
     raised = set()
-    for name in ("checks", "layouts"):
-        raised |= set(re.findall(r'(?:report\.add\(|, )"([a-z]+(?:_[a-z]+)+)"', (ROOT / f"api/user_data_{name}.py").read_text()))
+    for name in ("checks", "layouts", "excel"):
+        raised |= set(re.findall(r'(?:report\.add\(|, |Broken\()"([a-z]+(?:_[a-z]+)+)"', (ROOT / f"api/user_data_{name}.py").read_text()))
     words = (ROOT / "frontend-v1/src/my-data.ts").read_text().split("function problemText")[1].split("function examplesText")[0]
     explained = set(re.findall(r"^    ([a-z_]+): ", words, re.M))
-    known = {"missing_file", "bad_date", "needs_time_zone", "bad_reads", "unknown_sample", "excel_file", "combined_rows", "sample_not_covered"}
+    known = {"missing_file", "bad_date", "needs_time_zone", "bad_reads", "unknown_sample", "excel_file", "old_excel", "several_sheets", "formula_without_result", "merged_cells", "combined_rows", "sample_not_covered"}
     assert known <= explained and known - {"bad_date", "needs_time_zone"} <= raised
     assert {code for code in raised if code not in explained} <= {"sample_id", "is_control", "collected_at", "water_temp_c", "volume_ml", "quantity_type", "depth_m", "euc_jp"}
     assert len(re.findall(r"[ぁ-んァ-ヶ一-龠]", words)) > 500

@@ -63,7 +63,7 @@ A new main tab, **My data** (マイデータ), between Context Catalog and the a
 
 ### eDNA format
 
-Two tables, CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
+Two tables, each a file of its own: Excel (`.xlsx`), CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
 
 - **Samples**, one row per water sample. Required: `sample_id`, `site`, `collected_at`.
   `lat`, `lon`. Optional: `water_temp_c`, `salinity`, `volume_ml`, `device`,
@@ -166,8 +166,8 @@ after 7 days, the next time their owner opens the tab.
   unpublished or protected sites.
 - **Deleting** removes the data at once. Copies can remain in database backups until they expire,
   and in answers already saved in chats. The page says both.
-- **Files are only read as tables.** Limits on rows, columns and text length; no formulas,
-  macros or archives. Text inside a file is treated as data, never as instructions to the chat.
+- **Files are only read as tables.** Limits on rows, columns and text length. Of an Excel file only the
+  values are read: formulas are never worked out, and macros and links are ignored. Text inside a file is treated as data, never as instructions to the chat.
 - **Logs** never contain file contents, file names or site names.
 
 ## Phases
@@ -231,7 +231,7 @@ and days per dataset. The values are kept as an extra file of the dataset (no da
 "Remove", or with the dataset. Days without values in the last two weeks can be asked again. Not given to the chat.
 Measured from a laptop with 44 of OCEAN's public samples: about 1.4 s each, 20 in 8.5 s with four at once, no failures,
 and every value equal to the stored one. On 2026-12-24 about 07:45 UTC NOAA's server stopped answering, from Cloud Run and
-from a laptop alike. No full second source was found: NOAA's `upwell` address redirects to the same server, its other ERDDAP
+from a laptop alike; it answered again on 2026-12-25, when the first lookup on the live site found all 6 invented samples in 12 seconds. No full second source was found: NOAA's `upwell` address redirects to the same server, its other ERDDAP
 servers don't list the product, and the public copy on AWS (`mur-sst`) ends in January 2020. During an outage the lookup now stops after
 about 5 to 10 seconds, says so, and logs only the kind of failure.
 
@@ -282,7 +282,7 @@ time (`/my-data/casts`), one chart per measurement with depth downwards, and the
 Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
 user's real file**. Uploads beside OCEAN's stations: see *Own stations* below.
 
-*In Ask OCEAN, built 2026-12-25, not deployed:* the dataset's chat switch now also exists for CTD, off by default, with its own text on what is sent.
+*In Ask OCEAN, live since 2026-12-25:* the dataset's chat switch now also exists for CTD, off by default, with its own text on what is sent.
 Two lookups read a person's casts (`assistant/own_data.py`): `my_casts` lists them, and `my_ctd_profiles` summarizes one measurement by month, cast or
 depth, counted like OCEAN's `ctd_profiles` (tested on the same numbers). The unit is always given and never converted; empty cells and impossible
 values are left out and counted. A result names OCEAN's matching measurement, or says that the units differ and can't be compared.
@@ -290,10 +290,13 @@ values are left out and counted. A result names OCEAN's matching measurement, or
 - The model is offered, and told about, only the lookups for the kinds switched on. With only eDNA switched on it gets exactly what it got before.
 - One chart per lookup by depth or month: mean, lowest and highest. Depth bands are 5 m, and wider only where a cast is deeper than 300 m.
 - As for the other charts of own data, an API from before this release refuses to save a chat that holds one, and older pages leave the chart out.
-- *Still to do:* **no answer from the real model has been checked** (the tests use a scripted one). Add questions about invented casts to
-  `evaluation/system/own.py` and run `--own` before release.
+- *Answer check:* before release, 13 questions on invented casts were asked of the real model and read by hand. Three slips were found and
+  fixed (a value called left out that wasn't, "falls with depth" where the deepest band was warmer again, and oxygen "only in mg/L");
+  five questions asked again showed none. Such questions are now part of the evaluation: `python -m evaluation.system.run --own ctd
+  --only-own` asks 14 (7 in each language), and `--own both` switches the invented survey and casts on together. First run
+  2026-12-25: all 14 right when read by hand, and none of the three slips came back.
 
-*Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
+*Station pages, live since 2026-12-25:* OCEAN's own CTD data has a list of its 24 stations by area and
 a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows
 depth profiles of a chosen cast, one chart per measurement, and one measurement near the surface over time:
 the median of each cast's readings from 0 to 2 m, with their number. The chosen cast and measurement are in
@@ -306,7 +309,7 @@ the address. A station is an area and a name together, because areas reuse names
 - `CtdPages` in `assistant/ctd_pages.py` takes any set of casts with its own units, limits and sources, so a
   person's CTD data use the same pages (next entry).
 
-*Own stations, built 2026-12-25, not deployed:* with "Also show my stations" on, the station list also lists the stations of the
+*Own stations, live since 2026-12-25:* with "Also show my stations" on, the station list also lists the stations of the
 person's CTD datasets in use, with the dataset's name, and each opens a page like OCEAN's in the units the person chose. On an OCEAN
 station's page one own station can be chosen to stand beside it: two charts for each view, never one line, each with its name and colour.
 
@@ -330,9 +333,9 @@ any way tried. What was wrong, and what happens now:
 - A database error during a chat lookup no longer passes its text to the model or the browser.
 - OCEAN's own CTD lookup in the chat counted 99999 as a reading, as the station pages already did not.
 
-*Still open:* two spellings of one species count twice in the chat's lists of samples; "Use the new files" can use files
-sent from another tab; days are in UTC, so an early morning sample in Japan falls on the day before, which no page explains;
-some messages (decimal commas, semicolons, a change in another tab) could say better what to do.
+Also fixed 2026-12-25: two spellings of one species count once in the chat's lists of samples; "Use the new files" refuses files
+changed in another tab after the check; the pages explain that days are counted in UTC; and the messages about decimal commas,
+semicolons and a change in another tab say what to do.
 
 **Reading files, second round.** A cast's rows keep the order of the file, so the way down and the way up are two
 lines; rows in no order are sorted by depth. Of two depth columns, "water depth" (水深) is taken as that of the bottom, and
@@ -341,7 +344,23 @@ of other columns can be complete. Sea-Bird's `-9.990e-29` is no value. Reports c
 with (`RULES`); a saved dataset with an older one is checked again when it is opened or used, and one that no longer passes is
 left out of the species and site pages instead of counting as "not detected".
 
-**5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
+**Excel files, built 2026-12-25, not deployed.** `.xlsx` files are read for eDNA and CTD into the same rows of text as CSV
+(`api/user_data_excel.py`, standard library only); every check after that is the same code. Tested with invented files, also ones written by two
+other programs, **not yet with a file saved by Excel itself or a user's real one**.
+
+- *Dates:* a date cell becomes ISO text, with its time if it has one, also in workbooks that count from 1904. The time zone is still asked for. A plain number is
+  never taken for a date. A date shown without its year or day ("6/1", "Jun-24") is refused, as Excel filled in the missing part by itself.
+- *Numbers* have at most 15 digits, as in Excel, and are not rounded to the decimals shown. A share shown as 95% stays "95%", so it is refused in a number column instead of
+  counting as 0.95. A number shown as `007` or `St07` by its format is read that way.
+- *One table per file:* with something in more than one sheet, hidden ones included, the file is refused and the sheets are named. Empty sheets and charts don't count.
+- *Blocks saving:* merged cells inside the table, and a formula without a saved result. *Only warns:* hidden rows, columns and sheets, which are read, as when Excel saves CSV.
+- *Refused, each with its own message:* old `.xls`, files with a password, other zip files (`.ods`, `.docx`, `.xlsb`), and damaged files.
+- *Limits,* besides those for CSV: 100 MB and 11 million tags of unpacked XML, 10 million characters in the table (as much as a CSV file may hold), 5,000 parts, 255 sheets.
+- *Speed on a laptop:* a 7 MB file with 170,000 rows of 8 columns takes 3.5 s to check, against 1.1 s as CSV, and less memory. Every page that reads the file again takes that long too.
+- *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
+  it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
+
+**5. Later, by demand.** Match any column names by hand, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
 
@@ -374,5 +393,5 @@ them for testing.
 
 - Size, free space and backup period of the database. The command-line identity cannot read them.
 - Speed on Cloud Run; the times above are from a laptop.
-- How fast NOAA's server answers from Cloud Run, or for hundreds of lookups in a row.
+- How fast NOAA's server answers for hundreds of lookups in a row. From Cloud Run, 6 samples took 12 seconds (2026-12-25).
 - Whether Google's terms and the invited users' own rules allow their data in the chat.

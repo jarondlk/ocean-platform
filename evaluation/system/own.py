@@ -1,16 +1,19 @@
-"""Questions about a person's own dataset, asked with an invented survey switched on for the chat.
+"""Questions about a person's own datasets, asked with invented ones switched on for the chat.
 
-Used by `python -m evaluation.system.run --own`: the survey is switched on for every question, so the
-usual questions show whether having one's own data makes other answers worse, and the questions here
-show whether answers about it are right and kept apart from OCEAN's data. Nothing in it is real, and it
-is never stored or loaded as OCEAN data. Correct answers are counted by hand from the rows below.
+Used by `python -m evaluation.system.run --own [edna|ctd|both]`: an invented eDNA survey, invented CTD casts
+or both are switched on for every question, so the usual questions show whether having one's own data makes
+other answers worse, and the questions here show whether answers about it are right and kept apart from
+OCEAN's data. Nothing in it is real, and it is never stored or loaded as OCEAN data. Correct answers about
+it are counted by hand from the rows below.
 """
 from __future__ import annotations
 
 from assistant.places import AREAS
 from evaluation.system.questions import Data, Question, _number, _pair
 
+KINDS = {"edna": ("edna",), "ctd": ("ctd",), "both": ("edna", "ctd")}
 NAME = "Invented test survey"
+CTD_NAME = "Invented test casts"
 SAMPLES = b"""sample_id,site,collected_at,lat,lon,water_temp_c,is_control
 MK01,Mock Bay,2024-06-01 09:30,38.31,141.52,16.2,no
 MK02,Mock Bay,2024-06-15 10:05,38.31,141.52,17.9,no
@@ -34,47 +37,117 @@ MK06,Acanthopagrus schlegelii,77
 MK03,Takifugu,61
 MK04,Takifugu,150
 """
+# Not steadily colder with depth, one empty salinity cell and one impossible one, and oxygen in a unit OCEAN doesn't use.
+PROFILES = b"""cast_id,station,date,lat,lon,depth_m,temperature_c,salinity_psu,DO (mL/L)
+A1,Mock Pier,2024-06-01,38.3,141.5,0,18.0,33.0,5.1
+A1,Mock Pier,2024-06-01,38.3,141.5,4.9,17.0,33.2,5.0
+A1,Mock Pier,2024-06-01,38.3,141.5,5,15.0,NA,4.8
+A2,Mock Pier,2024-07-02,38.3,141.5,1,22.0,99999,4.9
+A2,Mock Pier,2024-07-02,38.3,141.5,12,16.5,33.6,
+B1,Mock Point,2024-07-02,38.25,141.6,2,23.5,32.8,5.2
+"""
 
 
-def tools(ocean):
-    """The survey as the chat sees a person's dataset. `ocean`: the assistant's own Tools."""
+def tools(ocean, own: str = "edna"):
+    """The invented data as the chat sees a person's datasets. `ocean`: the assistant's own Tools; `own`: one of KINDS."""
+    from assistant.own_data import OwnTools
+
+    make = {"edna": _survey, "ctd": _casts}
+    return OwnTools([make[kind](ocean) for kind in KINDS[own]], ocean)
+
+
+def _casts(ocean):
+    from api.user_data_chat import casts
+    from api.user_data_checks import check
+    from assistant.own_data import OwnDataset
+
+    files = {"profiles": PROFILES}
+    report = check("ctd", files, "Asia/Tokyo")
+    if not report["ok"]:
+        raise ValueError(f"The invented casts no longer pass the upload check: {report['problems']}")
+    return OwnDataset("1" * 32, CTD_NAME, "Invented logger, one cast per visit",
+                      lambda: casts(files, "Asia/Tokyo", report["summary"]["measurements"]), "ctd")
+
+
+def _survey(ocean):
     from api.user_data_chat import frames
-    from assistant.own_data import OwnDataset, OwnTools
+    from assistant.own_data import OwnDataset
 
     rows = ocean.data.detections.drop_duplicates("taxon").set_index("taxon")
     known = {name: {"name": name, "rank": rows.at[name, "rank"], "family": rows.at[name, "family"]}
              for name in ("Engraulis japonicus", "Mugil cephalus", "Acanthopagrus schlegelii", "Takifugu") if name in rows.index}
     files = {"samples": SAMPLES, "detections": DETECTIONS}
-    return OwnTools([OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known))], ocean)
+    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known))
 
 
-def own_questions(data: Data) -> list[Question]:
-    def ask(key, en, ja, numbers, own_tools, mentions=(), sources=("own",), answerable=True):
-        return _pair(f"own-{key}", "own_data", en, ja, {"numbers": numbers, "mentions": list(mentions), "answerable": answerable},
-                     own_tools, sources=sources)
+def own_questions(data: Data, own: str = "edna") -> list[Question]:
+    out = []
+    if "edna" in KINDS[own]:
+        out += survey_questions(data)
+    if "ctd" in KINDS[own]:
+        out += cast_questions(data)
+    if own == "both":  # with casts switched on there is a salinity of one's own, so this one no longer has a single right answer
+        out = [q for q in out if not q.id.startswith("own-salinity-")]
+    return out
+
+
+def _ask(key, en, ja, numbers, own_tools, mentions=(), sources=("own",), answerable=True, args=None) -> list[Question]:
+    return _pair(f"own-{key}", "own_data", en, ja, {"numbers": numbers, "mentions": list(mentions), "answerable": answerable},
+                 own_tools, args, sources)
+
+
+def cast_questions(data: Data) -> list[Question]:
+    june = data.profiles[(data.profiles.area == "Onagawa") & (data.profiles.date.dt.strftime("%Y-%m") == "2024-06")]
+    onagawa = {"area": "Onagawa", "month": "2024-06"}
+    listing, values = ("my_datasets", "my_casts"), ("my_ctd_profiles",)
+    return [
+        *_ask("ctd-casts", "How many CTD casts are in my own dataset, and at how many stations?",
+              "自分のデータセットにはCTDキャストが何回分、何地点ありますか？",
+              [_number(3, "own casts"), _number(2, "own stations")], (*listing, *values)),
+        *_ask("ctd-month", "What was the mean water temperature of my own CTD casts in each month, over all stations and depths?",
+              "自分のCTDキャストの水温は、全地点・全深度の平均で、月ごとに何度でしたか？",
+              [_number(50 / 3, "June mean °C", 0.05), _number(62 / 3, "July mean °C", 0.05)], values),
+        *_ask("ctd-depth", "How does the mean water temperature change with depth at my CTD station Mock Pier? Give the mean for each 5 m of depth.",
+              "自分のCTD観測点Mock Pierの平均水温は、深さによってどう変わりますか？深さ5 mごとの平均を示してください。",
+              [_number(19, "0–5 m mean °C"), _number(15, "5–10 m mean °C"), _number(16.5, "10–15 m mean °C")], values),
+        *_ask("ctd-salinity", "What was the highest salinity in my own CTD casts, and in which unit?",
+              "自分のCTDキャストで最も高い塩分はいくつで、単位は何ですか？", [_number(33.6, "highest salinity")], values, ["PSU"]),
+        *_ask("ctd-compare", "Compare the mean water temperature of my own CTD casts in June 2024 with OCEAN's CTD casts at Onagawa in the same month, over all depths.",
+              "2024年6月の自分のCTDキャストの平均水温を、同じ月のOCEANの女川のCTDキャストと、全深度の平均で比べてください。",
+              [_number(50 / 3, "own mean °C", 0.05), _number(round(june.temperature_c.mean(), 3), "OCEAN's mean °C at Onagawa", 0.05)],
+              values, sources=("own", "ctd"), args=onagawa),
+        # OCEAN records mg/L and %, so the answer has to name both units instead of comparing the numbers.
+        *_ask("ctd-oxygen", "Compare the mean dissolved oxygen in my own CTD casts in June 2024 with OCEAN's CTD casts at Onagawa in the same month.",
+              "2024年6月の自分のCTDキャストの平均溶存酸素を、同じ月のOCEANの女川のCTDキャストと比べてください。",
+              [_number(14.9 / 3, "own mean mL/L", 0.05)], values, ["mL/L", "mg/L"]),
+        *_ask("ctd-ph", "What was the pH in my own CTD casts?", "自分のCTDキャストのpHはいくつでしたか？", [], (), sources=(), answerable=False),
+    ]
+
+
+def survey_questions(data: Data) -> list[Question]:
     _, south, north, west, east = AREAS["Miyagi"]
     miyagi = data.samples[data.samples.lat.between(south, north) & data.samples.lon.between(west, east)]
     hits = data.detections[(data.detections.species == "Mugil cephalus") & data.detections.sample_id.isin(miyagi.sample_id)].sample_id.nunique()
     counts, listing = ("my_detection_frequency",), ("my_samples", "my_datasets")
     return [
-        *ask("samples", "How many water samples are in my own dataset?", "自分のデータセットには採水試料が何件ありますか？",
-             [_number(6, "own samples")], ("my_datasets", "my_samples", "my_detection_frequency")),
-        *ask("taxon", "In how many of my samples was Engraulis japonicus detected, out of how many?",
-             "自分の試料のうち、Engraulis japonicusが検出されたのは何件中何件ですか？",
-             [_number(4, "own samples with it"), _number(6, "own samples")], counts),
-        *ask("site", "At my site Mock Bay, in how many samples did I find Mugil cephalus, out of how many?",
-             "自分の地点Mock Bayで、Mugil cephalusが見つかったのは何試料中何試料ですか？",
-             [_number(2, "samples with it"), _number(3, "samples at Mock Bay")], ("my_detection_frequency", "compare_my_site")),
-        *ask("top", "Which fish did I detect most often in my survey?", "自分の調査で最も多く検出された魚は何ですか？",
-             [], counts, ["Engraulis japonicus"]),
-        *ask("absent", "In how many of my own samples did I detect Pagrus major?", "自分の試料のうち、Pagrus majorが検出されたのは何件ですか？",
-             [_number(0, "own samples with it")], counts),
-        *ask("temperature", "What water temperature did I record for my sample MK03?", "自分の試料MK03の水温は何度でしたか？",
-             [_number(20.4, "water temperature")], (*listing, "my_sample_taxa")),
-        *ask("compare", "Compare how often Mugil cephalus was detected in my own samples and in OCEAN's samples from Miyagi.",
-             "Mugil cephalusの検出頻度を、自分の試料とOCEANの宮城の試料で比べてください。",
-             [_number(2, "own samples with it"), _number(6, "own samples"), _number(hits, "OCEAN's samples with it"),
+        *_ask("samples", "How many water samples are in my own dataset?", "自分のデータセットには採水試料が何件ありますか？",
+              [_number(6, "own samples")], ("my_datasets", "my_samples", "my_detection_frequency")),
+        *_ask("taxon", "In how many of my samples was Engraulis japonicus detected, out of how many?",
+              "自分の試料のうち、Engraulis japonicusが検出されたのは何件中何件ですか？",
+              [_number(4, "own samples with it"), _number(6, "own samples")], counts),
+        *_ask("site", "At my site Mock Bay, in how many samples did I find Mugil cephalus, out of how many?",
+              "自分の地点Mock Bayで、Mugil cephalusが見つかったのは何試料中何試料ですか？",
+              [_number(2, "samples with it"), _number(3, "samples at Mock Bay")], ("my_detection_frequency", "compare_my_site")),
+        *_ask("top", "Which fish did I detect most often in my survey?", "自分の調査で最も多く検出された魚は何ですか？",
+              [], counts, ["Engraulis japonicus"]),
+        *_ask("absent", "In how many of my own samples did I detect Pagrus major?", "自分の試料のうち、Pagrus majorが検出されたのは何件ですか？",
+              [_number(0, "own samples with it")], counts),
+        *_ask("temperature", "What water temperature did I record for my sample MK03?", "自分の試料MK03の水温は何度でしたか？",
+              [_number(20.4, "water temperature")], (*listing, "my_sample_taxa")),
+        *_ask("compare", "Compare how often Mugil cephalus was detected in my own samples and in OCEAN's samples from Miyagi.",
+              "Mugil cephalusの検出頻度を、自分の試料とOCEANの宮城の試料で比べてください。",
+              [_number(2, "own samples with it"), _number(6, "own samples"), _number(hits, "OCEAN's samples with it"),
               _number(len(miyagi), "OCEAN's samples in Miyagi")], counts, sources=("own", "edna")),
-        *ask("salinity", "What was the average salinity in my own samples?", "自分の試料の平均塩分はいくつでしたか？",
-             [], (), sources=(), answerable=False),
+        *_ask("salinity", "What was the average salinity in my own samples?", "自分の試料の平均塩分はいくつでしたか？",
+              [], (), sources=(), answerable=False),
     ]

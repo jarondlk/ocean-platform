@@ -1,6 +1,6 @@
 """Check the tables a person uploads. Pure functions: no storage, network or cached data.
 
-user_data_layouts reads the files, as delimited text only. The result is a report of codes and
+user_data_layouts reads the files: delimited text, or an Excel workbook (.xlsx). The result is a report of codes and
 counts that the page puts into words. Besides a few short example values it lists only
 the names detected, for matching to OCEAN's (see user_data_names), and the sites.
 """
@@ -13,10 +13,11 @@ import re
 from statistics import median
 import unicodedata
 
+from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 3  # raise it when the same files would now give another report, so that saved ones are checked again
+RULES = 4  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
@@ -31,7 +32,6 @@ KINDS = {"edna": ("samples", "detections"), "ctd": ("profiles",)}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
 # What the sea can have; anything else is a mark for missing data, such as -999, or a fault. As for CTD casts.
 POSSIBLE = {"water_temp_c": (-3, 45), "salinity": (-0.5, 50)}
-EXCEL_ERRORS = {"#REF!", "#N/A", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!"}
 FIRST_YEAR = 1850  # before any water sample worth comparing: a year below it is mistyped
 TIME_ZONES = {"Asia/Tokyo": timedelta(hours=9), "UTC": timedelta(0)}
 DATE = re.compile(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?", re.I)

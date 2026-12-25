@@ -123,8 +123,9 @@ function Add({ locale, client, go, lost }: Props) {
 
 // ---- One dataset: a draft being completed, or a saved one being managed ----
 
+const EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 function save(filename: string, parts: BlobPart[]) {
-  const url = URL.createObjectURL(new Blob(parts, { type: "text/csv;charset=utf-8" })), anchor = document.createElement("a");
+  const url = URL.createObjectURL(new Blob(parts, { type: /\.xlsx$/i.test(filename) ? EXCEL : "text/csv;charset=utf-8" })), anchor = document.createElement("a");
   anchor.href = url; anchor.download = filename; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -194,10 +195,10 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
       {name === null && <button type="button" className="text-button" onClick={() => setName(data.name)}>{say(locale, "Rename", "名前を変更")}</button>}</header>
     {failed("name")}
     <section className="md-panel" aria-labelledby="md-files"><h2 id="md-files">{say(locale, "Files", "ファイル")}</h2>
-      {draft && ctd && <p className="md-muted">{say(locale, "CSV or tab-separated text, up to 10 MB, with a row for each depth of each cast. Use the template, or your own table: common column names are recognised. Each cast needs a cast_id, a station, a date and depths.",
-        "CSVまたはタブ区切りテキスト、10 MBまで。観測ごと、水深ごとに1行です。テンプレートのほか、一般的な列名の表も使えます。観測ごとにcast_id、観測点、日付、水深が必要です。")}</p>}
-      {draft && !ctd && <p className="md-muted">{say(locale, "CSV or tab-separated text, up to 10 MB each. Use the templates, or your own table: common column names are recognised, and samples or species can be columns. List every water sample, including those where nothing was detected.",
-        "CSVまたはタブ区切りテキスト、各10 MBまで。テンプレートのほか、お手持ちの表も使えます。一般的な列名は自動で認識し、試料や種が列になった表も読み取れます。検出がなかった試料も含め、すべての試料を記載してください。")}</p>}
+      {draft && ctd && <p className="md-muted">{say(locale, "Excel (.xlsx), CSV or tab-separated text, up to 10 MB, with a row for each depth of each cast. Use the template, or your own table: common column names are recognised. An Excel file may hold one table. Each cast needs a cast_id, a station, a date and depths.",
+        "Excel（.xlsx）、CSVまたはタブ区切りテキスト、10 MBまで。観測ごと、水深ごとに1行です。テンプレートのほか、一般的な列名の表も使えます。Excelファイルに入れられる表は1つです。観測ごとにcast_id、観測点、日付、水深が必要です。")}</p>}
+      {draft && !ctd && <p className="md-muted">{say(locale, "Excel (.xlsx), CSV or tab-separated text, up to 10 MB each. An Excel file may hold one table, so samples and detections are two files. Use the templates, or your own table: common column names are recognised, and samples or species can be columns. List every water sample, including those where nothing was detected.",
+        "Excel（.xlsx）、CSVまたはタブ区切りテキスト、各10 MBまで。Excelファイルに入れられる表は1つなので、試料と検出は別々のファイルにしてください。テンプレートのほか、お手持ちの表も使えます。一般的な列名は自動で認識し、試料や種が列になった表も読み取れます。検出がなかった試料も含め、すべての試料を記載してください。")}</p>}
       {roles.map(role => { const file = data.files.find(f => f.role === role);
         return <div key={role} className="md-file"><div><strong>{roleName(role, locale)}</strong>
           <small>{file ? `${file.filename} · ${fileSize(file.bytes)}` : role === "samples" ? say(locale, "One row per water sample", "試料ごとに1行") : role === "profiles" ? say(locale, "One row per depth", "水深ごとに1行") : say(locale, "Species and read counts for each sample", "試料ごとの種とリード数")}</small></div>
@@ -301,7 +302,7 @@ function Sites({ data, locale }: { data: Dataset; locale: Locale }) {
 function FileButton({ label, hint, disabled, onChange }: { label: string; hint: string; disabled: boolean; onChange: (event: ChangeEvent<HTMLInputElement>) => void }) {
   const input = useRef<HTMLInputElement>(null);
   return <><button type="button" className="button secondary" disabled={disabled} onClick={() => input.current?.click()}><FileUp size={14} aria-hidden="true" />{label}<span className="md-sr"> {hint}</span></button>
-    <input ref={input} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" hidden aria-hidden="true" tabIndex={-1} onChange={onChange} /></>;
+    <input ref={input} type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values,text/plain" hidden aria-hidden="true" tabIndex={-1} onChange={onChange} /></>;
 }
 
 /** New files for a saved dataset: checked beside the ones in use, which stay until the person says so. */

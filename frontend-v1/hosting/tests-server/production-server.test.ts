@@ -27,6 +27,10 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
         res.statusCode = 403;
         res.end(JSON.stringify({ error: { code: "readonly_stage" } }));
       }
+      else if (req.url === "/my-data/upload") {
+        let bytes = 0; for await (const chunk of req) bytes += (chunk as Buffer).length;
+        res.end(JSON.stringify({ bytes }));
+      }
       else { res.statusCode = 404; res.end("{}"); }
     } catch { res.statusCode = 401; res.end("{}"); }
   });
@@ -125,6 +129,10 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     assert.equal(submission.status, 403);
     assert.deepEqual(await submission.json(), { error: { code: "readonly_stage" } });
     assert.equal(submissionCalls, 1);
+    // Next keeps only the first 10 MB of a body that passes the middleware unless told otherwise, and says nothing to the sender.
+    const upload = (bytes: number) => call("/my-data/upload", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "x".repeat(bytes) });
+    const largest = await upload(13_985_109); assert.equal(largest.status, 200); assert.deepEqual(await largest.json(), { bytes: 13_985_109 });
+    assert.equal((await upload(13_985_110)).status, 413);
     const page = await call("/", { headers: sessionHeaders }); assert.equal(page.status, 200);
     const html = await page.text(); assert.match(html, /Sign out/); assert.doesNotMatch(html, /Local C26 acceptance|synthetic TEST accounts/);
     const signout = html.match(/name="(\$ACTION_ID_[^"]+)"/); assert(signout);
