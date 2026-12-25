@@ -160,8 +160,9 @@ class OwnTools:
         """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded."""
         def work(d):
             result = self._notes(d.counts.list_samples(place, date_from, date_to, months, years, False, limit))
+            taxa = d.counts.data.detections.groupby("sample_id").taxon.nunique()  # two spellings of one species count once
             for row in result["samples"]:
-                row["taxa_detected"] = int(row["taxa_detected"] or 0)
+                row["taxa_detected"] = int(taxa.get(row["sample_id"], 0))
                 for absent in ("sst_c", "distance_km", "is_control", "source_url"):
                     row.pop(absent)
             return result
@@ -176,7 +177,7 @@ class OwnTools:
                 return {"error": f"No sample {sample_id}"}
             taxa = data.detections[data.detections.sample_id == sample_id].sort_values("reads", ascending=False)
             return {"sample": _records(sample[["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity"]])[0],
-                    "taxa_total": len(taxa), "taxa": _records(taxa[["taxon", "written", "rank", "family", "reads", "not_matched"]], MAX_ROWS)}
+                    "taxa_total": int(taxa.taxon.nunique()), "taxa": _records(taxa[["taxon", "written", "rank", "family", "reads", "not_matched"]], MAX_ROWS)}
         return self._each(dataset, work)
 
     def my_detection_frequency(self, taxon: str | None = None, dataset: str | None = None, place: str | None = None,

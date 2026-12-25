@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES,
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
   type CheckedSite, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import { CastPanel } from "./my-data-casts";
@@ -208,15 +208,16 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
           </div>{failed(role)}</div>; })}
     </section>
     {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone))} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, { [name]: unit }))}
-      onUse={() => void run("replace", () => client.replace(id, "use"))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
+      onUse={() => void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
     {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} />
+      {!ctd && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
       <UnitTable rows={data.report.summary.measurements} locale={locale} busy={!!busy} onUnit={draft ? (name, unit) => void run("units", () => client.update(id, { units: { [name]: unit } })) : undefined} />{failed("units")}<SiteMap kind={data.kind} sites={data.sites} locale={locale} /></section>}
     {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
     <DetailsForm key={data.id} data={data} locale={locale} busy={!!busy} saving={busy === "details"} failure={failed("details")} unsaved={unsaved} onSave={(details) => run("details", () => client.update(id, { details }))} />
     {draft && <section className="md-panel md-finish">
       <p className="md-muted">{!complete ? ctd ? say(locale, "Add the file to finish.", "ファイルを追加すると完了できます。") : say(locale, "Add both files to finish.", "両方のファイルを追加すると完了できます。") : errors.length ? say(locale, "Fix the problems above to finish.", "上の問題を修正すると完了できます。")
         : ctd ? say(locale, "The file is ready to save. By saving, you confirm the units above.", "ファイルを保存できます。保存すると、上の単位を確認したことになります。") : say(locale, "The files are ready to save.", "ファイルを保存できます。")}</p>
-      <button type="button" className="button primary" disabled={!data.report.ok || !!busy} onClick={() => void run("status", () => client.update(id, { status: "ready", ...(unsaved.current ? { details: unsaved.current } : {}) }))}>{say(locale, "Save dataset", "データセットを保存")}</button></section>}
+      <button type="button" className="button primary" disabled={!data.report.ok || !!busy} onClick={() => void run("status", () => client.update(id, { status: "ready", ...(data.token ? { token: data.token } : {}), ...(unsaved.current ? { details: unsaved.current } : {}) }))}>{say(locale, "Save dataset", "データセットを保存")}</button></section>}
     {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so it isn't used on any page." : ctd ? "This dataset is in use: its casts are shown below. CTD data can't be used in Ask OCEAN yet." : "This dataset is in use: open or compare your sites below, or switch on “Also show my data” on a species page.",
       data.status === "off" ? "このデータセットはオフのため、どのページでも使用されません。" : ctd ? "このデータセットは使用中です。観測値は下に表示されます。CTDデータは、まだ「OCEANに質問」では使用できません。" : "このデータセットは使用中です。下の一覧から地点を開いたり比較したりできます。種のページでは「自分のデータも表示」をオンにしてください。")}</p>
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}

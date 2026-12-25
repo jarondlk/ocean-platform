@@ -8,6 +8,7 @@ person can see it; what is ambiguous is reported as an error and never guessed.
 from __future__ import annotations
 
 import csv
+from functools import lru_cache
 import io
 import math
 import re
@@ -88,6 +89,7 @@ def number(text: str):
     return value if math.isfinite(value) else None
 
 
+@lru_cache(maxsize=4096)
 def _is_unnamed(text: str) -> bool:
     return re.sub(r"\s", "", text).casefold() in UNNAMED
 
@@ -146,6 +148,9 @@ def _grid(text: str):
     """
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
+    # Excel writes these where the comma is the decimal sign. Reading them would mean guessing what "38,3" is.
+    if len(start) > 1 and all(line.count(";") > 1 for line in start[:2]) and not re.search(r"[,\t]", start[0]):
+        raise _Broken("semicolons", None)
     mark, ended = "\t" if tabs else ",", False
 
     def lines():
@@ -419,6 +424,8 @@ def _add_variants(table, report):
 
     Without different ids they may be one row written twice, so they stay apart and the check refuses them.
     """
+    if not any(record.get("variant") for _, record in table):
+        return [(line, {k: v for k, v in record.items() if k != "variant"}) if "variant" in record else (line, record) for line, record in table]
     found, kept, combined = {}, [], set()
     for line, record in table:
         variant, reads = record.pop("variant", "").casefold(), number(record["reads"])

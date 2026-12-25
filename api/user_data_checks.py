@@ -16,6 +16,7 @@ import unicodedata
 from api.user_data_layouts import (CONTROL_NAME, FALSE, MEASUREMENTS, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
+RULES = 2  # raise it when the same files would now give another report, so that saved ones are checked again
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
@@ -55,7 +56,7 @@ class _Report:
 
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
-        return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
+        return {"rules": RULES, "ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
                 "names": self.names, "sites": self.sites, "places": self.places}
 
 
@@ -138,7 +139,9 @@ def _coordinates(record, file, row, report):
     if lat.casefold() in NO_VALUE and lon.casefold() in NO_VALUE:
         return None
     a, b = _number(lat), _number(lon)
-    if a is None or b is None or not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
+    if a is None or b is None:
+        return report.add("coordinates_not_numbers", file, row=row, value=lat + "; " + lon)
+    if not -90 <= a <= 90 or not -180 <= b <= 180 or (a == 0 and b == 0):
         return report.add("bad_coordinates", file, row=row, value=lat + ", " + lon)
     return a, b
 

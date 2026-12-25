@@ -68,7 +68,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from api import edna_routes
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
-from api.user_data_checks import KINDS, MAX_NAMES, check
+from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
 from api.user_data_layouts import MEASUREMENTS
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
@@ -140,6 +140,7 @@ def _known_units(units):
 
 
 class Replace(DatasetId):
+    token: Optional[str] = Field(default=None, max_length=16)
     action: Literal["check", "use", "cancel"]
     time_zone: Optional[Literal["Asia/Tokyo", "UTC"]] = None
     units: Optional[dict[str, Optional[str]]] = None
@@ -166,6 +167,7 @@ class Details(_Strict):
 
 
 class Update(DatasetId):
+    token: Optional[str] = Field(default=None, max_length=16)
     name: Optional[str] = Field(default=None, max_length=120)
     status: Optional[Literal["ready", "off"]] = None
     details: Optional[Details] = None
@@ -184,6 +186,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
+FILES_CHANGED = (409, "files_changed", "These files were changed after this check")
 NOT_FOUND = (404, "not_found", "This dataset does not exist")
 
 
@@ -209,7 +212,7 @@ def known_names() -> KnownNames | None:
 def _files(session, user_id, dataset_id=None):
     """File facts without their contents, which are only read to check or download them."""
     query = select(UserDatasetFile.dataset_id, UserDatasetFile.version, UserDatasetFile.role, UserDatasetFile.filename,
-                   UserDatasetFile.size_bytes).where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE)
+                   UserDatasetFile.size_bytes, UserDatasetFile.sha256).where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE)
     if dataset_id is not None:
         query = query.where(UserDatasetFile.dataset_id == dataset_id)
     return session.execute(query.order_by(UserDatasetFile.role.desc())).all()
@@ -224,6 +227,11 @@ def _sites(sites, places) -> list[dict]:
     return [{"site": name, "samples": n, "lat": place and place[0], "lon": place and place[1]} for (name, n), place in zip_longest(sites, places)]
 
 
+def _token(files, zone, units) -> str:
+    """Stands for the files and choices a check was made of. The page sends it back when the person accepts that check."""
+    return hashlib.sha256(json.dumps([sorted([f.role, f.sha256] for f in files), zone, units], sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
     chat, looked_up, *_ = [details.pop(key, None) for key in BESIDE]
@@ -234,7 +242,7 @@ def _view(row: UserDataset, files, *, full=True) -> dict:
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
-            **({"details": details, "report": report,
+            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), details.get(UNITS)),
                 "sites": [{"key": _site_key(row, site["site"]), **site} for site in where],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
@@ -286,8 +294,8 @@ def _answer_names(row, new) -> bool:
 
 
 def _current(session, row):
-    """Check again a dataset saved before the report listed its names, its sites or where they are."""
-    if not {"names", "sites", "places"} <= json.loads(row.report_json).keys():
+    """Check again a dataset saved before the files were read as they are now."""
+    if json.loads(row.report_json).get("rules") != RULES:
         _recheck(session, row, _contents(session, row))
 
 
@@ -299,7 +307,7 @@ def _replacement(session, row, files) -> dict | None:
     contents = {**_contents(session, row), **_contents(session, row, row.version + 1)}
     details = json.loads(row.details_json)
     zone, units = details.get(WAITING_ZONE, details.get("time_zone")), details.get(WAITING_UNITS, details.get(UNITS))
-    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting],
+    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting], "token": _token(waiting, zone, units),
             "time_zone": zone, "units": units, "checked": check(row.kind, contents, zone, units), "contents": contents}
 
 
@@ -309,7 +317,7 @@ def _answer(session, row, user_id):
     waiting = _replacement(session, row, files)
     if waiting:
         checked = waiting.pop("checked")
-        waiting = {"files": waiting["files"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")},
+        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")},
                    "sites": _sites(checked["sites"], checked["places"])}
     return {"dataset": {**_view(row, files), "replacement": waiting}}
 
@@ -468,6 +476,8 @@ async def replace_files(request: Request):
         if waiting is None:  # used or cancelled in another tab: the answer shows how it is now
             return _answer(session, row, user_id)
         if body.action == "use":
+            if body.token not in (None, waiting["token"]):
+                return _error(*FILES_CHANGED)
             if not waiting["checked"]["ok"]:
                 return _error(409, "has_problems", "Fix the problems in the files first")
             _use(session, row, waiting)
@@ -506,6 +516,11 @@ async def update_dataset(request: Request):
             return _error(*NOT_FOUND)
         if row.kind != "edna" and (body.chat or body.names) or row.kind != "ctd" and body.units:
             return _error(422, "invalid_request", "This type of dataset has no such setting")
+        if body.token is not None and row.status == "draft":
+            details = json.loads(row.details_json)
+            files = [f for f in _files(session, user_id, body.id) if f.version == row.version]
+            if body.token != _token(files, details.get("time_zone"), details.get(UNITS)):
+                return _error(*FILES_CHANGED)
         if body.details is not None:
             stored = json.loads(row.details_json)
             before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in BESIDE if k in stored}}
@@ -582,6 +597,7 @@ async def open_site(request: Request):
         row = _one(session, user_id, body.id)
         if row is None or row.status != "ready" or row.kind != "edna":
             return _error(*NOT_FOUND)
+        _current(session, row)
         report, known = json.loads(row.report_json), known_names()
         site = next((name for name, _ in report.get("sites", []) if _site_key(row, name) == body.key), None)
         if site is None:
@@ -633,6 +649,8 @@ async def find_taxon(request: Request):
         for row in rows:
             _current(session, row)
             report = json.loads(row.report_json)
+            if not report["ok"]:  # what is read today can't be used: no numbers, rather than wrong ones
+                continue
             answers, summary = report.get("answers", {}), report["summary"]
             matched, listed = known.matched(report["names"], answers), len(report["names"]) == summary["taxa"]
             # The files are only read when the dataset has the taxon, or may have it because not all its names are in the report.

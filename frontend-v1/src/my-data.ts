@@ -30,19 +30,24 @@ export type NameAnswers = Record<string, string | null>;
 export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null };
 /** A site found by the check, with the middle of the coordinates written for it. */
 export type CheckedSite = { key?: string; site: string; samples: number; lat?: number | null; lon?: number | null };
-export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; details: Partial<Details>; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
+export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 export type Report = { ok: boolean; problems: Problem[]; summary: Summary };
-export type Replacement = { files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
+export type Replacement = { token?: string; files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
-export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "busy" | "unavailable";
+export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
 export const MAX_FILE = 10 * 1024 * 1024;
 export const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 
-const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "too_many_lookups", "satellite_unavailable"];
+/** The same rule as for OCEAN's own data. */
+export const utcDays = (locale: Locale) => say(locale, "Days and months are counted in UTC, as for OCEAN's data. A sample taken in Japan before 9:00 in the morning counts on the day before.", "日付と月は、OCEANのデータと同じくUTC（協定世界時）で数えます。日本で朝9時より前に採水した試料は、前日として数えられます。");
+
+const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "too_many_lookups", "satellite_unavailable", "files_changed", "invalid_names"];
+/** The page offers none of these actions in that state, so another tab changed it. */
+const ELSEWHERE = ["not_a_draft", "still_a_draft"];
 async function call<T>(fetcher: Fetcher, name: string, body: object, read: (value: any) => T | undefined): Promise<Result<T>> {
   let response: Response;
   try { response = await fetcher("/my-data/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
@@ -52,7 +57,7 @@ async function call<T>(fetcher: Fetcher, name: string, body: object, read: (valu
   if (response.ok) { const result = value && read(value); return result ? { ok: true, value: result } : { ok: false, reason: "unavailable" }; }
   const code = value?.error?.code;
   return { ok: false, reason: response.status === 401 || response.status === 403 ? "access" : response.status === 404 ? "missing"
-    : response.status === 413 ? "too_large" : response.status === 429 ? "busy" : CODES.includes(code) ? code : "unavailable" };
+    : response.status === 413 ? "too_large" : response.status === 429 ? "busy" : CODES.includes(code) ? code : ELSEWHERE.includes(code) ? "changed_elsewhere" : "unavailable" };
 }
 const dataset = (value: any): Dataset | undefined => value.dataset && typeof value.dataset.id === "string" && Array.isArray(value.dataset.report?.problems) && Array.isArray(value.dataset.files) ? value.dataset : undefined;
 
@@ -63,8 +68,8 @@ export function createMyDataClient(fetcher: Fetcher) {
     get: (id: string) => call(fetcher, "get", { id }, dataset),
     upload: (id: string, role: Role, filename: string, content: string, replace = false) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content, ...(replace ? { replace } : {}) }, dataset),
     /** Check the waiting files again with a time zone, put them in place of the saved ones, or drop them. */
-    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"], units?: Units) => call(fetcher, "replace", { id, action, ...(action === "check" ? { time_zone: time_zone ?? null, ...(units ? { units } : {}) } : {}) }, dataset),
-    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean; units?: Units }) => call(fetcher, "update", { id, ...change }, dataset),
+    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"], units?: Units, token?: string) => call(fetcher, "replace", { id, action, ...(action === "use" && token ? { token } : {}), ...(action === "check" ? { time_zone: time_zone ?? null, ...(units ? { units } : {}) } : {}) }, dataset),
+    update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean; units?: Units; token?: string }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
     sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
     site: (id: string, key: string) => call<EdnaSitePage>(fetcher, "site", { id, key }, v => {
@@ -138,6 +143,8 @@ export function problemText(problem: Problem, locale: Locale): string {
     bad_date: [`${rows} with a date that couldn't be read. Write dates like 2024-06-01 09:30.`, `日時を読み取れない行：${c}行。2024-06-01 09:30 のように書いてください。`],
     future_date: [`${rows} with a date in the future.`, `未来の日付の行：${c}行`],
     needs_time_zone: problem.file === "profiles" ? ["Choose the time zone of the cast times.", "観測時刻のタイムゾーンを選んでください。"] : ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
+    coordinates_not_numbers: [`${rows} where latitude or longitude isn't a plain number. Write 38.31, with a decimal point and without ° or N, or leave both empty.`, `緯度または経度が数値ではない行：${c}行。38.31 のように小数点を使い、°やNを付けずに書くか、両方とも空にしてください。`],
+    semicolons: ["The columns are separated by semicolons. Save the file with commas or tabs between columns, and a decimal point in numbers.", "列がセミコロンで区切られています。列の区切りをカンマまたはタブにし、数値には小数点（ピリオド）を使って保存してください。"],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
     needs_unit: [`Choose the unit of “${column}”.`, `「${column}」の単位を選んでください。`],
     unknown_unit: [`The unit in “${column}” isn't one OCEAN knows, so this column isn't used.`, `「${column}」の単位に対応していないため、この列は使用されません。`],
@@ -196,6 +203,9 @@ export function failureText(reason: Failure, locale: Locale): string {
     too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
     satellite_unavailable: ["NOAA's server isn't answering right now, so the temperatures can't be looked up. This is on NOAA's side, and your dataset is fine. Anything already found is kept. Try again in a few hours.", "現在NOAAのサーバーから応答がなく、海面水温を取得できません。NOAA側の問題であり、データセットに問題はありません。取得済みの値は保存されています。数時間後にもう一度お試しください。"],
     files_replaced: ["This dataset's files were replaced in another tab. Reload this page to see them.", "別のタブでファイルが差し替えられました。ページを再読み込みしてください。"],
+    files_changed: ["These files were changed in another tab after this check, so nothing was saved. Reload this page to see the check of the files as they are now.", "この確認の後に、別のタブでファイルが変更されたため、保存していません。ページを再読み込みして、現在のファイルの確認結果をご覧ください。"],
+    changed_elsewhere: ["This dataset was changed in another tab. Reload this page and try again.", "このデータセットは別のタブで変更されました。ページを再読み込みして、もう一度お試しください。"],
+    invalid_names: ["This choice couldn't be saved. Reload this page and try again.", "選択を保存できませんでした。ページを再読み込みして、もう一度お試しください。"],
     busy: ["Too many requests. Wait a minute and try again.", "リクエストが多すぎます。1分ほど待ってからお試しください。"],
     unavailable: ["That didn't work. Check your connection and try again.", "処理できませんでした。接続を確認して、もう一度お試しください。"],
   };

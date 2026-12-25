@@ -1,8 +1,10 @@
 """Interrupted uploads, two tabs at once and the limits, on invented files: nothing is lost, doubled or half saved."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
+import gzip
 import json
 
+from sqlalchemy import text
 
 from api import user_data_routes
 from api import user_data_satellite as satellite
@@ -110,3 +112,46 @@ def test_the_most_datasets_one_person_can_keep_all_work(named, monkeypatch):  # 
     assert len(post(http, "taxon", {"name": "Engraulis japonicus"}).json()["datasets"]) == len(made)
     post(http, "delete", {"id": made[0]})
     assert post(http, "create", {"name": "One more", "kind": "edna"}).status_code == 200
+
+
+def test_only_the_files_that_were_checked_are_used(client):  # noqa: F811
+    http, _ = client
+    dataset = ready(http)
+    checked = upload_new(http, dataset, "samples", SAMPLES.replace(b"Bay", b"Bey")).json()["dataset"]["replacement"]["token"]
+    now = upload_new(http, dataset, "samples", SAMPLES.replace(b"Bay", b"Cape")).json()["dataset"]["replacement"]["token"]  # another tab
+    refused = post(http, "replace", {"id": dataset, "action": "use", "token": checked})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "files_changed")
+    assert {s["site"] for s in post(http, "get", {"id": dataset}).json()["dataset"]["sites"]} == {"Bay"}
+    zoned = post(http, "replace", {"id": dataset, "action": "check", "time_zone": "UTC"}).json()["dataset"]["replacement"]["token"]
+    assert zoned != now and post(http, "replace", {"id": dataset, "action": "use", "token": now}).status_code == 409
+    used = post(http, "replace", {"id": dataset, "action": "use", "token": zoned}).json()["dataset"]
+    assert {s["site"] for s in used["sites"]} == {"Cape"}
+
+
+def test_a_draft_is_saved_only_as_it_was_checked(client):  # noqa: F811
+    http, _ = client
+    dataset = draft(http)
+    for role, content in (("samples", SAMPLES), ("detections", DETECTIONS)):
+        upload(http, dataset, role, content)
+    checked = post(http, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}}).json()["dataset"]
+    assert checked["report"]["ok"]
+    upload(http, dataset, "samples", SAMPLES.replace(b"Bay", b"Cape"))
+    refused = post(http, "update", {"id": dataset, "status": "ready", "token": checked["token"]})
+    assert refused.json()["error"]["code"] == "files_changed"
+    now = post(http, "get", {"id": dataset}).json()["dataset"]
+    assert now["status"] == "draft"
+    assert post(http, "update", {"id": dataset, "status": "ready", "token": now["token"]}).json()["dataset"]["status"] == "ready"
+
+
+def test_a_dataset_checked_by_older_rules_is_checked_again_and_never_gives_a_false_zero(named):  # noqa: F811
+    http, engine = named
+    dataset = ready(http)
+    broken = SAMPLES.replace(b"Bay", b"#REF!")
+    with engine.begin() as connection:
+        report = json.loads(connection.execute(text("SELECT report_json FROM user_dataset")).scalar_one())
+        report.pop("rules")
+        connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps(report)})
+        connection.execute(text("UPDATE user_dataset_file SET content_gzip = :c WHERE role = 'samples'"), {"c": gzip.compress(broken)})
+    assert post(http, "taxon", {"name": "Engraulis japonicus"}).json()["datasets"] == []
+    seen = post(http, "get", {"id": dataset}).json()["dataset"]
+    assert not seen["report"]["ok"] and "excel_error" in {p["code"] for p in seen["report"]["problems"]}

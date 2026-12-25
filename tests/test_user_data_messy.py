@@ -43,9 +43,9 @@ def test_harmless_oddities_change_nothing(samples, detections):
 
 @pytest.mark.parametrize("samples, detections, code", [
     (TEXT.encode("utf-16"), FISH, "unreadable"),  # Excel's "Unicode text"
-    (TEXT.replace(",", ";"), FISH, "missing_column"),
-    (TEXT.replace("38.3", '"38,3"'), FISH, "bad_coordinates"),
-    (TEXT.replace("38.3", "38.3°N"), FISH, "bad_coordinates"),
+    (TEXT.replace(",", ";"), FISH, "semicolons"),
+    (TEXT.replace("38.3", '"38,3"'), FISH, "coordinates_not_numbers"),
+    (TEXT.replace("38.3", "38.3°N"), FISH, "coordinates_not_numbers"),
     (TEXT.replace("38.3,141.5", "141.5,38.3"), FISH, "bad_coordinates"),
     (TEXT.replace("2024-06-01", "6/1/2024"), FISH, "bad_date"),
     (TEXT.replace("2024-06-01 09:30", "45444.39"), FISH, "bad_date"),
