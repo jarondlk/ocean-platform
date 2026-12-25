@@ -13,8 +13,8 @@ test("page addresses round-trip and anything unexpected opens the list", () => {
 });
 
 test("every code the check can report has its own words in both languages", () => {
-  const source = ["checks", "layouts"].map(name => readFileSync(new URL(`../../api/user_data_${name}.py`, import.meta.url), "utf8")).join("\n");
-  const codes = new Set([...source.matchAll(/report\.add\("([a-z_]+)"/g), ...source.matchAll(/None, "([a-z_]+)"/g)].map(m => m[1]));
+  const source = ["checks", "layouts", "excel"].map(name => readFileSync(new URL(`../../api/user_data_${name}.py`, import.meta.url), "utf8")).join("\n");
+  const codes = new Set([...source.matchAll(/report\.add\("([a-z_]+)"/g), ...source.matchAll(/None, "([a-z_]+)"/g), ...source.matchAll(/Broken\("([a-z_]+)"/g)].map(m => m[1]));
   assert.ok(codes.size > 32, String(codes.size));
   for (const code of codes) for (const locale of ["en", "ja"] as const) {
     const text = problemText({ code, level: "error", file: "samples", column: "reads", to: "site", count: 2, examples: [] }, locale);

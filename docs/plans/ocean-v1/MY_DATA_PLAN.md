@@ -63,7 +63,7 @@ A new main tab, **My data** (マイデータ), between Context Catalog and the a
 
 ### eDNA format
 
-Two tables, CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
+Two tables, each a file of its own: Excel (`.xlsx`), CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
 
 - **Samples**, one row per water sample. Required: `sample_id`, `site`, `collected_at`.
   `lat`, `lon`. Optional: `water_temp_c`, `salinity`, `volume_ml`, `device`,
@@ -166,8 +166,8 @@ after 7 days, the next time their owner opens the tab.
   unpublished or protected sites.
 - **Deleting** removes the data at once. Copies can remain in database backups until they expire,
   and in answers already saved in chats. The page says both.
-- **Files are only read as tables.** Limits on rows, columns and text length; no formulas,
-  macros or archives. Text inside a file is treated as data, never as instructions to the chat.
+- **Files are only read as tables.** Limits on rows, columns and text length. Of an Excel file only the
+  values are read: formulas are never worked out, and macros and links are ignored. Text inside a file is treated as data, never as instructions to the chat.
 - **Logs** never contain file contents, file names or site names.
 
 ## Phases
@@ -344,7 +344,23 @@ of other columns can be complete. Sea-Bird's `-9.990e-29` is no value. Reports c
 with (`RULES`); a saved dataset with an older one is checked again when it is opened or used, and one that no longer passes is
 left out of the species and site pages instead of counting as "not detected".
 
-**5. Later, by demand.** Match any column names by hand, Excel files, ANEMONE's own download
+**Excel files, built 2026-12-25, not deployed.** `.xlsx` files are read for eDNA and CTD into the same rows of text as CSV
+(`api/user_data_excel.py`, standard library only); every check after that is the same code. Tested with invented files, also ones written by two
+other programs, **not yet with a file saved by Excel itself or a user's real one**.
+
+- *Dates:* a date cell becomes ISO text, with its time if it has one, also in workbooks that count from 1904. The time zone is still asked for. A plain number is
+  never taken for a date. A date shown without its year or day ("6/1", "Jun-24") is refused, as Excel filled in the missing part by itself.
+- *Numbers* have at most 15 digits, as in Excel, and are not rounded to the decimals shown. A share shown as 95% stays "95%", so it is refused in a number column instead of
+  counting as 0.95. A number shown as `007` or `St07` by its format is read that way.
+- *One table per file:* with something in more than one sheet, hidden ones included, the file is refused and the sheets are named. Empty sheets and charts don't count.
+- *Blocks saving:* merged cells inside the table, and a formula without a saved result. *Only warns:* hidden rows, columns and sheets, which are read, as when Excel saves CSV.
+- *Refused, each with its own message:* old `.xls`, files with a password, other zip files (`.ods`, `.docx`, `.xlsb`), and damaged files.
+- *Limits,* besides those for CSV: 100 MB and 11 million tags of unpacked XML, 10 million characters in the table (as much as a CSV file may hold), 5,000 parts, 255 sheets.
+- *Speed on a laptop:* a 7 MB file with 170,000 rows of 8 columns takes 3.5 s to check, against 1.1 s as CSV, and less memory. Every page that reads the file again takes that long too.
+- *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
+  it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
+
+**5. Later, by demand.** Match any column names by hand, ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
 
