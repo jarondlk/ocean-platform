@@ -1,6 +1,7 @@
 """Read a person's tables, whatever common layout they are in, into the template's columns.
 
-Accepted besides the template: other usual column names (English, Japanese, Darwin Core), species as
+A table comes as delimited text or as an Excel workbook (user_data_excel); both give rows of text, and
+everything after that is the same. Accepted besides the template: other usual column names (English, Japanese, Darwin Core), species as
 rows with samples as columns, samples as rows with species as columns, one column per taxonomic rank,
 and a whole lineage in one cell. Everything understood this way is reported as a note, so that the
 person can see it; what is ambiguous is reported as an error and never guessed.
@@ -13,6 +14,8 @@ import io
 import math
 import re
 import unicodedata
+
+from api.user_data_excel import OLE, ZIP, Broken as _Broken, letters, open_sheet
 
 MAX_ROWS = 300_000
 MAX_COLUMNS = 60
@@ -95,17 +98,9 @@ def _is_unnamed(text: str) -> bool:
     return re.sub(r"\s", "", text).casefold() in UNNAMED
 
 
-class _Broken(csv.Error):
-    """A fault that stops the reading, with the code that explains it."""
-
-    def __init__(self, code, row):
-        super().__init__(code)
-        self.code, self.row = code, row
-
-
 def _stopped(error, file, report):
     if isinstance(error, _Broken):
-        return report.add(error.code, file, row=error.row)
+        return report.add(error.code, file, row=error.row, to=error.to)
     return report.add("unreadable", file)
 
 
@@ -137,8 +132,8 @@ ENCODING_NAMES = {"cp932": "Shift-JIS", "euc_jp": "EUC-JP", "cp1252": "Windows-1
 
 
 def _decode(content: bytes, file: str, report):
-    if content[:4] == b"PK\x03\x04" or content[:4] == b"\xd0\xcf\x11\xe0":
-        return report.add("excel_file", file)
+    if content.startswith(OLE):  # an old .xls file, or an .xlsx file with a password
+        return report.add("old_excel", file)
     if b"\x00" in content:
         return report.add("unreadable", file)
     try:
@@ -197,13 +192,33 @@ def _grid(text: str):
             yield reader.line_num, cells
 
 
+def _seen(rows, sheet, first, width, file, report):
+    """The rows of an Excel sheet and then, as only then it is all known, what the person can't see in them or may have meant otherwise."""
+    yield from rows
+    if sheet.hidden:
+        report.add("hidden_sheet", file, level="warning", to=sheet.name[:60])
+    for row in sheet.hidden_rows:
+        report.add("hidden_rows", file, level="warning", row=row)
+    if columns := sorted(sheet.hidden_columns):
+        report.add("hidden_columns", file, level="warning", to=", ".join(map(letters, columns[:10])) + (", …" if len(columns) > 10 else ""), count=len(columns))
+    for top, bottom, left, area in sheet.merged:
+        # Only the first of merged cells holds the value. A title above the table, or cells beside it or below it, do no harm.
+        if bottom >= first and top <= sheet.last and left < width:
+            report.add("merged_cells", file, row=max(top, first), value=area)
+
+
 def _open(content: bytes, file: str, report):
     """(column names as written, the rows below them), or None with the reason reported."""
-    text = _decode(content, file, report)
-    if text is None:
-        return None
-    rows, titles = _grid(text), []
+    sheet, titles = None, []
     try:
+        if content.startswith(ZIP):
+            if (sheet := open_sheet(content)) is None:
+                return report.add("no_rows", file)
+            rows = (row for row in sheet.rows if not row[1][0].startswith("#q2:"))
+        elif (text := _decode(content, file, report)) is None:
+            return None
+        else:
+            rows = _grid(text)
         for line, cells in rows:
             # A lone cell above the table is its title or a comment.
             if sum(bool(cell.strip()) for cell in cells) == 1 and len(titles) < 5:
@@ -214,11 +229,12 @@ def _open(content: bytes, file: str, report):
             header = [cell.strip() for cell in cells]
             while header and not header[-1]:
                 header.pop()
-            return header, rows
+            return header, _seen(rows, sheet, line, len(header), file, report) if sheet else rows
     except csv.Error as error:
         return _stopped(error, file, report)
     if titles:  # a table with a single column
-        return [cell.strip() for cell in titles[0][1]], iter(titles[1:])
+        header, rows = [cell.strip() for cell in titles[0][1]], iter(titles[1:])
+        return header, _seen(rows, sheet, titles[0][0], len(header), file, report) if sheet else rows
     return report.add("no_rows", file)
 
 

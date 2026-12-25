@@ -79,6 +79,7 @@ def _loader(session_factory, user_id, dataset_id):
                 row = datasets._one(session, user_id, dataset_id)
                 if row is None or not _switched_on(row):
                     raise Unavailable
+                datasets._current(session, row)  # for this question only: nothing is saved here
                 kind, report = row.kind, json.loads(row.report_json)
                 known = datasets.known_names() if kind == "edna" else None
                 if kind == "edna" and known is None:
@@ -88,6 +89,6 @@ def _loader(session_factory, user_id, dataset_id):
             # Its text quotes the query and the account's id, and what is raised here can reach the model.
             raise Unavailable from None
         if kind == "ctd":
-            return casts(contents, zone, report["summary"]["measurements"])
+            return casts(contents, zone, report["summary"].get("measurements", []))
         return frames(contents, zone, known.lookup(report.get("answers", {})))
     return load
