@@ -123,12 +123,34 @@ class CompareFigure(_Strict):
     ocean: Counted
 
 
+class CtdGroup(_Strict):
+    key: str = Field(pattern=r"^(\d{1,5}-\d{1,5}|\d{4}-\d{2})$")  # a depth band in metres, or a month
+    n: int = Field(ge=1)
+    mean: float
+    min: float
+    max: float
+
+
+class CtdFigure(_Strict):
+    kind: Literal["ctd"]
+    by: Literal["depth", "month"]
+    variable: str = Field(max_length=40)
+    unit: Optional[str] = Field(default=None, max_length=20)
+    station: Optional[str] = Field(default=None, max_length=120)
+    depth_max_m: Optional[float] = None
+    casts: int = Field(ge=1)
+    stations: int = Field(ge=1)
+    first: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    last: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    groups: list[CtdGroup] = Field(min_length=2, max_length=120)
+
+
 class OwnFigure(_Strict):
     """A chart from one of the person's own datasets, always with that dataset's name."""
     kind: Literal["own"]
     dataset: str = Field(max_length=120)
     not_shown: int = Field(default=0, ge=0)
-    figure: Annotated[Union[ShareFigure, MapFigure, CompareFigure], Field(discriminator="kind")]
+    figure: Annotated[Union[ShareFigure, MapFigure, CompareFigure, CtdFigure], Field(discriminator="kind")]
 
 
 StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure, OwnFigure], Field(discriminator="kind")]

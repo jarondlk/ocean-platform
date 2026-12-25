@@ -6,7 +6,6 @@ import pytest
 
 from api.user_data_casts import MAX_POINTS, cast_list, profile
 from api.user_data_checks import check
-from api.user_data_chat import switched_on
 from api.user_data_layouts import MEASUREMENTS, _measured, reading
 from preprocessing.common import CTD_ALIAS_MAP
 from tests.test_user_data import OTHER, app, client, codes, independent, post, ready as ready_edna, upload, upload_new  # noqa: F401  (fixtures)
@@ -211,8 +210,7 @@ def test_what_is_for_edna_ignores_and_refuses_ctd(client, monkeypatch):  # noqa:
     monkeypatch.setattr(user_data_routes, "known_names", lambda: KnownNames([{"name": "Mugil cephalus", "rank": "species", "family": None}]))
     dataset = ready(client)
     casts = post(client, "casts", {"id": dataset}).json()["casts"]
-    for body in ({"chat": True}, {"names": {"a": None}}):
-        assert post(client, "update", {"id": dataset, **body}).status_code == 422
+    assert post(client, "update", {"id": dataset, "names": {"a": None}}).status_code == 422
     assert post(client, "satellite", {"id": dataset, "on": True}).status_code == 404
     assert post(client, "site", {"id": dataset, "key": casts[0]["key"]}).status_code == 404
     assert post(client, "sites").json() == {"sites": []} and post(client, "taxon", {"name": "Mugil cephalus"}).json()["datasets"] == []
@@ -223,17 +221,6 @@ def test_what_is_for_edna_ignores_and_refuses_ctd(client, monkeypatch):  # noqa:
     assert post(client, "casts", {"id": edna}).status_code == 404
     assert post(client, "update", {"id": edna, "units": PSU}).status_code == 422
     assert upload(client, post(client, "create", {"name": "a", "kind": "ctd"}).json()["dataset"]["id"], "samples", CTD).status_code == 422
-
-
-def test_chat_never_gets_a_ctd_dataset_even_if_its_switch_were_on(client):  # noqa: F811
-    from sqlalchemy import text
-    http, engine = client
-    ready(http)
-    with engine.begin() as connection:
-        connection.execute(text("UPDATE user_dataset SET details_json = :d"), {"d": json.dumps({"chat": True})})
-        owner = connection.scalar(text("SELECT user_id FROM user_dataset"))
-    import uuid
-    assert switched_on(http.app.state.chat_session_factory, uuid.UUID(str(owner))) == []
 
 
 @pytest.mark.parametrize("units", [{"salinity": "K"}, {"colour": "PSU"}, {"salinity": 3}])

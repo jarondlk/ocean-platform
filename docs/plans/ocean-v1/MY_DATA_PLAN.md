@@ -276,11 +276,22 @@ time (`/my-data/casts`), one chart per measurement with depth downwards, and the
   half of the values are impossible in its unit.
 - *Only warns:* a repeated depth in a cast, and single impossible values, which the charts leave out. OCEAN's own CTD files have both (273 repeated depths, and
   markers such as 99999, in 98,284 rows), so blocking on them would refuse ordinary instrument files.
-- *Not offered for CTD:* species names, site comparison, satellite temperature, Ask OCEAN and own sites on OCEAN's maps. The routes refuse or leave them out too.
+- *Not offered for CTD:* species names, site comparison, satellite temperature and own sites on OCEAN's maps. The routes refuse or leave them out too.
 - *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
 
 Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
 user's real file**. *Still to do in this phase:* showing uploads beside OCEAN's stations.
+
+*In Ask OCEAN, built 2026-12-25, not deployed:* the dataset's chat switch now also exists for CTD, off by default, with its own text on what is sent.
+Two lookups read a person's casts (`assistant/own_data.py`): `my_casts` lists them, and `my_ctd_profiles` summarizes one measurement by month, cast or
+depth, counted like OCEAN's `ctd_profiles` (tested on the same numbers). The unit is always given and never converted; empty cells and impossible
+values are left out and counted. A result names OCEAN's matching measurement, or says that the units differ and can't be compared.
+
+- The model is offered, and told about, only the lookups for the kinds switched on. With only eDNA switched on it gets exactly what it got before.
+- One chart per lookup by depth or month: mean, lowest and highest. Depth bands are 5 m, and wider only where a cast is deeper than 300 m.
+- As for the other charts of own data, an API from before this release refuses to save a chat that holds one, and older pages leave the chart out.
+- *Still to do:* **no answer from the real model has been checked** (the tests use a scripted one). Add questions about invented casts to
+  `evaluation/system/own.py` and run `--own` before release.
 
 *Station pages, built 2026-12-24, not deployed:* OCEAN's own CTD data has a list of its 24 stations by area and
 a page per station, opened from the catalogue overview and the catalogue's CTD page. A station's page shows

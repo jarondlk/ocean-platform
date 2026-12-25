@@ -28,7 +28,7 @@ Google's AI model (api/user_data_chat.py). Kept beside the details, which never 
 "units": the units of CTD columns whose name states none, {measurement: unit}. Kept beside the details; like the
 time zone they change how a file is read, so a saved dataset's change only with its files.
 
-Species names, sites compared with OCEAN's, satellite temperature and chat are for eDNA datasets only.
+Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
 
 Satellite temperature is looked up only when the person asks for it, as that sends places and days to
 NOAA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
@@ -504,7 +504,7 @@ async def update_dataset(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
-        if row.kind != "edna" and (body.chat or body.names) or row.kind != "ctd" and body.units:
+        if row.kind != "edna" and body.names or row.kind != "ctd" and body.units:
             return _error(422, "invalid_request", "This type of dataset has no such setting")
         if body.details is not None:
             stored = json.loads(row.details_json)

@@ -65,3 +65,11 @@ test("a CTD check counts casts and stations and leaves the units to their table"
   const en = render(page.Check, { report, locale: "en" }); assert.match(en, /Casts<\/dt><dd>2/); assert.doesNotMatch(en, /Choose the unit|Samples|No problems/);
   assert.match(render(page.Check, { report, locale: "ja" }), /観測回数/);
 });
+
+test("the chat switch says what is sent for each type of dataset", () => {
+  const draw = (kind: string, chat: boolean, locale: string) => render(page.ChatUse, { data: { kind, chat, name: "Mine" }, locale, busy: false, failure: null, onChange: () => undefined, onAsk: () => undefined });
+  const ctd = draw("ctd", false, "en"), edna = draw("edna", false, "en");
+  assert.match(ctd, /Allow in Ask OCEAN/); assert.match(ctd, /stations and cast names, dates, coordinates, depths, measurements with their units/); assert.match(ctd, /“Measured by” and your notes aren.*t sent/); assert.doesNotMatch(ctd, /species/);
+  assert.match(edna, /species and read counts/); assert.doesNotMatch(edna, /casts?\b/);
+  assert.match(draw("ctd", true, "ja"), /使用をやめる/); assert.match(draw("ctd", false, "ja"), /測定値とその単位.*「観測者・機関」とメモは送信されません/);
+});
