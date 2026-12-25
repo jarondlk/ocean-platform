@@ -66,8 +66,21 @@ def test_a_measurement_by_month_cast_and_depth(mine):
     depth = only(mine.my_ctd_profiles("temperature", group_by="depth", station="Mock Pier"))
     assert [(g["depth"], g["observations"], g["mean"]) for g in depth["groups"]] == [("0–5 m", 3, 19.0), ("5–10 m", 1, 15.0), ("10–15 m", 1, 16.5)]
     assert (depth["station"], depth["depth_band_m"]) == ("Mock Pier", 5)
+    assert depth["change_with_depth"] == {"means": "no steady change: it goes both down and up with depth", "highest_mean_at": "0–5 m", "lowest_mean_at": "5–10 m"}
+    assert "change_with_depth" not in month and "change_with_depth" not in only(mine.my_ctd_profiles("temperature", group_by="depth", station="Mock Point"))
     cast = only(mine.my_ctd_profiles("temperature", group_by="cast", depth_max_m=5))
     assert [(g["cast"], g["station"], g["date"], g["observations"]) for g in cast["groups"]] == [("A1", "Mock Pier", "2024-06-01", 3), ("A2", "Mock Pier", "2024-07-02", 1), ("B1", "Mock Point", "2024-07-02", 1)]
+
+
+@pytest.mark.parametrize("means, says", [([20, 18, 18], "lower or equal in each deeper band"), ([1, 2], "higher or equal in each deeper band"), ([3, 3], "same in every band")])
+def test_the_change_with_depth_is_worked_out_not_guessed(means, says):
+    from assistant.own_data import _by_depth
+    assert _by_depth(pd.DataFrame({"depth": ["a", "b", "c"][:len(means)], "mean": means}))["change_with_depth"]["means"] == says
+
+
+def test_oxygen_in_another_unit_names_both_of_oceans(mine):
+    note = only(mine.my_ctd_profiles("oxygen"))["beside_ocean"]["note"]
+    assert "mg/L and as a saturation in %, not in mL/L" in note and "only" not in note
 
 
 def test_missing_marks_and_impossible_values_are_left_out_and_counted(mine):

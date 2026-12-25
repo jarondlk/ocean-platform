@@ -165,8 +165,20 @@ def _ocean_variable(name: str, unit: str) -> dict:
         return {"note": "OCEAN's CTD data does not have this measurement."}
     stated = OCEAN_UNITS[other]
     if stated and stated != unit:
-        return {"note": f"OCEAN has this only in {stated}, so the numbers can't be compared."}
+        also = " and as a saturation in %" if name == "oxygen" else ""
+        return {"note": f"OCEAN records this in {stated}{also}, not in {unit or 'the same unit'}, so the numbers can't be compared."}
     return {"ctd_profiles_variable": other, "unit": stated or ("no unit" if name == "ph" else "not stated in OCEAN's files, so it may differ")}
+
+
+def _by_depth(groups: pd.DataFrame) -> dict:
+    """How the means change from the surface down, so that this is not left to the model to judge."""
+    means = groups["mean"].tolist()
+    steps = [b - a for a, b in zip(means, means[1:])]
+    if not steps:
+        return {}
+    way = ("same in every band" if not any(steps) else "lower or equal in each deeper band" if max(steps) <= 0
+           else "higher or equal in each deeper band" if min(steps) >= 0 else "no steady change: it goes both down and up with depth")
+    return {"change_with_depth": {"means": way, "highest_mean_at": groups.depth[means.index(max(means))], "lowest_mean_at": groups.depth[means.index(min(means))]}}
 
 
 class OwnTools:
@@ -413,6 +425,7 @@ class OwnTools:
             groups = p.groupby(key.rename(by))["value"].agg(["size", "mean", "min", "max"]).round(3).rename(columns={"size": "observations"}).reset_index()
             if by == "depth":
                 groups["depth"] = [f"{top}–{top + step} m" for top in groups.depth]
+                told.update(_by_depth(groups))
             if by == "cast":
                 groups = groups.merge(d.ctd.casts[["cast", "station", "date"]], on="cast").sort_values(["date", "station", "cast"])
                 groups["date"] = groups.date.dt.strftime("%Y-%m-%d")
