@@ -5,7 +5,9 @@
     .venv/bin/python -m evaluation.system.run --out gs://BUCKET/evaluation/system_evaluation.json
 
 --own switches on an invented survey of one's own for every question and adds questions about it
-(evaluation/system/own.py). Compare it with a plain run, and write it to a separate file.
+(evaluation/system/own.py); --own ctd does so with invented CTD casts, and --own both with the two
+together. Compare it with a plain run, and write it to a separate file. --only-own asks just the
+questions about the invented data.
 
 The same command runs on a Mac (application-default or service-account credentials) or as a
 cloud job; --out accepts a local path or a gs:// URL. Earlier runs in the same output file
@@ -79,7 +81,7 @@ def git_revision() -> dict:
 class Runner:
     """One assistant per worker thread; tool functions are wrapped to capture their results."""
 
-    def __init__(self, data_root: Path, judge: bool, own: bool = False):
+    def __init__(self, data_root: Path, judge: bool, own: str | None = None):
         self.data_root, self.use_judge, self.use_own = data_root, judge, own
         self.local = threading.local()
 
@@ -106,7 +108,7 @@ class Runner:
             if self.use_own:
                 from evaluation.system import own
 
-                self.local.own = own.tools(assistant.tools)
+                self.local.own = own.tools(assistant.tools, self.use_own)
                 self.local.own.functions = {name: wrap(name, fn) for name, fn in self.local.own.functions.items()}
             self.local.assistant = assistant
             self.local.judge = Judge(assistant.client) if self.use_judge else None
@@ -308,8 +310,12 @@ def main(argv=None) -> int:
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--difficulty", choices=("all", "core", "hard"), default="all")
-    parser.add_argument("--own", action="store_true", help="switch on an invented own dataset and add questions about it")
+    parser.add_argument("--own", nargs="?", const="edna", choices=("edna", "ctd", "both"),
+                        help="switch on invented data of one's own (eDNA unless named) and add questions about it")
+    parser.add_argument("--only-own", action="store_true", help="with --own: ask only the questions about the invented data")
     args = parser.parse_args(argv)
+    if args.only_own and not args.own:
+        parser.error("--only-own needs --own")
 
     from assistant.agent import MODEL
 
@@ -318,8 +324,9 @@ def main(argv=None) -> int:
         from evaluation.system.own import own_questions
         from evaluation.system.questions import Data
 
-        questions = own_questions(Data(args.data)) + questions  # first, so --limit reaches them
-        meta = {**meta, "version": meta["version"] + "+own", "count": len(questions)}
+        questions = own_questions(Data(args.data), args.own) + ([] if args.only_own else questions)  # first, so --limit reaches them
+        version = meta["version"] + ("+own" if args.own == "edna" else f"+own-{args.own}") + ("-only" if args.only_own else "")
+        meta = {**meta, "version": version, "count": len(questions)}
     if args.limit:
         questions = questions[: args.limit]
     qdicts = [asdict(q) for q in questions]
@@ -367,7 +374,7 @@ def main(argv=None) -> int:
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "run": {**git_revision(), "model": MODEL, "judge_model": None if args.no_judge else JUDGE_MODEL,
                 "questions": {k: meta.get(k) for k in ("version", "difficulty", "count", "sha256")},
-                "data_sha256": meta["data_sha256"], "limited": bool(args.limit),
+                "data_sha256": meta["data_sha256"], "limited": bool(args.limit or args.only_own),
                 "wall_seconds": round(time.perf_counter() - started, 1), "host": "cloud" if os.environ.get("CLOUD_RUN_JOB") else "local"},
         "summary": summarize_run(items),
         "breakdowns": breakdowns(items),
