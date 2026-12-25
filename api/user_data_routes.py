@@ -28,7 +28,7 @@ Google's AI model (api/user_data_chat.py). Kept beside the details, which never 
 "units": the units of CTD columns whose name states none, {measurement: unit}. Kept beside the details; like the
 time zone they change how a file is read, so a saved dataset's change only with its files.
 
-Species names, sites compared with OCEAN's, satellite temperature and chat are for eDNA datasets only.
+Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
 
 Satellite temperature is looked up only when the person asks for it, as that sends places and days to
 NOAA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
@@ -514,7 +514,7 @@ async def update_dataset(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
-        if row.kind != "edna" and (body.chat or body.names) or row.kind != "ctd" and body.units:
+        if row.kind != "edna" and body.names or row.kind != "ctd" and body.units:
             return _error(422, "invalid_request", "This type of dataset has no such setting")
         if body.token is not None and row.status == "draft":
             details = json.loads(row.details_json)
@@ -584,6 +584,8 @@ async def list_sites(request: Request):
         for row in rows:
             _current(session, row)
             report = json.loads(row.report_json)
+            if not report["ok"]:  # its pages can't be read either
+                continue
             result += [{"dataset": row.dataset_id, "dataset_name": row.name, "key": _site_key(row, site), "site": site, "samples": samples,
                         "lat": place and place[0], "lon": place and place[1]}
                        for (site, samples), place in zip(report["sites"], report["places"], strict=True)]
@@ -618,6 +620,9 @@ async def open_casts(request: Request):
     def work(session, user_id, body):
         row = _one(session, user_id, body.id)
         if row is None or row.status != "ready" or row.kind != "ctd":
+            return _error(*NOT_FOUND)
+        _current(session, row)
+        if not json.loads(row.report_json)["ok"]:
             return _error(*NOT_FOUND)
         casts, rows = cast_list(_contents(session, row), json.loads(row.details_json).get("time_zone"))
         casts = [{"key": _site_key(row, cast["cast"]), **cast} for cast in casts]

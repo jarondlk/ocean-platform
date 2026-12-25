@@ -6,7 +6,6 @@ import pytest
 
 from api.user_data_casts import MAX_POINTS, cast_list, profile
 from api.user_data_checks import check
-from api.user_data_chat import switched_on
 from api.user_data_layouts import MEASUREMENTS, _measured, reading
 from preprocessing.common import CTD_ALIAS_MAP
 from tests.test_user_data import OTHER, app, client, codes, independent, post, ready as ready_edna, upload, upload_new  # noqa: F401  (fixtures)
@@ -128,11 +127,20 @@ def test_a_profile_is_in_order_of_depth_and_bounded():
     rows = HEAD + b"C1,St1,2024-06-01,5,16.0,\nC1,St1,2024-06-01,1,99999,33.1\n"
     casts, by_cast = cast_list({"profiles": rows}, None)
     shown = profile(by_cast["C1"], run(rows)["summary"]["measurements"])
-    assert shown == {"every": 1, "depth_values": [1.0, 5.0], "measurements": [{"name": "temperature", "unit": "°C", "values": [None, 16.0]}, {"name": "salinity", "unit": "PSU", "values": [33.1, None]}]}
+    assert shown == {"every": 1, "depth_values": [5.0, 1.0], "measurements": [{"name": "temperature", "unit": "°C", "values": [16.0, None]}, {"name": "salinity", "unit": "PSU", "values": [None, 33.1]}]}
     assert casts == [{"cast": "C1", "station": "St1", "date": "2024-06-01", "lat": None, "lon": None, "depths": 2, "max_depth": 5.0}]
     long = HEAD + b"".join(b"C1,St1,2024-06-01,%d,16,33\n" % i for i in range(MAX_POINTS * 2 + 1))
     shown = profile(cast_list({"profiles": long}, None)[1]["C1"], run(long)["summary"]["measurements"])
     assert shown["every"] == 3 and len(shown["depth_values"]) <= MAX_POINTS and shown["depth_values"][-1] == MAX_POINTS * 2
+
+
+def test_rows_in_no_order_are_sorted_and_the_way_up_is_kept_apart():
+    from api.user_data_casts import in_order
+
+    def depths(*given):
+        return [r["depth_m"] for r in in_order([{"depth_m": str(d)} for d in given])]
+    assert depths(1, 5, 9, 8, 4, 0) == ["1", "5", "9", "8", "4", "0"]
+    assert depths(5, 1, 9, 2, 8, 3, 7) == ["1", "2", "3", "5", "7", "8", "9"]
 
 
 def draft(client, content=CTD, **claims):  # noqa: F811
@@ -211,8 +219,7 @@ def test_what_is_for_edna_ignores_and_refuses_ctd(client, monkeypatch):  # noqa:
     monkeypatch.setattr(user_data_routes, "known_names", lambda: KnownNames([{"name": "Mugil cephalus", "rank": "species", "family": None}]))
     dataset = ready(client)
     casts = post(client, "casts", {"id": dataset}).json()["casts"]
-    for body in ({"chat": True}, {"names": {"a": None}}):
-        assert post(client, "update", {"id": dataset, **body}).status_code == 422
+    assert post(client, "update", {"id": dataset, "names": {"a": None}}).status_code == 422
     assert post(client, "satellite", {"id": dataset, "on": True}).status_code == 404
     assert post(client, "site", {"id": dataset, "key": casts[0]["key"]}).status_code == 404
     assert post(client, "sites").json() == {"sites": []} and post(client, "taxon", {"name": "Mugil cephalus"}).json()["datasets"] == []
@@ -223,17 +230,6 @@ def test_what_is_for_edna_ignores_and_refuses_ctd(client, monkeypatch):  # noqa:
     assert post(client, "casts", {"id": edna}).status_code == 404
     assert post(client, "update", {"id": edna, "units": PSU}).status_code == 422
     assert upload(client, post(client, "create", {"name": "a", "kind": "ctd"}).json()["dataset"]["id"], "samples", CTD).status_code == 422
-
-
-def test_chat_never_gets_a_ctd_dataset_even_if_its_switch_were_on(client):  # noqa: F811
-    from sqlalchemy import text
-    http, engine = client
-    ready(http)
-    with engine.begin() as connection:
-        connection.execute(text("UPDATE user_dataset SET details_json = :d"), {"d": json.dumps({"chat": True})})
-        owner = connection.scalar(text("SELECT user_id FROM user_dataset"))
-    import uuid
-    assert switched_on(http.app.state.chat_session_factory, uuid.UUID(str(owner))) == []
 
 
 @pytest.mark.parametrize("units", [{"salinity": "K"}, {"colour": "PSU"}, {"salinity": 3}])

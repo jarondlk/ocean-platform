@@ -45,21 +45,18 @@ def test_a_file_in_an_older_encoding_is_read_as_written(encoding, content):
     assert decoded(content, encoding) == content
 
 
-@pytest.mark.xfail(strict=True, reason="One curly apostrophe, euro sign or Œ makes a whole Windows-1252 file be read as Shift-JIS: 'Sète' becomes 'S鑼e'")
 @pytest.mark.parametrize("extra", ["L’Île", "€5", "Œil"])
 def test_usual_windows_characters_do_not_turn_accents_into_kanji(extra):
     content = FRENCH + f"Z,{extra},2024-01-01,\n"
     assert decoded(content, "cp1252") == content
 
 
-@pytest.mark.xfail(strict=True, reason="Signs that stand alone, other than ° and µ, are read as half-width kana")
 @pytest.mark.parametrize("text_", ["density (kg/m³)", "area (m²)", "5±1", "Ø", "½ mile", "Nº4"])
 def test_a_lone_sign_does_not_turn_into_kana(text_):
     content = f"a,b\n1,{text_}\n"
     assert decoded(content, "cp1252") == content
 
 
-@pytest.mark.xfail(strict=True, reason="One kanji between Latin letters, or half-width kana, makes a whole EUC-JP file be read as Windows-1252")
 @pytest.mark.parametrize("extra", ["St湾1", "C池2", "ｵﾅｶﾞﾜ"])
 def test_one_mixed_name_does_not_garble_a_whole_euc_jp_file(extra):
     content = JAPANESE + f"Z,{extra},2024-01-01,\n"
@@ -86,7 +83,6 @@ def test_a_quotation_mark_that_takes_rows_is_always_refused(detections):
     assert "open_quote" in codes(run(detections))
 
 
-@pytest.mark.xfail(strict=True, reason="A closed remark with a line break and as many commas as the table has is taken for an unclosed quotation mark")
 def test_a_long_remark_over_two_lines_is_allowed():
     samples = 'sample_id,site,collected_at,remarks\nA1,Bay,2024-06-01,"Net lost, rain, wind, cloud\nback at 9"\nA2,Bay,2024-07-01,\n'
     assert run(f"sample_id,taxon,reads\nA1,{FISH},3\n", samples)["ok"]
@@ -109,10 +105,26 @@ def test_known_measurements_are_left_out():
     assert species(FISH, "pH", "Depth (m)", "water_temp", "Salinity (psu)", "DO (mg/L)", "Turbidity (NTU)", "水温", "replicate") == {FISH}
 
 
-@pytest.mark.xfail(strict=True, reason="The list of measurements can't be complete: these are counted as species, in the species count and in every sample")
 @pytest.mark.parametrize("column", ["minimumDepthInMeters", "Conductivity (mS/cm)", "sampling_depth", "Mean temp", "DNA_ng_ul", "NO3", "Ct", "altitude", "採水深度", "電気伝導度"])
 def test_other_usual_columns_are_not_species(column):
-    assert species(FISH, column) == {FISH}
+    report = run(f"sample_id,{FISH},{column}\nA1,5,5\nA2,2,2\n")
+    # No list can hold them all, so the person is told of each that doesn't look like a species.
+    assert {name for name, _ in report["names"]} == {FISH} or [p["column"] for p in report["problems"] if p["code"] == "maybe_not_species"] == [column]
+
+
+def test_usual_species_columns_raise_no_doubt():
+    names = [FISH, "Takifugu", "Sebastes cheni", "Mugil.cephalus", "Engraulis_japonicus", "マアジ", "スズキ属の一種", "Gobiidae sp.", "k__Metazoa;s__Mugil cephalus"]
+    report = run("sample_id," + ",".join(names) + "\nA1" + ",3" * len(names) + "\nA2" + ",0" * len(names) + "\n")
+    assert "maybe_not_species" not in {p["code"] for p in report["problems"]}
+
+
+def test_long_texts_take_no_longer_than_their_size():
+    import time
+
+    start = time.perf_counter()
+    run(f'sample_id,taxon,reads,remarks\nA1,{FISH},3,"a{" " * 100_000}b\nc"\n')
+    check("ctd", {"profiles": ("cast_id,station,date,depth_m," + "(" * 100_000 + "\nC,S,2024-06-01,1,2\n").encode()})
+    assert time.perf_counter() - start < 1
 
 
 # ---- More names than the report lists ----
@@ -164,6 +176,7 @@ def saved_before(named, samples, detections, **summary):  # noqa: F811
                                {"c": gzip.compress(content), "n": len(content), "h": hashlib.sha256(content).hexdigest(), "r": role})
         report = json.loads(connection.scalar(text("SELECT report_json FROM user_dataset")))
         report["summary"].update(summary.pop("summary", {}))
+        del report["rules"]
         connection.execute(text("UPDATE user_dataset SET report_json = :r"), {"r": json.dumps({**report, **summary})})
         owner = uuid.UUID(str(connection.scalar(text("SELECT user_id FROM user_dataset"))))
     return dataset, switched_on(http.app.state.chat_session_factory, owner)[0]
@@ -182,7 +195,6 @@ def test_the_chat_says_an_old_dataset_is_unavailable_rather_than_empty(named, sa
         saved_before(named, samples, detections)[1].load()
 
 
-@pytest.mark.xfail(strict=True, reason="A ready dataset whose files the check now refuses is shown as 'detected in 0 samples', though it has the species")
 @pytest.mark.parametrize("samples, detections", REFUSED_NOW)
 def test_an_old_dataset_that_can_no_longer_be_read_is_not_a_zero(named, samples, detections):  # noqa: F811
     saved_before(named, samples, detections)
@@ -190,7 +202,6 @@ def test_an_old_dataset_that_can_no_longer_be_read_is_not_a_zero(named, samples,
     assert answer.status_code != 200 or not any(d["detected"] == 0 for d in answer.json()["datasets"])
 
 
-@pytest.mark.xfail(strict=True, reason="The site list comes from the old report, but the pages read the files anew and are 'not found'")
 @pytest.mark.parametrize("samples, detections, old", [
     *[(samples, detections, {}) for samples, detections in REFUSED_NOW],
     (SAMPLES.replace("Bay", "Baie de Sète").encode("cp1252"), f"sample_id,taxon,reads\nA1,{FISH},3\n".encode(), {"sites": [["Baie de S鑼e", 2], ["Cove", 1]]}),
@@ -198,10 +209,9 @@ def test_an_old_dataset_that_can_no_longer_be_read_is_not_a_zero(named, samples,
 def test_every_site_listed_for_an_old_dataset_opens(named, samples, detections, old):  # noqa: F811
     dataset, _ = saved_before(named, samples, detections, **old)
     sites = post(named[0], "sites").json()["sites"]
-    assert sites and all(post(named[0], "site", {"id": dataset, "key": site["key"]}).status_code == 200 for site in sites)
+    assert bool(sites) is bool(old) and all(post(named[0], "site", {"id": dataset, "key": site["key"]}).status_code == 200 for site in sites)
 
 
-@pytest.mark.xfail(strict=True, reason="The dataset's own page still lists a measurement as a species, the other pages and the chat no longer do")
 def test_an_old_dataset_has_the_same_species_everywhere(named):  # noqa: F811
     detections = f"sample_id,{FISH},replicate\nA1,5,1\nA2,0,2\nA3,3,1\n".encode()
     dataset, own = saved_before(named, SAMPLES.encode(), detections, names=[["replicate", 3], [FISH, 2]], summary={"taxa": 2, "detections": 5})

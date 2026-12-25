@@ -58,9 +58,9 @@ def test_summaries_and_charts_agree_with_an_independent_count(seed):
         assert cast == {"cast": cast["cast"], "station": station, "date": str(readings[0][0].date()), "lat": lat, "lon": lon,
                         "depths": len(readings), "max_depth": readings[-1][1]}
         page = profile(by_cast[cast["cast"]], report["summary"]["measurements"])
-        assert page["depth_values"] == [r[1] for r in readings]
-        assert {m["name"]: m["values"] for m in page["measurements"]} == {
-            "temperature": [r[2] if r[2] is not None and -3 <= r[2] <= 45 else None for r in readings], "salinity": [r[3] for r in readings]}
+        found = {m["name"]: m["values"] for m in page["measurements"]}
+        shown_rows = sorted(zip(page["depth_values"], found["temperature"], found["salinity"], strict=True), key=lambda r: r[0])  # the file's own order is kept
+        assert shown_rows == [(r[1], r[2] if r[2] is not None and -3 <= r[2] <= 45 else None, r[3]) for r in readings]
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp932", "euc_jp"])
@@ -88,7 +88,6 @@ def test_a_time_with_its_own_zone_is_not_moved_by_the_chosen_one():
         assert shown(f"C,S,{written},5,16,33\n")[0]["date"] == "2024-06-02"
 
 
-@pytest.mark.xfail(strict=True, reason="Readings are only sorted by depth, so those of the way down and the way up alternate: the chart is a zigzag, and nothing says so")
 def test_the_way_down_and_the_way_up_are_told_apart():
     down, up = [(1, 20), (5, 18), (9, 12)], [(8.9, 14), (4.9, 19), (0.9, 21)]
     rows = "".join(f"C,S,2024-06-01,{depth},{warm},33\n" for depth, warm in down + up)
@@ -97,12 +96,10 @@ def test_the_way_down_and_the_way_up_are_told_apart():
     assert depths == [depth for depth, _ in down + up] or run(rows)["problems"]
 
 
-@pytest.mark.xfail(strict=True, reason="-9.990e-29, which Sea-Bird software writes for a bad value, is drawn as 0 °C")
 def test_the_bad_value_mark_of_sea_bird_files_is_not_a_measurement():
     assert shown("C,S,2024-06-01,1,16,33\nC,S,2024-06-01,2,-9.990e-29,33\nC,S,2024-06-01,3,15,33\n")[1]["temperature"] == [16.0, None, 15.0]
 
 
-@pytest.mark.xfail(strict=True, reason="Of two depth columns the one that states a unit wins, even when it is the depth of the bottom")
 @pytest.mark.parametrize("head", ["cast_id,station,date,Depth,Water depth (m),temp_c\n", "cast_id,station,date,深度(m),水深(m),temp_c\n"])
 def test_the_depth_of_the_bottom_is_not_taken_for_the_depth_of_the_reading(head):
     report = run("C,S,2024-06-01,1,50,16\nC,S,2024-06-01,2,50,15\n", head, units={"depth_m": "m"})
@@ -110,13 +107,11 @@ def test_the_depth_of_the_bottom_is_not_taken_for_the_depth_of_the_reading(head)
     assert not report["ok"] or report["summary"]["max_depth"] == 2
 
 
-@pytest.mark.xfail(strict=True, reason="A known mark for no value in more than half the rows is read as a wrong unit, and the file is refused")
 def test_a_sensor_that_was_mostly_off_does_not_block_the_file():
     report = run("".join(f"C,S,2024-06-01,{depth},16,{99999 if depth < 8 else 33}\n" for depth in range(1, 12)))
     assert "unit_does_not_fit" not in codes(report)
 
 
-@pytest.mark.xfail(strict=True, reason="The list of casts takes the day of the first row, the summary the earliest one")
 def test_a_cast_over_midnight_listed_from_the_bottom_up_has_one_day():
     rows = "C,S,2024-06-02 00:10,5,16,33\nC,S,2024-06-01 23:50,1,17,33\n"
     assert shown(rows)[0]["date"] == run(rows)["summary"]["first"]

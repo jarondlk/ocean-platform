@@ -17,7 +17,7 @@ from pydantic import Field
 from sqlalchemy import select
 
 from api import user_data_routes as own
-from api.user_data_casts import MAX_CASTS, MAX_POINTS, cast_list
+from api.user_data_casts import MAX_CASTS, MAX_POINTS, cast_list, in_order
 from api.user_data_checks import _number, place
 from api.user_data_layouts import reading
 from db.app_models import UserDataset
@@ -36,6 +36,9 @@ def _open(session, user_id, body):
     row = own._one(session, user_id, body.id)
     if row is None or row.status != "ready" or row.kind != "ctd":
         return None
+    own._current(session, row)
+    if not json.loads(row.report_json)["ok"]:
+        return None
     casts, rows = cast_list(own._contents(session, row), json.loads(row.details_json).get("time_zone"))
     keys = {name: own._site_key(row, name) for name in {cast["station"] for cast in casts}}
     casts = [cast for cast in casts if keys[cast["station"]] == body.key]
@@ -45,7 +48,7 @@ def _open(session, user_id, body):
 
     from assistant.ctd_pages import CtdPages, station_id
     units = {m["name"]: m["unit"] for m in json.loads(row.report_json)["summary"]["measurements"] if m["name"] != "depth_m"}
-    records = [(cast["cast"], record) for cast in casts for record in rows[cast["cast"]]]
+    records = [(cast["cast"], record) for cast in casts for record in in_order(rows[cast["cast"]])]
     columns = {"cast_id": [cast for cast, _ in records], "depth": [_number(record["depth_m"]) for _, record in records]}
     for name, unit in units.items():  # as in the check: marks for missing data and impossible values are left out
         columns[name] = pd.array([reading(record.get(name, ""), name, unit) for _, record in records], dtype=float)
@@ -58,6 +61,9 @@ async def list_stations(request: Request):
     def work(session, user_id, _body):
         rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready", UserDataset.kind == "ctd")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
+        for row in rows:
+            own._current(session, row)
+        rows = [row for row in rows if json.loads(row.report_json)["ok"]]
         return {"stations": [{"dataset": row.dataset_id, "dataset_name": row.name, "key": own._site_key(row, name), "station": name, "casts": casts}
                              for row in rows for name, casts in json.loads(row.report_json).get("sites", [])]}
     return await own._handle(request, own.Empty, work)

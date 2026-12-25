@@ -4,7 +4,8 @@ One `OwnTools` is made per question, for one person, and thrown away afterwards;
 shared or cached between people. The caller (api/user_data_chat.py) decides which datasets belong
 to the person and reads them. Counting is done by the same code as for OCEAN's data, so the rules
 are the same, but every result is labelled with the dataset it came from, and datasets are never
-added to each other or to OCEAN's numbers.
+added to each other or to OCEAN's numbers. eDNA and CTD datasets have their own lookups, and only
+those for the kinds of data the person switched on are offered to the model.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import math
 
 import pandas as pd
 
+from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
 from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _records
 
@@ -28,6 +30,16 @@ OWN_LIMITS = [
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
 ]
+CTD_LIMITS = [
+    "These are the person's own files as uploaded. OCEAN has not reviewed them.",
+    "Values are as recorded, in the unit given, and are not converted or corrected. Marks for no value and values the sea can't have are left out and counted under left_out.",
+    "A mean covers every depth, station and cast in its group, so groups measured at other depths or stations are not directly comparable.",
+    "A difference between these casts and OCEAN's may come from the instrument and its calibration, the depth, the season or the place, so it is not proof of a real difference.",
+]
+# The person's measurements under the names and units of OCEAN's ctd_profiles.
+OCEAN_VARIABLES = {"temperature": "temperature_c", "salinity": "salinity", "oxygen": "do_mg_l", "oxygen_saturation": "do_percent", "chlorophyll": "chl_a",
+                   "turbidity": "turbidity", "density": "density", "sigma_t": "sigma_t", "ph": "pH"}
+CTD_GROUPS = {"month": 120, "cast": 60, "depth": 60}  # the most groups in one result
 SAMPLE_COLUMNS = ["sample_id", "project", "site", "site_code", "collected_utc", "lat", "lon", "water_temp_c", "salinity",
                   "is_control", "source_url", "sst_c", "distance_km"]
 DETECTION_COLUMNS = ["sample_id", "taxon", "written", "rank", "family", "genus", "species", "reads", "copies_per_ml", "not_matched"]
@@ -49,6 +61,30 @@ class Frames:
         frame["season"] = frame.month.map(SEASONS)
         self.samples = frame.astype({"is_control": bool})
         self.detections = pd.DataFrame(detections, columns=DETECTION_COLUMNS).astype({"not_matched": bool})
+
+
+class Casts:
+    """One CTD dataset. `read` gives one measurement's values in the order of `rows`, and whether each cell was only a mark for no value."""
+
+    def __init__(self, casts: list[dict], rows: list[tuple], units: dict[str, str], read: Callable[[str], tuple[list, list]]):
+        frame = pd.DataFrame(casts, columns=["cast", "station", "date", "lat", "lon", "depths", "max_depth"])
+        frame["date"] = pd.to_datetime(frame.date)
+        self.casts = frame.astype({"lat": float, "lon": float})
+        rows = pd.DataFrame(rows, columns=["cast", "depth"])
+        known = frame.set_index("cast")
+        self.rows = rows.assign(station=rows.cast.map(known.station), date=rows.cast.map(known.date))
+        self.units, self._read, self._values = units, read, {}
+
+    def values(self, measurement: str) -> pd.DataFrame:
+        """Every row with this measurement's `value` (missing if left out) and `blank` (the cell held no value at all)."""
+        if measurement not in self._values:
+            value, blank = self._read(measurement)
+            self._values[measurement] = self.rows.assign(value=pd.to_numeric(pd.Series(value, index=self.rows.index, dtype=object)), blank=blank)
+        return self._values[measurement]
+
+    @property
+    def measurements(self) -> list[dict]:
+        return [{"variable": name, "unit": unit or "no unit"} for name, unit in self.units.items()]
 
 
 def _same(text: str) -> str:
@@ -76,11 +112,16 @@ class OwnDataset:
     id: str
     name: str
     method: str
-    load: Callable[[], Frames]
+    load: Callable[[], Frames | Casts]
+    kind: str = "edna"
 
     @cached_property
     def counts(self) -> _Counts:
         return _Counts(self.load())
+
+    @cached_property
+    def ctd(self) -> Casts:
+        return self.load()
 
     @property
     def source(self) -> dict:
@@ -96,23 +137,68 @@ def _km(lat, lon, lats, lons):
     return [one(a, b) for a, b in zip(lats, lons)]
 
 
+def _at(frame: pd.DataFrame, station: str | None, date_from: str | None, date_to: str | None) -> tuple[pd.DataFrame, dict]:
+    """The rows of one station and period, and what to tell the model: which station was used, or why there is none."""
+    told = {}
+    if station:
+        names = {name: _same(name) for name in frame.station.unique()}
+        found = [n for n, same in names.items() if same == _same(station)] or [n for n, same in names.items() if _same(station) in same]
+        if len(found) != 1:
+            return frame[:0], {"error": "Several of your stations match; name one." if found else "No station of yours matches.",
+                               "your_stations": sorted(found or names)[:30]}
+        frame, told = frame[frame.station == found[0]], {"station": found[0]}
+    if date_from:
+        frame = frame[frame.date >= pd.Timestamp(date_from)]
+    if date_to:
+        frame = frame[frame.date <= pd.Timestamp(date_to)]
+    return frame, told
+
+
+def _day(time) -> str | None:
+    return None if pd.isna(time) else str(pd.Timestamp(time).date())
+
+
+def _ocean_variable(name: str, unit: str) -> dict:
+    """What to ask OCEAN's ctd_profiles for beside this measurement, or that there is nothing in the same unit."""
+    other = "do_percent" if name == "oxygen" and unit == "%" else OCEAN_VARIABLES.get(name)
+    if other is None:
+        return {"note": "OCEAN's CTD data does not have this measurement."}
+    stated = OCEAN_UNITS[other]
+    if stated and stated != unit:
+        return {"note": f"OCEAN has this only in {stated}, so the numbers can't be compared."}
+    return {"ctd_profiles_variable": other, "unit": stated or ("no unit" if name == "ph" else "not stated in OCEAN's files, so it may differ")}
+
+
 class OwnTools:
     def __init__(self, datasets: list[OwnDataset], ocean: Tools):
         self.datasets, self.ocean = datasets, ocean
-        self.functions = {name: getattr(self, name) for name in OWN_TOOL_NAMES}
+        self.edna, self.ctd = (sum(d.kind == kind for d in datasets) for kind in ("edna", "ctd"))
+        names = ("my_datasets", *(EDNA_TOOLS if self.edna else ()), *(CTD_TOOLS if self.ctd else ()))
+        self.functions = {name: getattr(self, name) for name in names}
+        # What the model is told a lookup does, where its docstring speaks of eDNA only.
+        self.descriptions = {"my_datasets": "The person's own datasets switched on for this chat, each with its type. eDNA: samples, dates, sites with coordinates, "
+                                            "taxa and method. CTD: casts, dates, stations, depths, measurements with their units, and method."} if self.ctd else {}
 
     # -- helpers ---------------------------------------------------------
-    def _picked(self, dataset: str | None) -> tuple[list[OwnDataset], dict | None]:
+    def _picked(self, dataset: str | None, kind: str | None) -> tuple[list[OwnDataset], dict | None]:
+        """The datasets of this kind (None: of any) with this name (None: all)."""
         wanted = " ".join((dataset or "").split()).casefold()
+        fitting = [d for d in self.datasets if kind in (None, d.kind)]
         if not wanted:
-            return self.datasets, None
-        found = [d for d in self.datasets if d.name.casefold() == wanted] or [d for d in self.datasets if wanted in d.name.casefold()]
-        return (found, None) if found else ([], {"error": "No dataset with this name is switched on for chat.",
-                                                 "datasets_available": [d.name for d in self.datasets]})
+            return fitting, None
 
-    def _each(self, dataset: str | None, work, limits=OWN_LIMITS) -> dict:
+        def named(among):
+            return [d for d in among if d.name.casefold() == wanted] or [d for d in among if wanted in d.name.casefold()]
+        if found := named(fitting):
+            return found, None
+        other = {"edna": "This dataset holds CTD casts, not eDNA samples. Use my_casts or my_ctd_profiles.",
+                 "ctd": "This dataset holds eDNA samples, not CTD casts. Use my_samples or my_detection_frequency."}
+        return [], {"error": other[kind] if kind and named(self.datasets) else "No dataset with this name is switched on for chat.",
+                    "datasets_available": [d.name for d in fitting]}
+
+    def _each(self, dataset: str | None, work, limits=OWN_LIMITS, kind: str | None = "edna") -> dict:
         """Run `work` on each dataset asked for. Results stay apart, each under its dataset's name."""
-        picked, problem = self._picked(dataset)
+        picked, problem = self._picked(dataset, kind)
         if problem:
             return problem
         results, sources = [], []
@@ -142,6 +228,8 @@ class OwnTools:
     def my_datasets(self) -> dict:
         """The person's own datasets switched on for this chat: samples, dates, sites with coordinates, taxa and method."""
         def work(d):
+            if d.kind == "ctd":
+                return self._ctd_overview(d)
             data = d.counts.data
             s, det = data.samples, data.detections
             sites = (s.groupby("site").agg(samples=("sample_id", "size"), lat=("lat", "median"), lon=("lon", "median"),
@@ -152,7 +240,18 @@ class OwnTools:
                     "last": str(s.collected_utc.max().date()) if len(s) else None,
                     "taxa": int(det.taxon.nunique()), "taxa_not_matched": sorted(det[det.not_matched].taxon.unique().tolist())[:30],
                     "site_count": len(sites), "sites": _records(sites, 30), "method_as_described_by_the_person": d.method or None}
-        return self._each(None, work)
+        return self._each(None, work, [*dict.fromkeys([*(OWN_LIMITS if self.edna else ()), *(CTD_LIMITS if self.ctd else ())])], None)
+
+    @staticmethod
+    def _ctd_overview(d: OwnDataset) -> dict:
+        casts = d.ctd.casts
+        stations = (casts.groupby("station").agg(casts=("cast", "size"), lat=("lat", "median"), lon=("lon", "median"), first=("date", "min"),
+                                                 last=("date", "max"), max_depth_m=("max_depth", "max"))
+                    .reset_index().sort_values(["casts", "station"], ascending=[False, True]))
+        return {"type": "CTD casts", "casts": len(casts), "first": _day(casts.date.min()), "last": _day(casts.date.max()),
+                "max_depth_m": _clean(float(casts.max_depth.max())), "measurements": d.ctd.measurements, "station_count": len(stations),
+                "stations": [{**row, "first": _day(row["first"]), "last": _day(row["last"])} for row in _records(stations, 30)],
+                "method_as_described_by_the_person": d.method or None}
 
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
                    date_to: str | None = None, months: list[int] | None = None, years: list[int] | None = None,
@@ -268,5 +367,63 @@ class OwnTools:
             result["sources"] = [*result["sources"], SOURCES["edna"]]
         return result
 
+    def my_casts(self, dataset: str | None = None, station: str | None = None, date_from: str | None = None,
+                 date_to: str | None = None, limit: int = 20) -> dict:
+        """The person's own CTD casts, oldest first: station, date, coordinates if given, number of depths and deepest one, and what was measured in which unit."""
+        def work(d):
+            found, told = _at(d.ctd.casts, station, date_from, date_to)
+            if "error" in told:
+                return told
+            shown = _records(found.rename(columns={"depths": "depths_measured", "max_depth": "max_depth_m"}), min(max(int(limit), 1), MAX_ROWS))
+            return {**told, "total": len(found), "shown": len(shown), "measurements": d.ctd.measurements,
+                    "casts": [{**row, "date": _day(row["date"])} for row in shown]}
+        return self._each(dataset, work, CTD_LIMITS, "ctd")
 
-OWN_TOOL_NAMES = ("my_datasets", "my_samples", "my_sample_taxa", "my_detection_frequency", "compare_my_site")
+    def my_ctd_profiles(self, variable: str = "temperature", dataset: str | None = None, station: str | None = None,
+                        date_from: str | None = None, date_to: str | None = None, depth_max_m: float | None = None,
+                        group_by: str = "month") -> dict:
+        """One measurement of the person's own CTD casts (temperature, salinity, oxygen, oxygen_saturation, chlorophyll, turbidity, density, sigma_t, ph), in the person's unit, summarized by month, cast or depth. Counted like ctd_profiles."""
+        wanted = variable.strip().casefold()
+        name = next((own for own, ocean in OCEAN_VARIABLES.items() if ocean.casefold() == wanted), wanted)
+        by = group_by if group_by in CTD_GROUPS else "month"
+
+        def work(d):
+            # OCEAN's own name for oxygen in percent finds a column the person called oxygen, too.
+            mine = "oxygen" if name == "oxygen_saturation" and name not in d.ctd.units and d.ctd.units.get("oxygen") == "%" else name
+            if mine not in d.ctd.units:
+                return {"error": "This dataset has no such measurement.", "measurements": d.ctd.measurements}
+            unit = d.ctd.units[mine]
+            p, told = _at(d.ctd.values(mine), station, date_from, date_to)
+            if "error" in told:
+                return told
+            if depth_max_m is not None:
+                p = p[p.depth <= float(depth_max_m)]
+                told["depth_max_m"] = float(depth_max_m)
+            left_out = {"no_value": int(p.blank.sum()), "impossible_value": int((p.value.isna() & ~p.blank).sum())}
+            p = p.dropna(subset=["value"])
+            if p.empty:
+                return {"error": "No measurements of yours match.", **told, "left_out": left_out}
+            told.update(variable=mine, unit=unit or "no unit", group_by=by)
+            if by == "depth":
+                # 5 m as for OCEAN's casts; wider only where a deep cast would give too many groups.
+                step = next(s for s in (5, 10, 20, 50, 100, 200) if p.depth.max() // s < CTD_GROUPS["depth"])
+                told["depth_band_m"], key = step, (p.depth // step * step).astype(int)
+            else:
+                key = p.date.dt.strftime("%Y-%m") if by == "month" else p.cast
+            groups = p.groupby(key.rename(by))["value"].agg(["size", "mean", "min", "max"]).round(3).rename(columns={"size": "observations"}).reset_index()
+            if by == "depth":
+                groups["depth"] = [f"{top}–{top + step} m" for top in groups.depth]
+            if by == "cast":
+                groups = groups.merge(d.ctd.casts[["cast", "station", "date"]], on="cast").sort_values(["date", "station", "cast"])
+                groups["date"] = groups.date.dt.strftime("%Y-%m-%d")
+            if len(groups) > CTD_GROUPS[by]:
+                told["not_shown"] = {"groups": len(groups) - CTD_GROUPS[by], "note": "Only the oldest are listed. Ask for one station or a shorter period."}
+            return {**told, "observations": len(p), "casts": int(p.cast.nunique()), "stations": int(p.station.nunique()),
+                    "dates": [_day(p.date.min()), _day(p.date.max())], "left_out": left_out, "groups": _records(groups, CTD_GROUPS[by]),
+                    "beside_ocean": _ocean_variable(mine, unit)}
+        return self._each(dataset, work, CTD_LIMITS, "ctd")
+
+
+EDNA_TOOLS = ("my_samples", "my_sample_taxa", "my_detection_frequency", "compare_my_site")
+CTD_TOOLS = ("my_casts", "my_ctd_profiles")
+OWN_TOOL_NAMES = ("my_datasets", *EDNA_TOOLS, *CTD_TOOLS)

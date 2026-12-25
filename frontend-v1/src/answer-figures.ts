@@ -1,6 +1,7 @@
 /** Charts and maps attached to chat answers. The server builds them from tool results; this checks their shape, labels them and keeps saved chats small. */
 import type { Locale } from "./model.ts";
 import { monthName, percent, say } from "./edna-model.ts";
+import { measurementName } from "./my-data.ts";
 
 export type ShareFigure = { kind: "share"; by: "year" | "month" | "season" | "sst"; taxon: string; split_at_c?: number | null;
   columns: { key: string; samples: number; detected: number }[] };
@@ -9,8 +10,11 @@ export type SstFigure = { kind: "sst"; area: string; by: "month" | "year"; point
 type Counted = { samples: number; detected: number };
 /** One of the person's own sites beside OCEAN's samples near it: two shares, never one number. */
 export type CompareFigure = { kind: "compare"; taxon: string; site: string; radius_km: number; months?: number[] | null; yours: Counted; ocean: Counted };
+/** One measurement of the person's own casts in each 5 m of depth ("0-5") or month ("2024-06"). `n`: readings in the group. */
+export type CtdFigure = { kind: "ctd"; by: "depth" | "month"; variable: string; unit?: string | null; station?: string | null; depth_max_m?: number | null;
+  casts: number; stations: number; first: string; last: string; groups: { key: string; n: number; mean: number; min: number; max: number }[] };
 /** A chart from one of the person's own datasets. `not_shown`: their sites that are not on the map. */
-export type OwnFigure = { kind: "own"; dataset: string; not_shown?: number; figure: ShareFigure | MapFigure | CompareFigure };
+export type OwnFigure = { kind: "own"; dataset: string; not_shown?: number; figure: ShareFigure | MapFigure | CompareFigure | CtdFigure };
 export type AnswerFigure = ShareFigure | MapFigure | SstFigure | OwnFigure;
 
 export const MAX_FIGURES = 3;
@@ -20,6 +24,14 @@ const count = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v 
 const real = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const counted = (v: unknown) => object(v) && count(v.samples) && count(v.detected) && (v.detected as number) <= (v.samples as number);
 const optionalReal = (v: unknown) => v == null || real(v);
+const day = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+function isCtd(v: Record<string, unknown>): boolean {
+  const key = v.by === "depth" ? /^\d{1,5}-\d{1,5}$/ : v.by === "month" ? /^\d{4}-(0[1-9]|1[0-2])$/ : null;
+  return !!key && text(v.variable, 40) && (v.unit == null || text(v.unit, 20)) && (v.station == null || text(v.station, 120)) && optionalReal(v.depth_max_m)
+    && count(v.casts) && count(v.stations) && day(v.first) && day(v.last) && Array.isArray(v.groups) && v.groups.length >= 2 && v.groups.length <= 120
+    && v.groups.every((g) => object(g) && typeof g.key === "string" && key.test(g.key) && (v.by === "month" || Number(g.key.split("-")[0]) < Number(g.key.split("-")[1])) && count(g.n) && real(g.mean) && real(g.min) && real(g.max) && (g.min as number) <= (g.max as number));
+}
 
 function figure(v: unknown): AnswerFigure | null {
   if (!object(v)) return null;
@@ -35,6 +47,7 @@ function figure(v: unknown): AnswerFigure | null {
     const inner = v.figure;
     if (inner.kind === "compare") return text(inner.taxon, 160) && text(inner.site, 120) && real(inner.radius_km) && counted(inner.yours) && counted(inner.ocean)
       && (inner.months == null || Array.isArray(inner.months) && inner.months.length <= 12 && inner.months.every((m) => count(m) && m >= 1 && m <= 12)) ? v as OwnFigure : null;
+    if (inner.kind === "ctd") return isCtd(inner) ? v as OwnFigure : null;
     return (inner.kind === "share" || inner.kind === "map") && figure(inner) ? v as OwnFigure : null;
   }
   return null;
@@ -58,8 +71,26 @@ export function columnLabel(figure: ShareFigure, key: string, locale: Locale): s
   return key;
 }
 
-export function figureTitle(figure: AnswerFigure | CompareFigure, locale: Locale): string {
+const several = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+export const ctdValue = (value: number, unit?: string | null) => `${value.toLocaleString("en", { maximumFractionDigits: 3, useGrouping: false })}${unit ? `${unit === "%" ? "" : " "}${unit}` : ""}`;
+export const ctdGroup = (figure: CtdFigure, key: string, locale: Locale) => figure.by === "depth" ? `${key.replace("-", "–")} m`
+  : say(locale, `${monthName(Number(key.slice(5)), locale)} ${key.slice(0, 4)}`, `${key.slice(0, 4)}年${Number(key.slice(5))}月`);
+
+/** What the marks are, and which casts the chart covers. */
+export function ctdNote(figure: CtdFigure, locale: Locale): string {
+  const n = figure.groups.reduce((sum, g) => sum + g.n, 0), days = figure.first === figure.last ? figure.first : say(locale, `${figure.first} to ${figure.last}`, `${figure.first}～${figure.last}`);
+  const deep = figure.depth_max_m == null ? "" : say(locale, `, down to ${ctdValue(figure.depth_max_m, "m")}`, `、水深${ctdValue(figure.depth_max_m, "m")}まで`);
+  return say(locale, `Dot: mean. Bar: lowest to highest. From ${several(n, "reading", "readings")} in ${several(figure.casts, "cast", "casts")} at ${several(figure.stations, "station", "stations")}, ${days}${deep}.`,
+    `点は平均、帯は最小から最大までの範囲。${figure.stations.toLocaleString("en")}観測点・${figure.casts.toLocaleString("en")}回の観測の測定値${n.toLocaleString("en")}件（${days}${deep}）。`);
+}
+
+export function figureTitle(figure: AnswerFigure | CompareFigure | CtdFigure, locale: Locale): string {
   if (figure.kind === "own") return figureTitle(figure.figure, locale);
+  if (figure.kind === "ctd") {
+    const name = measurementName(figure.variable, locale), what = figure.unit ? say(locale, `${name} (${figure.unit})`, `${name}（${figure.unit}）`) : name;
+    return figure.by === "depth" ? say(locale, `${what} by depth${figure.station ? ` at ${figure.station}` : ""}`, `${figure.station ? `${figure.station}の` : ""}水深別の${what}`)
+      : say(locale, `${what} by month${figure.station ? ` at ${figure.station}` : ""}`, `${figure.station ? `${figure.station}の` : ""}月別の${what}`);
+  }
   if (figure.kind === "compare") return say(locale, `Share of samples with ${figure.taxon}: ${figure.site} and OCEAN's sites nearby`, `${figure.taxon}が検出されたサンプルの割合：${figure.site}と近くのOCEANの地点`);
   if (figure.kind === "share") {
     const by: Record<ShareFigure["by"], [string, string]> = { year: ["by year", "年別"], month: ["by calendar month", "月別"], season: ["by season", "季節別"], sst: ["in cooler and warmer water", "低水温・高水温別"] };

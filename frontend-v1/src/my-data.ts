@@ -155,6 +155,8 @@ export function problemText(problem: Problem, locale: Locale): string {
     needs_time_zone: problem.file === "profiles" ? ["Choose the time zone of the cast times.", "観測時刻のタイムゾーンを選んでください。"] : ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
     coordinates_not_numbers: [`${rows} where latitude or longitude isn't a plain number. Write 38.31, with a decimal point and without ° or N, or leave both empty.`, `緯度または経度が数値ではない行：${c}行。38.31 のように小数点を使い、°やNを付けずに書くか、両方とも空にしてください。`],
     semicolons: ["The columns are separated by semicolons. Save the file with commas or tabs between columns, and a decimal point in numbers.", "列がセミコロンで区切られています。列の区切りをカンマまたはタブにし、数値には小数点（ピリオド）を使って保存してください。"],
+    maybe_not_species: [column === "…" ? `${c} more columns read as species don't look like species names.` : `“${column}” was read as a species. If it isn't one, remove this column.`, column === "…" ? `ほかにも、種名には見えない列が${c}列あります。` : `「${column}」列を種として読み取りました。種でない場合は、この列を削除してください。`],
+    two_depths: [`There is more than one depth column. “${column}” is used as the depth of each reading. If that's wrong, remove the other one and try again.`, `水深の列が複数あります。「${column}」を各測定値の水深として使用します。誤りの場合は、不要な列を削除してやり直してください。`],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
     needs_unit: [`Choose the unit of “${column}”.`, `「${column}」の単位を選んでください。`],
     unknown_unit: [`The unit in “${column}” isn't one OCEAN knows, so this column isn't used.`, `「${column}」の単位に対応していないため、この列は使用されません。`],

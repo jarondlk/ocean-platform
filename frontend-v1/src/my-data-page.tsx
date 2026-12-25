@@ -218,12 +218,12 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
       <p className="md-muted">{!complete ? ctd ? say(locale, "Add the file to finish.", "ファイルを追加すると完了できます。") : say(locale, "Add both files to finish.", "両方のファイルを追加すると完了できます。") : errors.length ? say(locale, "Fix the problems above to finish.", "上の問題を修正すると完了できます。")
         : ctd ? say(locale, "The file is ready to save. By saving, you confirm the units above.", "ファイルを保存できます。保存すると、上の単位を確認したことになります。") : say(locale, "The files are ready to save.", "ファイルを保存できます。")}</p>
       <button type="button" className="button primary" disabled={!data.report.ok || !!busy} onClick={() => void run("status", () => client.update(id, { status: "ready", ...(data.token ? { token: data.token } : {}), ...(unsaved.current ? { details: unsaved.current } : {}) }))}>{say(locale, "Save dataset", "データセットを保存")}</button></section>}
-    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so it isn't used on any page." : ctd ? "This dataset is in use: its casts are shown below. CTD data can't be used in Ask OCEAN yet." : "This dataset is in use: open or compare your sites below, or switch on “Also show my data” on a species page.",
-      data.status === "off" ? "このデータセットはオフのため、どのページでも使用されません。" : ctd ? "このデータセットは使用中です。観測値は下に表示されます。CTDデータは、まだ「OCEANに質問」では使用できません。" : "このデータセットは使用中です。下の一覧から地点を開いたり比較したりできます。種のページでは「自分のデータも表示」をオンにしてください。")}</p>
+    {!draft && <section className="md-panel md-finish"><p className="md-muted">{say(locale, data.status === "off" ? "This dataset is off, so it isn't used on any page." : ctd ? "This dataset is in use: its casts are shown below." : "This dataset is in use: open or compare your sites below, or switch on “Also show my data” on a species page.",
+      data.status === "off" ? "このデータセットはオフのため、どのページでも使用されません。" : ctd ? "このデータセットは使用中です。観測値は下に表示されます。" : "このデータセットは使用中です。下の一覧から地点を開いたり比較したりできます。種のページでは「自分のデータも表示」をオンにしてください。")}</p>
       <button type="button" className="button secondary" disabled={!!busy} onClick={() => void run("status", () => client.update(id, { status: data.status === "off" ? "ready" : "off" }))}>{data.status === "off" ? say(locale, "Turn on", "オンにする") : say(locale, "Turn off", "オフにする")}</button></section>}
     {failed("status")}
     {data.status === "ready" && ctd && <CastPanel key={`casts-${data.id}:${data.version}`} id={data.id} locale={locale} client={client} lost={lost} />}
-    {data.status === "ready" && !ctd && onAsk && <ChatUse data={data} locale={locale} busy={!!busy} failure={failed("chat")} onChange={(chat) => void run("chat", () => client.update(id, { chat }))} onAsk={onAsk} />}
+    {data.status === "ready" && onAsk && <ChatUse data={data} locale={locale} busy={!!busy} failure={failed("chat")} onChange={(chat) => void run("chat", () => client.update(id, { chat }))} onAsk={onAsk} />}
     {data.status === "ready" && !ctd && !!data.report.summary.with_coordinates && <SatelliteUse key={`satellite-${data.id}:${data.version}`} data={data} locale={locale} client={client} lost={lost} onChange={(satellite) => setData(now => now && { ...now, satellite })} />}
     {data.status === "ready" && !ctd && !!data.sites?.length && <Sites data={data} locale={locale} />}
     <section className="md-delete">{confirming ? <div className="md-notice is-error" role="alertdialog" aria-label={say(locale, "Delete this dataset?", "このデータセットを削除しますか？")}>
@@ -237,13 +237,16 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
 
 /** Whether Ask OCEAN may use this dataset. Off until the person turns it on, knowing what is sent where. */
 export function ChatUse({ data, locale, busy, failure, onChange, onAsk }: { data: Dataset; locale: Locale; busy: boolean; failure: ReactNode; onChange: (chat: boolean) => void; onAsk: (question: string) => void }) {
+  const ctd = data.kind === "ctd";
   return <section className="md-panel" aria-labelledby="md-chat"><h2 id="md-chat">{say(locale, "Ask OCEAN", "OCEANに質問")}</h2>
     {data.chat ? <><p>{say(locale, "Ask OCEAN can use this dataset. Answers say which numbers are yours and which are OCEAN's.", "「OCEANに質問」でこのデータセットを使用できます。回答では、自分のデータとOCEANのデータを区別して示します。")}</p>
-      <div className="md-actions"><button type="button" className="button primary" disabled={busy} onClick={() => onAsk(say(locale, `What did my dataset “${data.name}” find, and how does it compare with OCEAN's sites nearby?`, `自分のデータセット「${data.name}」では何が見つかりましたか？近くのOCEANの地点と比べてどうですか？`))}>{say(locale, "Ask about this data", "このデータについて質問")}</button>
+      <div className="md-actions"><button type="button" className="button primary" disabled={busy} onClick={() => onAsk(ctd ? say(locale, `What do the casts in my dataset “${data.name}” show, and how do they compare with OCEAN's CTD casts?`, `自分のデータセット「${data.name}」のCTD観測から何がわかりますか？OCEANのCTD観測と比べてどうですか？`) : say(locale, `What did my dataset “${data.name}” find, and how does it compare with OCEAN's sites nearby?`, `自分のデータセット「${data.name}」では何が見つかりましたか？近くのOCEANの地点と比べてどうですか？`))}>{say(locale, "Ask about this data", "このデータについて質問")}</button>
         <button type="button" className="button secondary" disabled={busy} onClick={() => onChange(false)}>{say(locale, "Stop using it in chat", "チャットでの使用をやめる")}</button></div></>
       : <><p>{say(locale, "Ask OCEAN doesn't use this dataset. If you allow it, you can ask questions about your own results.", "「OCEANに質問」ではこのデータセットを使用していません。許可すると、自分の結果について質問できます。")}</p>
         <button type="button" className="button secondary" disabled={busy} onClick={() => onChange(true)}>{say(locale, "Allow in Ask OCEAN", "「OCEANに質問」での使用を許可")}</button></>}
-    <p className="md-muted">{say(locale,
+    <p className="md-muted">{ctd ? say(locale,
+      "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your stations and cast names, dates, coordinates, depths, measurements with their units, and the method you described. “Measured by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
+      "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、観測点名、観測（キャスト）の名前、日付、座標、水深、測定値とその単位、記入した方法です。「観測者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。") : say(locale,
       "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites, dates, coordinates, water measurements, species and read counts, and the method you described. “Collected by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
       "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点、日付、座標、水質の測定値、種名、リード数、記入した分析方法です。「採取者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。")}</p>
     {failure}
