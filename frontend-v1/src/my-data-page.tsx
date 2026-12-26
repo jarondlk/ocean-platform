@@ -363,20 +363,19 @@ export function UnitTable({ rows, locale, busy, onUnit }: { rows?: Measurement[]
           <option value="">{say(locale, "Not chosen", "未選択")}</option>{m.options?.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select>}</td></tr>)}</tbody></table></div></div>;
 }
 /** Which of the person's columns holds what, for names OCEAN doesn't know or reads wrongly. Open while a column is missing. */
-export function ColumnTable({ report, chosen, locale, busy, onColumns }: { report: Report; chosen?: boolean; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
+export function ColumnTable({ report, chosen, locale, busy, onColumns }: { report: Report; chosen?: Role[]; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
   const files = ALL_ROLES.flatMap(role => { const columns = report.columns?.[role]; return columns?.names.length ? [{ role, ...columns }] : []; });
   const missing = report.problems.some(p => p.code === "missing_column" || p.code === "chosen_column_gone");
   const [open, setOpen] = useState<boolean | null>(null); // null: the person hasn't opened or closed it
   if (!files.length) return null;
-  const reset = () => onColumns(Object.fromEntries(files.map(({ role, fields }) => [role, Object.fromEntries(fields.map(field => [field, null]))])));
   return <details className="md-columns" open={open ?? missing}><summary onClick={(event) => { event.preventDefault(); setOpen(!(open ?? missing)); }}>{say(locale, "Columns", "列の対応")}</summary><div className="md-units">
     <p>{say(locale, "If OCEAN missed a column or read the wrong one, choose the right column here. Your file isn't changed.", "OCEANが認識できなかった列や、誤って読み取った列がある場合は、ここで正しい列を選んでください。ファイルは変更されません。")}</p>
     {files.map(({ role, names, fields, read }) => <div key={role} className="md-table"><table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
       <tbody>{fields.map(field => { const needed = report.problems.some(p => p.code === "missing_column" && p.file === role && p.column === field);
         return <tr key={field}><td>{fieldName(field, locale)}{fieldName(field, locale).toLowerCase() !== field && <small> ({field})</small>}{needed && <small>{say(locale, " needed", "（必須）")}</small>}</td>
           <td><select aria-label={say(locale, `Column for ${fieldName(field, locale)} in ${roleName(role, locale)}`, `${roleName(role, locale)}：${fieldName(field, locale)}の列`)} className={needed ? "is-open" : undefined} value={read[field] ?? ""} disabled={busy} onChange={(event) => { setOpen(true); onColumns({ [role]: { [field]: event.target.value } }); }}>
-            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}</select></td></tr>; })}</tbody></table></div>)}
-    {chosen && <div><button type="button" className="text-button" disabled={busy} onClick={reset}>{say(locale, "Undo my column choices", "列の選択を元に戻す")}</button></div>}
+            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}</select></td></tr>; })}</tbody></table>
+      {chosen?.includes(role) && <button type="button" className="text-button" disabled={busy} onClick={() => onColumns({ [role]: Object.fromEntries(fields.map(field => [field, null])) })}>{say(locale, "Undo my choices", "選択を元に戻す")}<span className="md-sr"> {roleName(role, locale)}</span></button>}</div>)}
   </div></details>;
 }
 /** Where the file puts each site, so that a wrong coordinate is seen. The list says the same without the map. */

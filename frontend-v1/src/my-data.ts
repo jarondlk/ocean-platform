@@ -31,14 +31,14 @@ export type NameAnswers = Record<string, string | null>;
 export type OwnSiteRow = { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null };
 /** A site found by the check, with the middle of the coordinates written for it. */
 export type CheckedSite = { key?: string; site: string; samples: number; lat?: number | null; lon?: number | null };
-export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; /** Whether the person chose any column. */ columns_chosen?: boolean; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
+export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; /** The files the person chose columns for. */ columns_chosen?: Role[]; report: Report; files: StoredFile[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 /** What the person can choose in one file: its column names, what OCEAN looks for, and which column is read as what. */
 export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string> };
 /** The person's choices: "" for "not in this file", null for what OCEAN recognises by itself. */
 export type ColumnChoices = Partial<Record<Role, Record<string, string | null>>>;
 export type Report = { ok: boolean; problems: Problem[]; summary: Summary; columns?: Partial<Record<Role, FileColumns>> };
-export type Replacement = { token?: string; columns_chosen?: boolean; files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
+export type Replacement = { token?: string; columns_chosen?: Role[]; files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
 export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
@@ -138,7 +138,7 @@ export const measurementName = (name: string, locale: Locale) => MEASURED[name]?
 const n = (count: number, one: string, many: string) => count === 1 ? one : many.replace("#", count.toLocaleString("en"));
 /** One problem from the check, in plain words. An unknown code still says something useful. */
 export function problemText(problem: Problem, locale: Locale): string {
-  const { code, count, column = "" } = problem, to = measurementName(problem.to ?? "", locale), c = count.toLocaleString("en");
+  const { code, count, column = "" } = problem, to = measurementName(problem.to ?? "", locale), c = count.toLocaleString("en"), field = fieldName(problem.to ?? "", locale);
   const rows = n(count, "1 row", "# rows");
   const text: Record<string, [string, string]> = {
     missing_file: ["This file hasn't been added yet.", "このファイルはまだ追加されていません。"],
@@ -164,7 +164,7 @@ export function problemText(problem: Problem, locale: Locale): string {
     too_many_columns: ["This file has too many columns: up to 60, or 3,000 when each sample or species has its own column.", "列が多すぎます。上限は60列、試料または種ごとに列がある表では3,000列です。"],
     missing_column: [`The column “${column}” is missing.`, `「${column}」列がありません。`],
     duplicate_column: [`The column “${column}” appears more than once.`, `「${column}」列が重複しています。`],
-    chosen_column_gone: [`You chose “${column}” for ${to}, but this file has no such column.`, `${to}に選んだ「${column}」列は、このファイルにありません。`],
+    chosen_column_gone: [`You chose “${column}” for “${field}”, but this file has no such column.`, `「${field}」に選んだ「${column}」列は、このファイルにありません。`],
     ignored_column: [`The column “${column}” isn't used.`, `「${column}」列は使用されません。`],
     extra_cells: [`${rows} with more cells than there are column names.`, `列名より多くのセルがある行：${c}行`],
     empty_value: [`“${column}” is empty in ${rows}.`, `「${column}」が空の行：${c}行`],
