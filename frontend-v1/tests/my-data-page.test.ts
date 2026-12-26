@@ -86,6 +86,15 @@ test("columns can be chosen: open while one is missing, with every column of the
   for (const columns of [undefined, {}]) assert.equal(render(page.ColumnTable, { report: { ...report, columns }, locale: "en", busy: false, onColumns() {} }), "");
 });
 
+test("a sheet can be chosen only when a workbook has several", () => {
+  const draw = (sheets: object | undefined, locale = "en") => render(page.SheetChoice, { report: { ok: false, summary: {}, problems: [], sheets }, locale, busy: false, onColumns() {} });
+  const open = draw({ samples: { names: ["Water", "Fish"], read: null } });
+  assert.match(open, /Excel sheet for Samples/); assert.match(open, /<option value="" selected="">Choose a sheet/); assert.match(open, /class="is-open"/); assert.equal(open.match(/<option/g)?.length, 3);
+  const read = draw({ samples: { names: ["Water", "Fish"], read: "Fish" } }, "ja");
+  assert.match(read, /<option value="Fish" selected="">/); assert.doesNotMatch(read, /シートを選択|is-open/); assert.match(read, /Excelシート/);
+  assert.equal(draw(undefined), ""); assert.equal(draw({}), "");
+});
+
 test("the list mentions space and drafts only when they matter", () => {
   const state = (datasets: number, bytes: number, ...status: string[]) => ({ usage: { datasets, bytes }, limits: { datasets: 20, bytes: 50 * 1024 * 1024, draft_days: 7 }, datasets: status.map(s => ({ status: s })) });
   const usage = (value: object, locale = "en") => render(page.Usage, { state: value, locale });
