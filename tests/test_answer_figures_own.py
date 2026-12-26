@@ -24,6 +24,17 @@ def test_detections_by_month_name_their_dataset(mine):  # noqa: F811
             {"key": "6", "samples": 4, "detected": 3}, {"key": "7", "samples": 2, "detected": 1}]}}]
 
 
+def test_the_ranking_of_their_own_taxa_names_the_dataset_and_can_be_saved(mine, client):  # noqa: F811
+    (found,) = ask(mine, "my_detection_frequency", years=[2024, 2023], months=[6, 7], date_to="2030-01-01")
+    counts = mine.my_detection_frequency()["datasets"][0]
+    assert found["dataset"] == "Survey" and found["figure"]["samples"] == counts["samples_examined"] == 6
+    assert [(t["taxon"], t["detected"]) for t in found["figure"]["taxa"]] == [(r["taxon"], r["samples_with_taxon"]) for r in counts["top_taxa"]]
+    assert ask(mine, "my_detection_frequency", group_by="month") == []
+    http, _ = client
+    assert save_post(http, "save", with_figures([found, found["figure"]])).status_code == 200
+    assert save_post(http, "save", with_figures([{**found["figure"], "taxa": found["figure"]["taxa"][:1]}])).status_code == 422
+
+
 def test_sites_become_a_map_with_the_persons_own_names(mine):  # noqa: F811
     (found,) = ask(mine, "my_detection_frequency", taxon=ANCHOVY, group_by="site")
     assert {p["label"]: (p["lat"], p["lon"], p["samples"], p["detected"]) for p in found["figure"]["points"]} == {

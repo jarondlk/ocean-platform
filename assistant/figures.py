@@ -6,9 +6,10 @@ are data only (no text from the model); the browser draws and labels them.
 
 Kinds:
   share  share of samples with a taxon per year, month, season or SST half
+  top    the taxa found in the most samples, with the number of samples examined
   map    eDNA sampling points (samples, or samples with a taxon by site)
   sst    monthly or yearly mean satellite SST for a named area
-  own    a figure from one of the person's own datasets, with its name: share, map,
+  own    a figure from one of the person's own datasets, with its name: share, top, map,
          compare (one of their sites beside OCEAN's nearby samples, as two separate shares), or
          ctd (one measurement of their casts by depth or month: mean, lowest and highest).
          A kind of its own, so a page that doesn't know it draws nothing rather than showing
@@ -18,12 +19,16 @@ from __future__ import annotations
 
 import math
 
+import pandas as pd
+
 from assistant.edna_pages import site_id
 from assistant.own_data import SOURCE_PREFIX, OwnDataset, OwnTools
+from assistant.places import match_area
 
 MAX_FIGURES = 3
 MAX_COLUMNS = 60
 MAX_POINTS = 150
+MAX_TAXA = 10
 SHARE_GROUPS = ("year", "month", "season")
 
 
@@ -63,6 +68,36 @@ def _share(args: dict, result: dict) -> dict | None:
     if len(columns) < 2:
         return None
     return {"kind": "share", "by": by, "taxon": str(result["taxon"])[:160], "columns": columns[:MAX_COLUMNS]}
+
+
+def _period(args: dict) -> dict:
+    """The dates the samples were chosen by, so two rankings of different periods can be told apart."""
+    period = {}
+    for key, low, high in (("years", 1900, 2100), ("months", 1, 12)):
+        if args.get(key):
+            period[key] = sorted({int(v) for v in args[key] if low <= int(v) <= high})[:30]
+    for key in ("date_from", "date_to"):
+        if args.get(key):
+            period[key] = pd.Timestamp(args[key]).strftime("%Y-%m-%d")
+    return period
+
+
+def _top(args: dict, result: dict) -> dict | None:
+    """The ranking itself; split by year, month or place it is a different question, which one chart can't show."""
+    samples = _int(result.get("samples_examined"))
+    if args.get("group_by") or not samples:
+        return None
+    taxa = []
+    for row in result.get("top_taxa") or []:
+        detected = _int(row.get("samples_with_taxon"))
+        if row.get("taxon") and detected and detected <= samples:
+            rank = row.get("rank")
+            taxa.append({"taxon": str(row["taxon"])[:160], "rank": rank[:20] if isinstance(rank, str) else None, "detected": detected})
+    if len(taxa) < 2:
+        return None
+    place = str(args.get("place") or "").strip()
+    area = match_area(place) if place else None  # the area the samples were chosen by, under OCEAN's name for it
+    return {"kind": "top", "place": (area[0] if area else place)[:80] or None, "samples": samples, "taxa": taxa[:MAX_TAXA], **_period(args)}
 
 
 def _sst_split(result: dict) -> dict | None:
@@ -134,6 +169,8 @@ def build(name: str, args: dict, result, data) -> dict | None:
         return None
     try:
         if name == "detection_frequency":
+            if "top_taxa" in result:
+                return _top(args, result)
             return _site_map(result, data) if args.get("group_by") == "site" else _share(args, result)
         if name == "compare_by_sst":
             return _sst_split(result)
@@ -196,6 +233,9 @@ def _own_ctd(row: dict) -> dict | None:
 
 def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
     if name == "my_detection_frequency":
+        if "top_taxa" in row:
+            top = _top(args, row)
+            return top and {"figure": top}
         if not row.get("matched_as"):  # a name the dataset doesn't have: no chart of zeros
             return None
         if args.get("group_by") == "site":

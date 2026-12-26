@@ -2,7 +2,7 @@
 /** Small charts shared by the eDNA pages and chat answers. Plain HTML and SVG; each chart also carries its numbers as a screen-reader table. */
 import type { ReactNode } from "react";
 import type { Locale } from "./model";
-import { number, percent, say } from "./edna-model";
+import { number, percent, rankLabel, say } from "./edna-model";
 import "./edna.css";
 
 export type ShareColumn = { key: string; label: string; samples: number; detected: number; share: number | null; /** From the person's own data: drawn in its colour. */ own?: boolean };
@@ -26,6 +26,26 @@ export function ShareColumns({ columns, title, locale }: { columns: ShareColumn[
     <figcaption>{title}{say(locale, ". n = samples examined.", "。n = 調べたサンプル数。")}</figcaption>
     <DataTable caption={title} head={[say(locale, "Group", "区分"), say(locale, "Samples", "サンプル"), say(locale, "With detection", "検出あり"), say(locale, "Share", "割合")]}
       rows={columns.map((c) => [c.label, number(c.samples, locale), number(c.detected, locale), percent(c.share, locale)])} />
+  </figure>;
+}
+
+/** Taxa by the share of samples they were found in, one row each. The full track is every sample examined, so bars never look larger than their share. */
+export function TaxonBars({ rows, samples, title, locale, own = false }: { rows: { taxon: string; rank?: string | null; detected: number }[]; samples: number; title: string; locale: Locale; own?: boolean }) {
+  // Names of families and higher groups are set upright, genus and species in italics.
+  const name = (r: { taxon: string; rank?: string | null }) => <><span className={r.rank && !["species", "genus"].includes(r.rank) ? undefined : "ep-sci"}>{r.taxon}</span>{r.rank && r.rank !== "species" && <span className="ep-rank">{rankLabel(r.rank, locale)}</span>}</>;
+  return <figure className="ec-figure">
+    <h3 className="ec-title">{title}</h3>
+    <div className={own ? "ec-bars ec-own" : "ec-bars"} aria-hidden="true">
+      {rows.map((r) => <div key={r.taxon} className="ec-bar" title={say(locale, `${r.taxon}: ${r.detected} of ${samples} samples (${percent(r.detected / samples, locale)})`, `${r.taxon}：${samples} サンプル中 ${r.detected}（${percent(r.detected / samples, locale)}）`)}>
+        <span className="ec-bar-name">{name(r)}</span>
+        <span className="ec-bar-track"><span style={{ width: `${r.detected / samples * 100}%` }} /></span>
+        <span className="ec-bar-value">{percent(r.detected / samples, locale)}</span>
+        <span className="ec-bar-n">{number(r.detected, locale)}/{number(samples, locale)}</span>
+      </div>)}
+    </div>
+    <figcaption>{say(locale, `Share of the ${number(samples, locale)} samples examined. A detection doesn't show how many fish there were.`, `調べた${number(samples, locale)}サンプルに占める割合。検出は魚の数を示すものではありません。`)}</figcaption>
+    <DataTable caption={title} head={[say(locale, "Taxon", "分類群"), say(locale, "Samples", "サンプル"), say(locale, "With detection", "検出あり"), say(locale, "Share", "割合")]}
+      rows={rows.map((r) => [name(r), number(samples, locale), number(r.detected, locale), percent(r.detected / samples, locale)])} />
   </figure>;
 }
 
