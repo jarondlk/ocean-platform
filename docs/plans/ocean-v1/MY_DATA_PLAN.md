@@ -360,13 +360,14 @@ other programs, **not yet with a file saved by Excel itself or a user's real one
 - *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
   it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
 
-**Choosing columns by hand, built 2026-12-26, not deployed.** Where OCEAN doesn't recognise a column name, or reads the wrong column, the person
+**Choosing columns by hand, built 2026-12-26, on the dev site and not yet live.** Where OCEAN doesn't recognise a column name, or reads the wrong column, the person
 chooses the right one under "Columns" in the check instead of renaming it in the file. The list opens by itself while a needed column is missing.
 
-- *A choice comes before any name OCEAN knows.* A column holds one thing only; "Not in this file" leaves a column out; one button undoes every choice.
+- *A choice comes before any name OCEAN knows.* A column holds one thing only; "Not in this file" leaves a column out; each file has a button that undoes its own choices.
 - *Units stay the person's answer.* A chosen column whose name states no fitting unit is asked for one, and another column for a measurement loses the unit chosen before.
 - *Kept with the dataset* (`columns` in its details, no database change) and handed to everything that reads the files: pages, charts, satellite temperature and Ask OCEAN.
-  A saved dataset's choices change only together with its files, as the time zone and the units do. A chosen column that a new file no longer has is pointed out.
+  A saved dataset's choices change only together with its files, as the time zone and the units do. A chosen column that a new file no longer has is pointed out,
+  and the choice is dropped once that file is used.
 - *Not offered* for tables with more than 60 columns, whose columns are samples or species, nor for a column without a name.
 - *Going back:* `RULES` was raised to 5, so an older API checks such a dataset again without the choices, finds the columns missing and leaves it out. The files are kept,
   but changing its details there drops the choices.
