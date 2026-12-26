@@ -36,6 +36,7 @@
 .md pre code { padding: 0; background: none; white-space: pre; overflow-wrap: normal; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .md-table { overflow-x: auto; margin: 0 0 12px; max-width: 100%; }
+.md .md-table { max-height: none; } /* an answer's table is shown whole; My data limits the height of its own */
 .md-table table { border-collapse: collapse; font-size: 13px; min-width: 100%; }
 .md-table th, .md-table td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 .md-table th { font-weight: 600; color: var(--muted); font-size: 12px; }

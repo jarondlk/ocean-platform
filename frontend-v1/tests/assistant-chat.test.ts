@@ -54,6 +54,32 @@ test("stream reader splits events across chunk boundaries", async () => {
   const events = []; for await (const event of chat.readEvents(body)) events.push(event);
   assert.deepEqual(events.map((e: any) => e.type), ["tool", "text", "done"]); assert.equal(events[1].delta, "日本");
 });
+test("a reply cut off before its end says so, even when part of it had arrived", () => {
+  const tools = [{ name: "find_places", args: {} }];
+  for (const [locale, said] of [["en", "The answer stopped before it was finished."], ["ja", "回答が途中で止まりました。"]]) {
+    for (const text of ["", "Detected in 17 of"]) {
+      const ended = chat.endReply({ role: "assistant", text, tools, status: "streaming" }, locale);
+      assert.equal(ended.status, "error"); assert(ended.text.startsWith(said)); assert.deepEqual(ended.tools, tools);
+    }
+    const blank = renderToStaticMarkup(React.createElement(chat.ReplyText, { message: { role: "assistant", text: "", status: "error" }, locale }));
+    assert(blank.includes(said));
+  }
+  const done = { role: "assistant", text: "Whole.", status: "done" };
+  assert.equal(chat.endReply(done, "en"), done);
+});
+
+test("what went wrong with a reply is written once", () => {
+  const show = (message: object) => renderToStaticMarkup(React.createElement(chat.ReplyText, { message, locale: "en", waiting: "Wait" }));
+  assert.equal(show({ role: "assistant", text: "Stopped.", status: "error" }).split("Stopped.").length, 2);
+  assert.equal(show({ role: "assistant", text: "", status: "streaming" }), "Wait");
+  assert.equal(show({ role: "assistant", text: "Hi", status: "streaming" }), '<div class="md"><p>Hi</p></div>');
+});
+
+test("the height limit of My data's tables does not reach an answer's table", () => {
+  const css = readFileSync(new URL("../src/assistant-chat.css", import.meta.url), "utf8");
+  assert.match(css, /\.md \.md-table \{ max-height: none; \}/);
+});
+
 test("every assistant tool has a plain label in both languages", () => {
   const tools = /TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/tools.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
   const own = [...readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8").matchAll(/(?:EDNA_TOOLS|CTD_TOOLS|OWN_TOOL_NAMES) = \(([^)]+)\)/g)].map(m => m[1]).join().match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
