@@ -23,6 +23,16 @@ const store = load("chat-store.ts");
 const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./my-data": myData, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
+test("a code block keeps its lines and spaces, also while it is still arriving", () => {
+  const drawing = "Month  Share\n\nJan    0% |\nAug  100% |█████";
+  assert.equal(html("Before\n```text\n" + drawing + "\n```\nAfter **it**"),
+    `<div class="md"><p>Before</p><pre tabindex="0"><code>${drawing}</code></pre><p>After <strong>it</strong></p></div>`);
+  assert.equal(html("~~~\n# a\n| b |\n- <i>c</i>"), '<div class="md"><pre tabindex="0"><code># a\n| b |\n- &lt;i&gt;c&lt;/i&gt;</code></pre></div>');
+  assert.equal(html("- one\n  ```\n  a\n    b\n  ```\n- two"), '<div class="md"><ul><li>one</li></ul><pre tabindex="0"><code>a\n  b</code></pre><ul><li>two</li></ul></div>');
+  assert.equal(html("```"), '<div class="md"></div>');
+  assert.equal(html("```one line``` stays text").includes("<pre"), false);
+});
+
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
   const out = html("**216** sites <img src=x onerror=alert(1)>\n\n| Taxon | Samples |\n| --- | --- |\n| *Sebastes* | 106 of 120 |\n\n- one\n- two\n\n1. first");
   assert.match(out, /<strong>216<\/strong>/); assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.doesNotMatch(out, /<img/);
