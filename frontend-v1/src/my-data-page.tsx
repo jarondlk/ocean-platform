@@ -199,10 +199,10 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
       {name === null && <button type="button" className="text-button" onClick={() => setName(data.name)}>{say(locale, "Rename", "名前を変更")}</button>}</header>
     {failed("name")}
     <section className="md-panel" aria-labelledby="md-files"><h2 id="md-files">{say(locale, "Files", "ファイル")}</h2>
-      {draft && ctd && <p className="md-muted">{say(locale, "Excel (.xlsx), CSV or tab-separated text, up to 10 MB, one table per file and one row per depth. Use the template or your own table. Each cast needs a cast_id, a station, a date and depths.",
-        "Excel（.xlsx）、CSVまたはタブ区切りテキスト、10 MBまで。1ファイルに表は1つ、水深ごとに1行です。テンプレートのほか、お手持ちの表も使えます。観測ごとにcast_id、観測点、日付、水深が必要です。")}</p>}
-      {draft && !ctd && <p className="md-muted">{say(locale, "Excel (.xlsx), CSV or tab-separated text, up to 10 MB each, one table per file. Use the templates or your own tables. List every water sample, including those where nothing was detected.",
-        "Excel（.xlsx）、CSVまたはタブ区切りテキスト、各10 MBまで。1ファイルに表は1つです。テンプレートのほか、お手持ちの表も使えます。検出がなかった試料も含め、すべての試料を記載してください。")}</p>}
+      {draft && ctd && <p className="md-muted">{say(locale, "Excel (.xlsx), CSV or tab-separated text, up to 10 MB, one row per depth. Use the template or your own table. Each cast needs a cast_id, a station, a date and depths.",
+        "Excel（.xlsx）、CSVまたはタブ区切りテキスト、10 MBまで。水深ごとに1行です。テンプレートのほか、お手持ちの表も使えます。観測ごとにcast_id、観測点、日付、水深が必要です。")}</p>}
+      {draft && !ctd && <p className="md-muted">{say(locale, "Excel (.xlsx), CSV or tab-separated text, up to 10 MB each. Use the templates or your own tables. If both are in one Excel file, choose that file for each. List every water sample, including those where nothing was detected.",
+        "Excel（.xlsx）、CSVまたはタブ区切りテキスト、各10 MBまで。テンプレートのほか、お手持ちの表も使えます。両方の表が1つのExcelファイルにある場合は、それぞれに同じファイルを選んでください。検出がなかった試料も含め、すべての試料を記載してください。")}</p>}
       {roles.map(role => { const file = data.files.find(f => f.role === role);
         return <div key={role} className="md-file"><div><strong>{roleName(role, locale)}</strong>
           <small>{file ? `${file.filename} · ${fileSize(file.bytes)}` : role === "samples" ? say(locale, "One row per water sample", "試料ごとに1行") : role === "profiles" ? say(locale, "One row per depth", "水深ごとに1行") : say(locale, "Species and read counts for each sample", "試料ごとの種とリード数")}</small></div>
@@ -217,6 +217,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
       onUse={() => void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
     {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} />
       {!ctd && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
+      {draft && <SheetChoice report={data.report} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}
       {draft && <ColumnTable report={data.report} chosen={data.columns_chosen} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}{failed("columns")}
       <UnitTable rows={data.report.summary.measurements} locale={locale} busy={!!busy} onUnit={draft ? (name, unit) => void run("units", () => client.update(id, { units: { [name]: unit } })) : undefined} />{failed("units")}<SiteMap kind={data.kind} sites={data.sites} locale={locale} /></section>}
     {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
@@ -321,7 +322,7 @@ export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, 
     <label className="md-field"><span>{zoneLabel(data.kind, locale)}</span>
       <select value={waiting.time_zone ?? ""} disabled={!!busy} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
         <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
-    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} />{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
+    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} />{onColumns && <SheetChoice report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
     <p className="md-muted">{say(locale, "The files they replace are deleted from OCEAN: download them first if you need them. " + (data.kind === "ctd" ? "Your details and settings stay" : "Your name choices, details and settings stay"), "差し替えた元のファイルはOCEANから削除されます。必要な場合は先にダウンロードしてください。" + (data.kind === "ctd" ? "詳細と設定はそのまま残ります" : "種名の選択、詳細、設定はそのまま残ります"))}
       {data.chat ? say(locale, ", so Ask OCEAN will use the new files", "。「OCEANに質問」では新しいファイルが使用されます") : ""}{say(locale, ".", "。")}
       {data.satellite && say(locale, " Satellite temperatures stay for samples whose place and date are the same.", "衛星海面水温は、場所と日付が同じ試料の分だけ残ります。")}</p>
@@ -364,6 +365,13 @@ export function UnitTable({ rows, locale, busy, onUnit }: { rows?: Measurement[]
       <tbody>{measured.map(m => <tr key={m.name}><td>{m.column}</td><td>{measurementName(m.name, locale)}</td><td>{m.stated || !onUnit ? <>{m.unit}{m.stated && onUnit && <small>{say(locale, " from the column name", "（列名より）")}</small>}</>
         : <select aria-label={say(locale, `Unit of ${m.column}`, `${m.column}の単位`)} className={m.unit === null ? "is-open" : undefined} value={m.unit ?? ""} disabled={busy} onChange={(event) => onUnit(m.name, event.target.value || null)}>
           <option value="">{say(locale, "Not chosen", "未選択")}</option>{m.options?.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select>}</td></tr>)}</tbody></table></div></div>;
+}
+/** Which sheet of an Excel file holds the table, when more than one has something in it. OCEAN never picks one. */
+export function SheetChoice({ report, locale, busy, onColumns }: { report: Report; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
+  return <>{ALL_ROLES.map(role => { const sheets = report.sheets?.[role];
+    return !!sheets?.names.length && <label key={role} className="md-field"><span>{say(locale, `Excel sheet for ${roleName(role, locale)}`, `${roleName(role, locale)}のExcelシート`)}</span>
+      <select className={sheets.read === null ? "is-open" : undefined} value={sheets.read ?? ""} disabled={busy} onChange={(event) => { if (event.target.value) onColumns({ [role]: { sheet: event.target.value } }); }}>
+        {sheets.read === null && <option value="">{say(locale, "Choose a sheet", "シートを選択")}</option>}{sheets.names.map(name => <option key={name} value={name}>{name}</option>)}</select></label>; })}</>;
 }
 /** Which of the person's columns holds what, for names OCEAN doesn't know or reads wrongly. Open while a column is missing. */
 export function ColumnTable({ report, chosen, locale, busy, onColumns }: { report: Report; chosen?: Role[]; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {

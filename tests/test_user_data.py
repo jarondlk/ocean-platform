@@ -34,7 +34,7 @@ def test_a_clean_dataset_is_summarised():
     report = run()
     assert report == {"rules": RULES, "ok": True, "problems": [], "summary": {"samples": 2, "sites": 1, "controls": 0, "with_coordinates": 2,
         "first": "2024-06-01", "last": "2024-07-01", "detections": 1, "taxa": 1, "reads": 12, "samples_without_detections": 1},
-        "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]], "places": [[38.3, 141.5]], "columns": report["columns"]}
+        "names": [["Engraulis japonicus", 1]], "sites": [["Bay", 2]], "places": [[38.3, 141.5]], "columns": report["columns"], "sheets": {}}
     assert report["columns"]["detections"] == {"names": ["sample_id", "taxon", "reads"], "fields": ["sample_id", "taxon", "reads"],
                                                "read": {"sample_id": "sample_id", "taxon": "taxon", "reads": "reads"}}
 

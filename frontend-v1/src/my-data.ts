@@ -35,9 +35,11 @@ export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | 
 export type StoredFile = { role: Role; filename: string; bytes: number };
 /** What the person can choose in one file: its column names, what OCEAN looks for, and which column is read as what. */
 export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string> };
-/** The person's choices: "" for "not in this file", null for what OCEAN recognises by itself. */
+/** The sheets of an Excel file with something in them, when there are several, and the one read. */
+export type FileSheets = { names: string[]; read: string | null };
+/** The person's choices, with the sheet under "sheet": "" for "not in this file", null for what OCEAN recognises by itself. */
 export type ColumnChoices = Partial<Record<Role, Record<string, string | null>>>;
-export type Report = { ok: boolean; problems: Problem[]; summary: Summary; columns?: Partial<Record<Role, FileColumns>> };
+export type Report = { ok: boolean; problems: Problem[]; summary: Summary; columns?: Partial<Record<Role, FileColumns>>; sheets?: Partial<Record<Role, FileSheets>> };
 export type Replacement = { token?: string; columns_chosen?: Role[]; files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
 export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
@@ -147,12 +149,13 @@ export function problemText(problem: Problem, locale: Locale): string {
     not_a_workbook: ["This file isn't a table OCEAN can read. Save the table as .xlsx or CSV, and choose that file.", "OCEANで読み取れる表のファイルではありません。表を.xlsxまたはCSV形式で保存し、そのファイルを選んでください。"],
     excel_too_large: ["This Excel file is too large to read. Copy only the table into a new file, or split it into smaller datasets.", "Excelファイルが大きすぎて読み取れません。表だけを新しいファイルにコピーするか、複数のデータセットに分けてください。"],
     table_too_large: ["The table in this file holds more than 10 MB of text. Split it into smaller datasets.", "このファイルの表は、文字にすると10 MBを超えます。複数のデータセットに分けてください。"],
-    several_sheets: [`More than one sheet has something in it (${to}), and OCEAN doesn't choose for you. Keep one table per file: save the sheet you need as a file of its own. Hidden sheets count too.`, `内容のあるシートが複数あります（${to}）。OCEANが自動で選ぶことはありません。1つのファイルには表を1つだけ入れ、必要なシートを別のファイルとして保存してください。非表示のシートも対象です。`],
+    several_sheets: [`More than one sheet has something in it (${problem.to}). Choose the one that holds this table.`, `内容のあるシートが複数あります（${problem.to}）。この表が入っているシートを選んでください。`],
+    read_sheet: [`Read from the sheet “${problem.to}”.`, `シート「${problem.to}」から読み取りました。`],
     formula_without_result: ["The formula in this row has no saved result. Open the file in Excel, save it, and choose it again.", "この行の数式には、計算結果が保存されていません。Excelで開いて保存し、もう一度選んでください。"],
     merged_cells: [`${n(count, "1 group", "# groups")} of merged cells in the table: only the first cell of each holds the value. Unmerge them and fill in every cell.`, `表の中に結合されたセルが${c}か所あります。値は先頭のセルにしかありません。結合を解除し、すべてのセルに値を入力してください。`],
     hidden_rows: [`${n(count, "1 hidden row was", "# hidden rows were")} read too. If you don't want ${count === 1 ? "it" : "them"}, delete ${count === 1 ? "it" : "them"} from the file.`, `非表示の行も読み取りました：${c}行。不要な場合は、ファイルから削除してください。`],
     hidden_columns: [`${n(count, "1 hidden column was", "# hidden columns were")} read too (${to}). If you don't want ${count === 1 ? "it" : "them"}, delete ${count === 1 ? "it" : "them"} from the file.`, `非表示の列も読み取りました（${to}）。不要な場合は、ファイルから削除してください。`],
-    hidden_sheet: [`The table was read from a hidden sheet, “${to}”.`, `非表示のシート「${to}」から表を読み取りました。`],
+    hidden_sheet: [`The table was read from a hidden sheet, “${problem.to}”.`, `非表示のシート「${problem.to}」から表を読み取りました。`],
     unreadable: ["This file couldn't be read as a table. Save it as .xlsx or CSV (UTF-8) and try again.", "表として読み取れませんでした。.xlsxまたはCSV（UTF-8）で保存して、もう一度お試しください。"],
     open_quote: ["A quotation mark (\") in this row is never closed, so the rows after it can't be told apart. Remove it, or close it.", "この行の引用符（\"）が閉じられていないため、以降の行を区別できません。引用符を削除するか、閉じてください。"],
     excel_error: [`“${column}” holds an Excel error instead of a value in ${rows}. Correct the cell in Excel and save again.`, `「${column}」にExcelのエラー値がある行：${c}行。Excelでセルを直して保存し直してください。`],

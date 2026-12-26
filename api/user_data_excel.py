@@ -45,9 +45,10 @@ FORMATS = {9: "0%", 10: "0.00%", 14: _DAY, 15: _DAY, 16: _MONTH_DAY, 17: _MONTH,
 class Broken(csv.Error):
     """A fault that stops the reading, with the code that explains it."""
 
-    def __init__(self, code, row=None, to=None):
+    def __init__(self, code, row=None, to=None, sheets=()):
         super().__init__(code)
         self.code, self.row, self.to = code, row, to
+        self.sheets, self.sheet = sheets, None  # the names to choose from, and the one being read
 
 
 @contextmanager
@@ -283,6 +284,7 @@ class Sheet:
         self.name, self.hidden = name, hidden
         self.hidden_rows, self.hidden_columns = [], set()  # with something in them
         self.merged = []  # (first row, last row, first column, reference)
+        self.sheets = []  # the names to choose from, when more than one has something in it
         self.last = 0  # the last row with something in it
         self.rows = self._read(book, part)
 
@@ -452,22 +454,31 @@ class _Book:
                 self.sheets.append(Sheet(self, part, name, hidden))
 
 
-def open_sheet(content: bytes) -> Sheet | None:
-    """The only sheet with something in it, or None when all are empty. With more than one, none is picked."""
-    found, fault = [], None
+def open_sheet(content: bytes, chosen: str | None = None) -> Sheet | None:
+    """The only sheet with something in it, or None when all are empty. With more than one, the one `chosen` by its name:
+    none is picked for the person. `sheets`, on the sheet or the fault, then lists the names there are to choose from."""
+    found = []
     with _faults():
         for sheet in _Book(content).sheets:
+            fault = None
             try:
                 first = next(sheet.rows, None)
             except Broken as error:
                 if error.code != "formula_without_result":
                     raise
-                first, fault = (), error  # something is there: the fault matters only when no other sheet has anything
+                first, fault = (), error  # something is there: the fault matters only when this sheet is the one read
             if first is not None:
                 sheet.rows = chain([first], sheet.rows)
-                found.append(sheet)
-    if len(found) > 1:
-        raise Broken("several_sheets", to=", ".join(sheet.name[:40] for sheet in found[:5]) + (", …" if len(found) > 5 else ""))
+                found.append((sheet, fault))
+    if not found:
+        return None
+    names = [sheet.name for sheet, _ in found] if len(found) > 1 else []
+    picked = [one for one in found if one[0].name == chosen] if names else found
+    if len(picked) != 1:
+        raise Broken("several_sheets", to=", ".join(name[:40] for name in names[:5]) + (", …" if len(names) > 5 else ""), sheets=names)
+    (sheet, fault), = picked
+    sheet.sheets = names
     if fault:
+        fault.sheets, fault.sheet = names, sheet.name
         raise fault
-    return found[0] if found else None
+    return sheet

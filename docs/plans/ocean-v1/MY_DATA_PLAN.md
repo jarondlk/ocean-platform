@@ -63,7 +63,7 @@ A new main tab, **My data** (マイデータ), between Context Catalog and the a
 
 ### eDNA format
 
-Two tables, each a file of its own: Excel (`.xlsx`), CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
+Two tables, each a file of its own or a sheet of the same workbook: Excel (`.xlsx`), CSV or TSV (UTF-8, or Shift-JIS from Japanese Excel):
 
 - **Samples**, one row per water sample. Required: `sample_id`, `site`, `collected_at`.
   `lat`, `lon`. Optional: `water_temp_c`, `salinity`, `volume_ml`, `device`,
@@ -352,13 +352,22 @@ other programs, **not yet with a file saved by Excel itself or a user's real one
   never taken for a date. A date shown without its year or day ("6/1", "Jun-24") is refused, as Excel filled in the missing part by itself.
 - *Numbers* have at most 15 digits, as in Excel, and are not rounded to the decimals shown. A share shown as 95% stays "95%", so it is refused in a number column instead of
   counting as 0.95. A number shown as `007` or `St07` by its format is read that way.
-- *One table per file:* with something in more than one sheet, hidden ones included, the file is refused and the sheets are named. Empty sheets and charts don't count.
+- *Several sheets:* with something in more than one, hidden ones included, the person chooses the sheet (next section); until generation 127 the file was refused. Empty sheets and charts don't count.
 - *Blocks saving:* merged cells inside the table, and a formula without a saved result. *Only warns:* hidden rows, columns and sheets, which are read, as when Excel saves CSV.
 - *Refused, each with its own message:* old `.xls`, files with a password, other zip files (`.ods`, `.docx`, `.xlsb`), and damaged files.
 - *Limits,* besides those for CSV: 100 MB and 11 million tags of unpacked XML, 10 million characters in the table (as much as a CSV file may hold), 5,000 parts, 255 sheets.
 - *Speed on a laptop:* a 7 MB file with 170,000 rows of 8 columns takes 3.5 s to check, against 1.1 s as CSV, and less memory. Every page that reads the file again takes that long too.
 - *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
   it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
+
+**Choosing the Excel sheet, built 2026-12-26, not deployed yet.** Where more than one sheet has something in it, the person picks the one that holds the
+table; OCEAN never picks. One workbook can hold both eDNA tables: it is chosen for each file, with another sheet.
+
+- *Kept beside the column choices* (`columns` → file → `sheet`), so everything that reads the files reads the same sheet. No database change.
+- *Another sheet is another table:* the columns and units chosen for the one before are dropped.
+- *A new file* is read from the sheet of the same name. Without it, it is asked for again; with only one filled sheet there is nothing to ask.
+- *The sheet read* is named under "How your files were read". A formula without a saved result blocks only in the sheet that is read.
+- *Going back:* `RULES` was raised to 6, so an older API checks such a dataset again, asks for one sheet per file and leaves it out. The files are kept.
 
 **Choosing columns by hand, live since 2026-12-26 (generation 126).** Where OCEAN doesn't recognise a column name, or reads the wrong column, the person
 chooses the right one under "Columns" in the check instead of renaming it in the file. The list opens by itself while a needed column is missing.

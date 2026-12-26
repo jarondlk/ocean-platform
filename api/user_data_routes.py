@@ -30,6 +30,8 @@ time zone they change how a file is read, so a saved dataset's change only with 
 
 "columns": which of the person's columns holds what, where OCEAN doesn't recognise it or reads it wrongly:
 {file: {template column: their column, "" for none, or null for what OCEAN recognises}}. Kept as the units are.
+Beside those columns, "sheet" is the name of the sheet to read in an Excel file where several have something in them.
+Another sheet is another table: the columns and units chosen for the one before are dropped.
 
 Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
 
@@ -72,7 +74,7 @@ from api import edna_routes
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
-from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, choosable
+from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
@@ -145,8 +147,9 @@ def _known_units(units):
 
 def _known_columns(columns):
     for file, chosen in (columns or {}).items():
-        used = [name for name in chosen.values() if name]
-        if file not in REQUIRED or any(target not in choosable(file) for target in chosen) or any(len(name) > MAX_CHOICE for name in used) or len(set(used)) < len(used):
+        used = [name for target, name in chosen.items() if name and target != SHEET]
+        if (file not in REQUIRED or any(target != SHEET and target not in choosable(file) for target in chosen) or any(len(name or "") > MAX_CHOICE for name in chosen.values())
+                or len(set(used)) < len(used) or chosen.get(SHEET) == ""):
             raise ValueError("Unknown column")
     return columns
 
@@ -251,6 +254,10 @@ def _token(files, zone, units, choices) -> str:
     return hashlib.sha256(json.dumps([sorted([f.role, f.sha256] for f in files), zone, units, choices or None], sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _columns_chosen(choices) -> list[str]:
+    return sorted(file for file, chosen in (choices or {}).items() if set(chosen) - {SHEET})
+
+
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
     units, choices = details.get(UNITS), details.get(CHOICES)
@@ -262,7 +269,7 @@ def _view(row: UserDataset, files, *, full=True) -> dict:
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
-            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), units, choices), "columns_chosen": sorted(choices or {}),
+            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), units, choices), "columns_chosen": _columns_chosen(choices),
                 "sites": [{"key": _site_key(row, site["site"]), **site} for site in where],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
@@ -339,7 +346,7 @@ def _answer(session, row, user_id):
     waiting = _replacement(session, row, files)
     if waiting:
         checked = waiting.pop("checked")
-        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary", "columns")}, "columns_chosen": sorted(waiting["columns"]),
+        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary", "columns", "sheets")}, "columns_chosen": _columns_chosen(waiting["columns"]),
                    "sites": _sites(checked["sites"], checked["places"])}
     return {"dataset": {**_view(row, files), "replacement": waiting}}
 
@@ -352,10 +359,18 @@ def _with_columns(choices, change) -> dict:
     """A column chosen now is taken from what it was chosen for before."""
     kept = {file: dict(chosen) for file, chosen in (choices or {}).items()}
     for file, new in change.items():
-        used = {name for name in new.values() if name}
-        both = {**{target: name for target, name in kept.get(file, {}).items() if name not in used}, **new}
+        old = kept.get(file, {})
+        if SHEET in new and new[SHEET] != old.get(SHEET):
+            old = {}
+        used = {name for target, name in new.items() if name and target != SHEET}
+        both = {**{target: name for target, name in old.items() if target == SHEET or name not in used}, **new}
         kept[file] = {target: name for target, name in both.items() if name is not None}
     return {file: chosen for file, chosen in kept.items() if chosen}
+
+
+def _same_sheets(before, after) -> bool:
+    one, other = [{file: chosen[SHEET] for file, chosen in (choices or {}).items() if SHEET in chosen} for choices in (before, after)]
+    return one == other
 
 
 def _still_read(units, before, after) -> dict:
@@ -496,9 +511,10 @@ def _use(session, row, waiting):
     details.pop(WAITING_UNITS, None)
     details.pop(WAITING_CHOICES, None)
     details.pop(CHOICES, None)
-    # A choice of a column the new file doesn't have was pointed out in the check, and has no use from here on.
+    # A choice of a sheet or column the new file doesn't have was pointed out in the check, and has no use from here on.
     listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items()}
-    choices = {file: {target: name for target, name in chosen.items() if not name or file not in listed or name in listed[file]}
+    sheets = {file: sheets["names"] for file, sheets in waiting["checked"]["sheets"].items()}
+    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else not name or file not in listed or name in listed[file])}
                for file, chosen in waiting["columns"].items()}
     if choices := {file: chosen for file, chosen in choices.items() if chosen}:
         details[CHOICES] = choices
@@ -540,7 +556,7 @@ async def replace_files(request: Request):
                 details[WAITING_CHOICES] = _with_columns(waiting["columns"], body.columns)
                 if waiting["units"]:
                     after = check(row.kind, {**waiting["contents"], CHOICES: details[WAITING_CHOICES]}, body.time_zone, waiting["units"])
-                    details[WAITING_UNITS] = _still_read(waiting["units"], waiting["checked"], after)
+                    details[WAITING_UNITS] = _still_read(waiting["units"], waiting["checked"], after) if _same_sheets(waiting["columns"], details[WAITING_CHOICES]) else {}
         else:
             session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
                 UserDatasetFile.version > row.version).execution_options(synchronize_session=False))
@@ -593,10 +609,11 @@ async def update_dataset(request: Request):
             if row.status != "draft":
                 return _error(409, "not_a_draft", "Only a draft's columns can be changed")
             details, before = json.loads(row.details_json), json.loads(row.report_json)
-            details[CHOICES] = _with_columns(details.get(CHOICES), body.columns)
+            chosen_before = details.get(CHOICES)
+            details[CHOICES] = _with_columns(chosen_before, body.columns)
             row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
             _recheck(session, row, _contents(session, row))
-            units = _still_read(details.get(UNITS), before, json.loads(row.report_json))
+            units = _still_read(details.get(UNITS), before, json.loads(row.report_json)) if _same_sheets(chosen_before, details[CHOICES]) else {}
             if units != details.get(UNITS, {}):
                 row.details_json = json.dumps({**details, UNITS: units}, ensure_ascii=False, separators=(",", ":"))
                 _recheck(session, row, _contents(session, row))
