@@ -13,6 +13,15 @@
 .ec-label { font-size: 10px; color: var(--text); white-space: nowrap; }
 .ec-n { font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+.ec-title { margin: 0 0 10px; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.ec-bars { display: grid; grid-template-columns: minmax(0, max-content) minmax(80px, 1fr) auto auto; gap: 6px 10px; align-items: center; font-size: 12px; }
+.ec-bar { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+.ec-bar-name { overflow-wrap: anywhere; line-height: 1.35; }
+.ec-bar-track { height: 14px; background: color-mix(in srgb, var(--ec-edna) 8%, transparent); }
+.ec-bar-track > span { display: block; height: 100%; min-width: 2px; background: var(--ec-edna); border-radius: 0 3px 3px 0; }
+.ec-bar-value, .ec-bar-n { text-align: right; font-variant-numeric: tabular-nums; }
+.ec-bar-n { font-size: 11px; color: var(--muted); }
+@media (forced-colors: active) { .ec-bar-track > span { forced-color-adjust: none; } }
 .ec-counts { position: relative; display: flex; align-items: flex-end; gap: 1px; height: 140px; padding-top: 16px; border-bottom: 1px solid var(--control-line); }
 .ec-count { flex: 1 1 0; min-width: 1px; background: var(--ec-edna); }
 .ec-peak { position: absolute; top: 0; left: 0; font-size: 10px; color: var(--muted); }

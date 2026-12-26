@@ -137,6 +137,23 @@ test("charts of a person's own data say whose they are, and a comparison keeps b
   assert.deepEqual(figures.parseFigures([own(own(share)), { ...own(share), dataset: 1 }, compare, own({ ...compare, yours: { samples: 1, detected: 2 } }), own({ ...compare, months: [13] })]), []);
 });
 
+test("the taxa found in the most samples are drawn as named bars with their counts", () => {
+  const top = { kind: "top", place: "Miyagi", samples: 36, taxa: [{ taxon: "Lateolabrax japonicus", rank: "species", detected: 26 }, { taxon: "Sebastes", rank: "genus", detected: 14 }, { taxon: "Gobiidae", rank: "family", detected: 9 }] };
+  const draw = (list: unknown[], locale: string) => renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures(list), locale }));
+  const en = draw([top], "en"), ja = draw([top], "ja");
+  assert.match(en, /The 3 taxa found in the most samples: Miyagi/);
+  assert.match(en, /title="Lateolabrax japonicus: 26 of 36 samples \(72%\)"/); assert.match(en, /width:72\.2\d*%/);
+  assert.match(en, /class="ep-sci">Sebastes<\/span><span class="ep-rank">Genus/); assert.match(en, /<span>Gobiidae<\/span><span class="ep-rank">Family/);
+  assert.match(en, /Share of the 36 samples examined/); assert.doesNotMatch(en, /ec-own/);
+  assert.match(ja, /検出されたサンプルが多い上位3分類群：Miyagi/); assert.match(ja, /36 サンプル中 26（72%）/);
+  assert.match(draw([{ kind: "own", dataset: "Mine", figure: top }], "en"), /Your data: Mine.*ec-bars ec-own/s);
+  assert.doesNotMatch(draw([{ ...top, place: null }], "en"), /most samples:/);
+  const dated = { ...top, years: [2020, 2021, 2022, 2023], months: [6, 8], date_to: "2023-07-31" };
+  assert.match(draw([dated], "en"), /most samples: Miyagi, 2020–2023, Jun, Aug, until 2023-07-31</);
+  assert.match(draw([dated], "ja"), /：Miyagi、2020年～2023年、6月・8月、2023-07-31まで</);
+  assert.deepEqual(figures.parseFigures([{ ...top, months: [13] }, { ...top, date_from: "June" }]), []);
+  assert.deepEqual(figures.parseFigures([{ ...top, taxa: top.taxa.slice(0, 1) }, { ...top, samples: 20 }, { ...top, taxa: [{ taxon: 1, detected: 1 }, top.taxa[1]] }]), []);
+});
 test("a chart of a person's casts shows the mean and range by depth or month, with the unit", () => {
   const depth = { kind: "ctd", by: "depth", variable: "temperature", unit: "°C", station: "St <1>", depth_max_m: 20, casts: 2, stations: 1, first: "2024-06-01", last: "2024-07-02",
     groups: [{ key: "0-5", n: 4, mean: 17.5, min: 16, max: 19 }, { key: "5-10", n: 1, mean: 14, min: 14, max: 14 }, { key: "15-20", n: 2, mean: 11, min: 10.5, max: 11.5 }] };

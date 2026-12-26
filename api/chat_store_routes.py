@@ -94,6 +94,23 @@ class MapFigure(_Strict):
     points: list[MapPoint] = Field(max_length=150)
 
 
+class TopTaxon(_Strict):
+    taxon: str = Field(max_length=160)
+    rank: Optional[str] = Field(default=None, max_length=20)
+    detected: int = Field(ge=1)
+
+
+class TopFigure(_Strict):
+    kind: Literal["top"]
+    place: Optional[str] = Field(default=None, max_length=80)
+    samples: int = Field(ge=1)
+    taxa: list[TopTaxon] = Field(min_length=2, max_length=10)
+    years: Optional[list[Annotated[int, Field(ge=1900, le=2100)]]] = Field(default=None, max_length=30)
+    months: Optional[list[Annotated[int, Field(ge=1, le=12)]]] = Field(default=None, max_length=12)
+    date_from: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    date_to: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 class SstPoint(_Strict):
     period: str = Field(pattern=r"^\d{4}(-\d{2})?$")
     mean_c: float
@@ -150,10 +167,10 @@ class OwnFigure(_Strict):
     kind: Literal["own"]
     dataset: str = Field(max_length=120)
     not_shown: int = Field(default=0, ge=0)
-    figure: Annotated[Union[ShareFigure, MapFigure, CompareFigure, CtdFigure], Field(discriminator="kind")]
+    figure: Annotated[Union[ShareFigure, TopFigure, MapFigure, CompareFigure, CtdFigure], Field(discriminator="kind")]
 
 
-StoredFigure = Annotated[Union[ShareFigure, MapFigure, SstFigure, OwnFigure], Field(discriminator="kind")]
+StoredFigure = Annotated[Union[ShareFigure, TopFigure, MapFigure, SstFigure, OwnFigure], Field(discriminator="kind")]
 
 
 class StoredMessage(_Strict):
