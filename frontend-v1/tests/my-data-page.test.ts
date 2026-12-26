@@ -85,3 +85,12 @@ test("columns can be chosen: open while one is missing, with every column of the
   assert.doesNotMatch(fine, /<details[^>]* open/); assert.match(fine, /Undo my choices<span class="md-sr"> Samples/);
   for (const columns of [undefined, {}]) assert.equal(render(page.ColumnTable, { report: { ...report, columns }, locale: "en", busy: false, onColumns() {} }), "");
 });
+
+test("the list mentions space and drafts only when they matter", () => {
+  const state = (datasets: number, bytes: number, ...status: string[]) => ({ usage: { datasets, bytes }, limits: { datasets: 20, bytes: 50 * 1024 * 1024, draft_days: 7 }, datasets: status.map(s => ({ status: s })) });
+  const usage = (value: object, locale = "en") => render(page.Usage, { state: value, locale });
+  assert.equal(usage(state(2, 2_000, "ready", "off")), "");
+  assert.match(usage(state(2, 2_000, "ready", "draft")), />Drafts are deleted after 7 days without changes\.</);
+  assert.match(usage(state(16, 2_000, "ready")), />16 of 20 datasets, [^.]+ of 50\.0 MB used\.</);
+  assert.match(usage(state(2, 45 * 1024 * 1024, "draft"), "ja"), /容量 .*下書きは7日間/);
+});

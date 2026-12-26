@@ -72,8 +72,8 @@ export function Beside({ page, title, shown, cast, own, mine, locale, go, beside
   const known = own.stations.some((s) => mySiteId(s.dataset, s.key) === beside);
   const datasets = useMemo(() => [...new Map(own.stations.map((s) => [s.dataset, s.dataset_name]))], [own.stations]);
   return <section className="ch-panel ep-own ctd-beside" aria-labelledby="ctd-beside"><h2 id="ctd-beside">{say(locale, "Beside one of my stations", "自分の観測点と並べて表示")}</h2>
-    <p className="ep-more">{say(locale, "OCEAN's files give no station positions, so nothing here says how far apart the two are. The two are never added together. Instruments and days differ too, so a difference isn't always a difference in the water.",
-      "OCEANのファイルには観測点の位置がないため、2つの観測点の距離はわかりません。両者の値を合算することはありません。測定器や観測日も異なるため、差が必ずしも海水の違いを示すとは限りません。")}</p>
+    <p className="ep-more">{say(locale, "OCEAN has no station positions, so the distance between the two is unknown. Instruments and days can differ too.",
+      "OCEANには観測点の位置の記録がないため、2つの観測点の距離はわかりません。測定器や観測日も異なる場合があります。")}</p>
     <div className="ctd-controls"><label>{say(locale, "My station", "自分の観測点")}<select value={beside ?? ""} onChange={(e) => pick({ beside: e.target.value || null, besideCast: null })}>
       <option value="">{say(locale, "None", "なし")}</option>
       {beside && !known && <option value={beside}>{say(locale, "Not available", "利用できません")}</option>}

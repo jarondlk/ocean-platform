@@ -83,12 +83,9 @@ button.ch-row-label:hover { color: var(--blue-ink); text-decoration: underline; 
 .ch-active { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
 
 .ch-family { border: 1px solid var(--line); border-left: 4px solid var(--src); background: var(--surface); }
-.ch-family > header { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--soft-line); flex-wrap: wrap; }
-.ch-family > header .ch-dot { margin-top: 6px; }
-.ch-family > header > div { flex: 1 1 260px; min-width: 0; }
-.ch-family h3 { margin: 0; font-size: 15px; font-weight: 550; }
-.ch-family header p { margin: 3px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
-.ch-family-meta { font-size: 11px; color: var(--muted); white-space: nowrap; padding-top: 3px; }
+.ch-family > header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--soft-line); flex-wrap: wrap; }
+.ch-family h3 { flex: 1; margin: 0; font-size: 15px; font-weight: 550; }
+.ch-family-meta { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .ch-projects, .ch-datasets { list-style: none; margin: 0; padding: 0; }
 .ch-projects > li + li { border-top: 1px solid var(--soft-line); }
 .ch-projects summary { display: flex; align-items: center; gap: 10px; padding: 11px 16px; cursor: pointer; list-style: none; }
@@ -111,8 +108,7 @@ button.ch-row-label:hover { color: var(--blue-ink); text-decoration: underline; 
 
 .ch-footnote { display: flex; gap: 12px; padding: 14px 16px; border: 1px dashed var(--control-line); font-size: 12px; line-height: 1.5; }
 .ch-footnote svg { flex-shrink: 0; color: var(--blue-ink); margin-top: 2px; }
-.ch-footnote p { margin: 4px 0 6px; color: var(--muted); }
-.ch-footnote ul { margin: 0; padding-left: 18px; }
+.ch-footnote ul { margin: 6px 0 0; padding-left: 18px; }
 .ch-footnote a { color: var(--blue-ink); }
 
 /* Dataset page */

@@ -71,10 +71,9 @@ export function SystemEvaluation({ locale, fetcher, onAccessLost }: { locale: Lo
   return <section className="sys-eval" aria-labelledby="se-title">
     <Heading locale={locale} evaluation={e} />
     <MetricPanel locale={locale} title={t(locale, "Retrieval", "検索（ツール利用）")}
-      note={t(locale, "Did the assistant fetch the right data with the right filters?", "正しいデータを正しい条件で取得できたか。")}
       keys={RETRIEVAL} table={p} history={e.history} />
     <MetricPanel locale={locale} title={t(locale, "Answers", "回答")}
-      note={t(locale, "Checked against values computed directly from the data, without any model.", "データから直接計算した正解値と、モデルを使わずに照合。")}
+      note={t(locale, "Checked against values computed from the data, without a model.", "データから直接計算した正解値と、モデルを使わずに照合。")}
       keys={ANSWER} table={p} history={e.history} />
     <div className="pa-panel">
       <h2>{t(locale, "Speed and cost", "速度とコスト")}</h2>
@@ -88,8 +87,8 @@ export function SystemEvaluation({ locale, fetcher, onAccessLost }: { locale: Lo
       </dl>
     </div>
     <MetricPanel locale={locale} secondary title={t(locale, "AI-judged quality (secondary)", "AIによる品質評価（参考）")}
-      note={t(locale, `Scored by ${e.run.judge_model ?? "a model"} against a fixed rubric. Opinions of a model, not measurements; use alongside the checks above.`,
-        `${e.run.judge_model ?? "モデル"}が固定の基準で採点。測定値ではなくモデルの判断なので、上の検証と併せて参照してください。`)}
+      note={t(locale, `Scored by ${e.run.judge_model ?? "a model"} against a fixed rubric. A model's opinion, not a measurement.`,
+        `${e.run.judge_model ?? "モデル"}が固定の基準で採点。測定値ではなくモデルの判断です。`)}
       keys={JUDGED} table={e.summary.judged} history={e.history} />
     <Breakdowns locale={locale} evaluation={e} />
     <Failures locale={locale} items={e.items} />
@@ -104,18 +103,17 @@ function Heading({ locale, evaluation }: { locale: Locale; evaluation?: Evaluati
     {r ? <p>{t(locale,
       `${formatRunDate(evaluation!.generated_at, locale)} · ${evaluation!.summary.operations.questions ?? r.questions.count} questions · ${r.model} · code ${r.revision}${r.dirty ? " (modified)" : ""}`,
       `${formatRunDate(evaluation!.generated_at, locale)} · 質問${evaluation!.summary.operations.questions ?? r.questions.count}件 · ${r.model} · コード ${r.revision}${r.dirty ? "（変更あり）" : ""}`)}
-      {r.limited && <strong className="se-flag">{t(locale, " · partial run", " · 一部のみ")}</strong>}</p>
-      : <p>{t(locale, "How well OCEAN finds data and answers, measured without expert review.", "OCEANのデータ検索と回答の品質を、専門家の確認なしで測定します。")}</p>}
+      {r.limited && <strong className="se-flag">{t(locale, " · partial run", " · 一部のみ")}</strong>}</p> : null}
   </header>;
 }
 
 function MetricPanel({ locale, title, note, keys, table, history, secondary }: {
-  locale: Locale; title: string; note: string; keys: string[]; table: Record<string, Summary>; history: Evaluation["history"]; secondary?: boolean;
+  locale: Locale; title: string; note?: string; keys: string[]; table: Record<string, Summary>; history: Evaluation["history"]; secondary?: boolean;
 }) {
   const shown = keys.filter((k) => table[k]);
   return <div className={`pa-panel se-panel${secondary ? " is-secondary" : ""}`}>
     <h2>{title}</h2>
-    <p className="pa-muted se-note">{note}</p>
+    {note && <p className="pa-muted se-note">{note}</p>}
     {shown.length === 0 ? <p className="pa-muted">{t(locale, "Not measured in this run.", "この実行では測定していません。")}</p>
       : <ul className="se-metrics">{shown.map((key) => <Metric key={key} locale={locale} name={key} summary={table[key]} points={trend(history, key)} secondary={secondary} />)}</ul>}
   </div>;

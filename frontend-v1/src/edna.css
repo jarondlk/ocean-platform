@@ -47,7 +47,10 @@
 .ep-more { margin: 0; font-size: 12px; color: var(--muted); }
 .ep-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .ep-entry { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
-.ep-entry a { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; min-height: 44px; }
+.ep-entry-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .ep-entry-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .ep-entry-four { grid-template-columns: minmax(0, 1fr); } }
+.ep-entry a { display: grid; align-items: center; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; min-height: 44px; }
 .ep-entry a:hover, .ep-entry a:focus-visible { border-color: var(--blue-ink); }
 .ep-entry strong { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 550; color: var(--blue-ink); }
 .ep-entry span { font-size: 12px; color: var(--muted); line-height: 1.5; }

@@ -5,7 +5,7 @@ import type { CatalogueClient } from "./catalogue-service";
 import { PairColumns } from "./edna-charts";
 import { calendarMonths, compareSiteTaxa, compareTaxonSites, contains, countGroups, FEW_SAMPLES, pairShares, siteCautions, siteNames, type Cell, type CompareRow, type Group, type SiteCaution } from "./edna-compare";
 import { compareUrl, matches, monthName, mySiteId, number, parseMySite, percent, rankLabel, say, siteUrl, span, taxonUrl, type EdnaSitePage, type EdnaTaxonPage } from "./edna-model";
-import { Back, Limits, link, NameNote, SearchBox, Status, useLoad, type Go } from "./edna-pages";
+import { Back, Limits, link, SearchBox, Status, useLoad, type Go } from "./edna-pages";
 import { openOwnSite } from "./edna-own";
 import type { Locale } from "./model";
 import type { MyDataClient } from "./my-data";
@@ -29,9 +29,7 @@ export function EdnaCompare({ client, mine, locale, go, of, a, b }: { client: Ca
   const options = names.status === "ready" ? names.value.options : [];
   return <section className="catalogue-home ep-page" aria-label={say(locale, "Compare eDNA results", "環境DNAの結果を比較")}>
     <Back go={go} url="/?view=catalogue" label={say(locale, "Context Catalog", "コンテキストカタログ")} />
-    <header className="cd-heading"><h1>{sites ? say(locale, "Compare two sites", "2つの地点を比較") : say(locale, "Compare two taxa", "2つの分類群を比較")}</h1>
-      <p>{sites ? say(locale, "See which fish were detected at each site, and how often.", "それぞれの地点で検出された魚と、その頻度を比べます。")
-        : say(locale, "See when and where each one was detected, and how often.", "それぞれがいつ、どこで、どのくらいの頻度で検出されたかを比べます。")}</p></header>
+    <header className="cd-heading"><h1>{sites ? say(locale, "Compare two sites", "2つの地点を比較") : say(locale, "Compare two taxa", "2つの分類群を比較")}</h1></header>
     <nav className="cmp-kind" aria-label={say(locale, "What to compare", "比較する対象")}>
       {(["sites", "taxa"] as const).map((k) => <a key={k} href={compareUrl(k)} aria-current={k === of ? "page" : undefined}
         onClick={(e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); if (k !== of) go(compareUrl(k)); }}>
@@ -42,9 +40,9 @@ export function EdnaCompare({ client, mine, locale, go, of, a, b }: { client: Ca
       {(["a", "b"] as const).map((side) => <Picker key={`${side}:${side === "a" ? a : b}`} side={side} value={side === "a" ? a : b} options={options} of={of} locale={locale}
         onPick={(v) => go(side === "a" ? compareUrl(of, v, b) : compareUrl(of, a, v))} />)}
     </div> : <Status state={names} locale={locale} missing="" />}
-    {names.status === "ready" && names.value.own > 0 && <p className="ep-more">{say(locale, "Your own sites are in the list too, marked “my data”. Only you can see them.", "自分の地点も「マイデータ」として一覧に含まれます。あなただけが見られます。")}</p>}
+    {names.status === "ready" && names.value.own > 0 && <p className="ep-more">{say(locale, "Your own sites are in the list, marked “my data”.", "自分の地点も「マイデータ」として一覧に含まれます。")}</p>}
     {names.status === "ready" && names.value.ownFailed && <p className="ep-more" role="status">{say(locale, "Your own sites couldn't be loaded. Reload the page to try again.", "自分の地点を読み込めませんでした。ページを再読み込みしてください。")}</p>}
-    {!a || !b ? <p className="ep-more">{sites ? say(locale, "Choose two sites to compare.", "比較する地点を2つ選んでください。") : say(locale, "Choose two taxa to compare.", "比較する分類群を2つ選んでください。")}</p>
+    {!a || !b ? null
       : a === b ? <p className="ep-more" role="status">{say(locale, "Both sides are the same. Choose a different one to compare.", "両方とも同じものが選ばれています。別のものを選んでください。")}</p>
       : sites ? <SitesResult key={`${a}\n${b}`} client={client} mine={mine} locale={locale} go={go} a={a} b={b} /> : <TaxaResult key={`${a}\n${b}`} client={client} locale={locale} go={go} a={a} b={b} />}
   </section>;
@@ -124,12 +122,12 @@ function SitesView({ a, b, locale, go }: { a: EdnaSitePage; b: EdnaSitePage; loc
       [say(locale, "Taxa detected", "検出された分類群"), number(a.taxa, locale), number(b.taxa, locale)],
       [say(locale, "Sampled", "採水期間"), span(a.first, a.last, locale), span(b.first, b.last, locale)],
       [say(locale, "Project", "プロジェクト"), a.projects.join(", ") || "—", b.projects.join(", ") || "—"]]} />
-    <p className="ep-note">{say(locale, "More samples find more taxa, so the number of taxa alone doesn't show which site is richer. The table below compares the share of samples instead. A detection means DNA was found, not how many fish were there; no detection doesn't prove a fish was absent.",
-      "サンプルが多いほど多くの分類群が見つかるため、分類群の数だけではどちらの地点が豊かかは分かりません。下の表ではサンプルに占める割合を比べています。検出はDNAが見つかったことを示し、魚の数ではありません。検出されなくても、いなかったとは限りません。")}</p>
+    <p className="ep-note">{say(locale, "More samples find more taxa, so compare the shares below rather than the number of taxa. A detection means DNA was found, not how many fish were there; no detection doesn't prove a fish was absent.",
+      "サンプルが多いほど多くの分類群が見つかるため、分類群の数ではなく下の割合で比べてください。検出はDNAが見つかったことを示し、魚の数ではありません。検出されなくても、いなかったとは限りません。")}</p>
     <section className="ch-panel"><h2>{say(locale, "Samples by month (all years)", "月別のサンプル数（全年）")}</h2>
       <PairColumns locale={locale} names={names} title={say(locale, "Samples taken in each calendar month", "各月に採取したサンプル数")} format={(v) => number(v ?? 0, locale)}
         columns={x.map((n, i) => ({ key: String(i), label: monthName(i + 1, locale), a: n, b: y[i] }))} /></section>
-    <section className="ch-panel"><h2>{say(locale, "Taxa detected", "検出された分類群")}</h2>{ocean.length > 0 && <NameNote locale={locale} />}
+    <section className="ch-panel"><h2>{say(locale, "Taxa detected", "検出された分類群")}</h2>
       <PairTable rows={rows} names={names} of="sites" locale={locale} go={go} /></section>
     <Limits page={{ sources, limits: ocean[0]?.limits ?? [] }} locale={locale} />
   </>;
@@ -157,9 +155,7 @@ function TaxaView({ a, b, locale, go }: { a: EdnaTaxonPage; b: EdnaTaxonPage; lo
       [say(locale, "Samples with it", "検出サンプル"), total(a), total(b)],
       [say(locale, "Sites", "地点"), number(a.sites, locale), number(b.sites, locale)],
       [say(locale, "Detected", "検出期間"), span(a.first, a.last, locale), span(b.first, b.last, locale)]]} />
-    <p className="ep-note">{say(locale, "Both are counted over the same samples. A detection means DNA was found, not how many fish were there, so a higher share doesn't mean more fish.",
-      "どちらも同じサンプルで数えています。検出はDNAが見つかったことを示し、魚の数ではありません。割合が高くても魚が多いとは限りません。")}</p>
-    <NameNote locale={locale} />
+    <p className="ep-note">{say(locale, "A detection means DNA was found, not how many fish were there.", "検出はDNAが見つかったことを示し、魚の数ではありません。")}</p>
     <div className="ch-visuals">
       <section className="ch-panel"><h2>{say(locale, "By year", "年別")}</h2>{chart(pairShares(a.by_year, b.by_year, "year"), (k) => k, say(locale, "Share of samples with each taxon, by year", "各分類群が検出されたサンプルの割合（年別）"))}</section>
       <section className="ch-panel"><h2>{say(locale, "By month (all years)", "月別（全年）")}</h2>{chart(pairShares(a.by_month, b.by_month, "month"), (k) => monthName(Number(k), locale), say(locale, "Share of samples with each taxon, by calendar month", "各分類群が検出されたサンプルの割合（月別）"))}</section>

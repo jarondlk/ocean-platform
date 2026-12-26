@@ -33,15 +33,6 @@ export function familyName(family: Family, locale: Locale): string {
   return { edna_metabarcoding: say(locale, "eDNA", "環境DNA"), remote_sensing: say(locale, "Sea temperature", "海面水温"),
     ctd: say(locale, "CTD", "CTD"), metagenome: say(locale, "Metagenome", "メタゲノム") }[family];
 }
-export function familyDescription(family: Family, locale: Locale): string {
-  return {
-    edna_metabarcoding: say(locale, "Fish DNA found in seawater samples (ANEMONE, MiFish)", "海水サンプルから検出された魚類のDNA（ANEMONE・MiFish）"),
-    remote_sensing: say(locale, "Daily satellite sea-surface temperature (MUR) for an area off Miyagi", "宮城沖の一区画の日別衛星海面水温（MUR）"),
-    ctd: say(locale, "Water temperature, salinity and depth profiles from CTD casts in Onagawa Bay", "女川湾のCTD観測による水温・塩分・深度のプロファイル"),
-    metagenome: say(locale, "Sequencing libraries and taxon matrices from seawater samples", "海水サンプルのシーケンスライブラリと分類群の行列"),
-  }[family];
-}
-
 const isText = (v: any): v is Text => v !== null && typeof v === "object" && typeof v.en === "string" && typeof v.ja === "string";
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const isMonth = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}$/.test(v);
