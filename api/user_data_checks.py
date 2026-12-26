@@ -17,7 +17,7 @@ from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 5  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns
+RULES = 6  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
@@ -44,6 +44,7 @@ class _Report:
         self.names: list = []
         self.sites: list = []
         self.columns: dict = {}  # {file: its column names, and which are read as what}
+        self.sheets: dict = {}  # {file: the sheets to choose from, and the one read}, for Excel files with several
         self.places: list = []  # [lat, lon] or None for each of `sites`, in the same order
 
     def add(self, code, file, *, level="error", column=None, row=None, value=None, to=None, count=1):
@@ -58,7 +59,7 @@ class _Report:
     def result(self):
         problems = sorted(self.problems.values(), key=lambda p: (LEVELS.index(p["level"]), p["file"] != "samples"))
         return {"rules": RULES, "ok": not any(p["level"] == "error" for p in problems), "problems": problems, "summary": self.summary,
-                "names": self.names, "sites": self.sites, "places": self.places, "columns": self.columns}
+                "names": self.names, "sites": self.sites, "places": self.places, "columns": self.columns, "sheets": self.sheets}
 
 
 def _fitting(counts, limit):

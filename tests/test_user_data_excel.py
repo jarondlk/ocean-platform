@@ -15,7 +15,8 @@ from api import user_data_excel as excel
 from api.user_data_casts import cast_list
 from api.user_data_chat import switched_on
 from api.user_data_checks import RULES, _Report, check
-from api.user_data_layouts import read_detections, read_profiles, read_samples
+from api.user_data_layouts import CHOICES, SHEET as PICK, read_detections, read_profiles, read_samples
+from api.user_data_sites import _read
 from tests.excel_files import DAY, HEAD, MAIN, Shown, Xml, as_excel, workbook, zipped
 from tests.test_user_data import DETECTIONS, SAMPLES, client, codes, draft, independent, post, ready, upload, upload_new  # noqa: F401  (fixtures)
 from tests.test_user_data_changes import named  # noqa: F401  (fixture)
@@ -187,6 +188,92 @@ def test_with_several_filled_sheets_none_is_picked(state):
     assert [(p["level"], p["to"]) for p in found] == [("error", "試料, Notes")] and not report["ok"]
     unsaved = workbook(GOOD, [[Xml("|<f>Sheet1!A1</f>")]])
     assert "several_sheets" in codes(check("edna", {"samples": unsaved}))
+
+
+BOOK = {"rows": GOOD, "name": "depth_m"}, {"rows": [["sample_id", "taxon", "reads"], ["A1", "Mugil cephalus", 5]], "name": "Fish"}, {"rows": [["A note"]], "name": "Notes"}
+
+
+def picked(content, **sheets):
+    files = {**dict.fromkeys(sheets, content), CHOICES: {file: {PICK: name} for file, name in sheets.items()}}
+    return check("edna", files, "Asia/Tokyo", now=NOW), files
+
+
+def test_one_workbook_can_hold_both_tables():
+    report, files = picked(workbook(*BOOK), samples="depth_m", detections="Fish")
+    names = ["depth_m", "Fish", "Notes"]
+    assert report["ok"] and report["sheets"] == {"samples": {"names": names, "read": "depth_m"}, "detections": {"names": names, "read": "Fish"}}
+    assert [(p["level"], p["to"]) for p in problems(report, "read_sheet")] == [("note", "depth_m"), ("note", "Fish")]
+    water, found = _read(files, "Asia/Tokyo")  # what the pages, the chat and the satellite lookup read
+    assert set(water) == {"A1", "A2"} and [row["taxon"] for row in found] == ["Mugil cephalus"]
+
+
+def test_a_sheet_that_is_not_there_is_not_replaced_by_another():
+    for name in ("Gone", "Empty", "fish"):
+        report, _ = picked(workbook(*BOOK, {"rows": [], "name": "Empty"}), samples=name)
+        assert problems(report, "several_sheets") and report["sheets"]["samples"] == {"names": ["depth_m", "Fish", "Notes"], "read": None}
+    # With nothing to choose between, an old choice has no say.
+    alone, _ = picked(workbook(GOOD), samples="Gone")
+    assert alone["summary"]["samples"] == 2 and not alone["sheets"] and codes(alone) == {"missing_file"}
+    same = workbook({"rows": GOOD, "name": "A"}, {"rows": GOOD, "name": "A"})  # Excel never writes this
+    assert problems(picked(same, samples="A")[0], "several_sheets")
+
+
+def test_a_formula_without_a_result_matters_only_in_the_sheet_read():
+    book = workbook({"rows": GOOD, "name": "Good"}, {"rows": [[Xml("|<f>Good!A1</f>")]], "name": "Unsaved"})
+    assert codes(picked(book, samples="Good")[0]) == {"missing_file", "read_sheet"}
+    report, _ = picked(book, samples="Unsaved")
+    assert problems(report, "formula_without_result") and report["sheets"]["samples"] == {"names": ["Good", "Unsaved"], "read": "Unsaved"}
+
+
+def test_the_names_offered_have_a_limit():
+    sheets = [{"rows": [["x"]], "name": f"{i:03}" + "n" * 60} for i in range(200)]
+    offered = picked(workbook(*sheets, {"rows": GOOD, "name": "Last"}), samples="Last")[0]["sheets"]["samples"]
+    assert offered["read"] == offered["names"][-1] == "Last" and sum(map(len, offered["names"])) < 5_100
+
+
+def test_the_sheet_is_kept_with_the_dataset_and_changes_only_with_its_files(named):  # noqa: F811
+    client, _ = named  # noqa: F811
+    choose = lambda file, name: {file: {PICK: name}}  # noqa: E731
+    book = workbook({"rows": [["code", "site", "collected_at"], *GOOD[1:]], "name": "code"}, {"rows": GOOD, "name": "Water"}, BOOK[1])
+    dataset = post(client, "create", {"name": "Bay", "kind": "edna"}).json()["dataset"]["id"]
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}})
+    upload(client, dataset, "samples", book)
+    first = upload(client, dataset, "detections", book).json()["dataset"]
+    assert {p["file"] for p in problems(first["report"], "several_sheets")} == {"samples", "detections"}
+    change = lambda columns: post(client, "update", {"id": dataset, "columns": columns})  # noqa: E731
+    change(choose("detections", "Fish"))
+    change(choose("samples", "code"))
+    named_alike = change({"samples": {"sample_id": "code"}}).json()["dataset"]  # a column with the sheet's own name
+    assert named_alike["report"]["ok"] and named_alike["columns_chosen"] == ["samples"] and named_alike["token"] != first["token"]
+    # Another sheet: the column chosen in the one before is forgotten.
+    done = change(choose("samples", "Water")).json()["dataset"]
+    assert done["report"]["ok"] and done["columns_chosen"] == [] and done["report"]["sheets"]["samples"]["read"] == "Water"
+    for wrong in (choose("samples", ""), choose("samples", "a" * 201), choose("profiles", "Water")):
+        assert change(wrong).status_code == 422
+    assert post(client, "update", {"id": dataset, "status": "ready", "token": done["token"]}).status_code == 200
+    assert change(choose("samples", "code")).status_code == 409
+    assert [site["site"] for site in post(client, "sites").json()["sites"]] == ["Bay"]
+    # A newer copy of the workbook is read from the same sheet; one without it asks again.
+    assert upload_new(client, dataset, "samples", book).json()["dataset"]["replacement"]["report"]["sheets"]["samples"]["read"] == "Water"
+    waiting = upload_new(client, dataset, "samples", workbook({"rows": GOOD, "name": "2025"}, BOOK[2])).json()["dataset"]["replacement"]
+    assert not waiting["report"]["ok"] and waiting["report"]["sheets"]["samples"]["read"] is None
+    checked = post(client, "replace", {"id": dataset, "action": "check", "time_zone": "Asia/Tokyo", "columns": choose("samples", "2025")}).json()["dataset"]
+    assert checked["replacement"]["report"]["ok"] and checked["report"]["sheets"]["samples"]["read"] == "Water"
+    used = post(client, "replace", {"id": dataset, "action": "use", "token": checked["replacement"]["token"]}).json()["dataset"]
+    assert {file: one["read"] for file, one in used["report"]["sheets"].items()} == {"samples": "2025", "detections": "Fish"}
+    assert post(client, "get", {"id": dataset}).json()["dataset"]["report"]["ok"]
+
+
+def test_units_are_asked_again_for_another_sheet(client):  # noqa: F811
+    client, _ = client
+    rows = [["cast_id", "station", "date", "depth_m", "temperature"], ["c1", "Bay", "2024-06-01", 1, 17]]
+    dataset = post(client, "create", {"name": "Casts", "kind": "ctd"}).json()["dataset"]["id"]
+    upload(client, dataset, "profiles", workbook({"rows": rows, "name": "A"}, {"rows": rows, "name": "B"}))
+    unit = lambda answer: {m["name"]: m["unit"] for m in answer.json()["dataset"]["report"]["summary"]["measurements"]}["temperature"]  # noqa: E731
+    assert unit(post(client, "update", {"id": dataset, "columns": {"profiles": {PICK: "A"}}})) is None
+    assert unit(post(client, "update", {"id": dataset, "units": {"temperature": "°C"}})) == "°C"
+    assert unit(post(client, "update", {"id": dataset, "columns": {"profiles": {PICK: "A"}}})) == "°C"
+    assert unit(post(client, "update", {"id": dataset, "columns": {"profiles": {PICK: "B"}}})) is None
 
 
 def test_hidden_cells_are_read_and_pointed_out():

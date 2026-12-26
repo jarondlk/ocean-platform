@@ -59,6 +59,7 @@ NAMES = {
 RANKS = ("genus", "family", "order", "class")  # most exact first
 INTERNAL = {"time", "quantity_type", "variant", *RANKS}
 CHOICES = "columns"  # beside a dataset's files: {file: {template column: the person's own column name, or "" for none}}
+SHEET = "sheet"  # beside those template columns: the name of the Excel sheet to read, where a file has several
 MAX_CHOICE = 200  # characters of a column name that can be chosen
 MAX_CHOICES_TEXT = 5_000  # of the names offered for one file
 # Usual extra columns of these tables, which need no remark.
@@ -210,13 +211,26 @@ def _seen(rows, sheet, first, width, file, report):
             report.add("merged_cells", file, row=max(top, first), value=area)
 
 
-def _open(content: bytes, file: str, report):
+def _offer_sheets(names, read, file, report):
+    """What the page needs to let the person choose the sheet. The one read is always among them."""
+    offered, size = [], 0
+    for name in dict.fromkeys(names):
+        size += len(name)
+        if name and len(name) <= MAX_CHOICE and (size <= MAX_CHOICES_TEXT or name == read):
+            offered.append(name)
+    report.sheets[file] = {"names": offered, "read": read}
+
+
+def _open(content: bytes, file: str, report, choices=None):
     """(column names as written, the rows below them), or None with the reason reported."""
     sheet, titles = None, []
     try:
         if content.startswith(ZIP):
-            if (sheet := open_sheet(content)) is None:
+            if (sheet := open_sheet(content, (choices or {}).get(SHEET))) is None:
                 return report.add("no_rows", file)
+            if sheet.sheets:
+                _offer_sheets(sheet.sheets, sheet.name, file, report)
+                report.add("read_sheet", file, level="note", to=sheet.name[:60])
             rows = (row for row in sheet.rows if not row[1][0].startswith("#q2:"))
         elif (text := _decode(content, file, report)) is None:
             return None
@@ -234,6 +248,8 @@ def _open(content: bytes, file: str, report):
                 header.pop()
             return header, _seen(rows, sheet, line, len(header), file, report) if sheet else rows
     except csv.Error as error:
+        if getattr(error, "sheets", ()):
+            _offer_sheets(error.sheets, error.sheet, file, report)
         return _stopped(error, file, report)
     if titles:  # a table with a single column
         header, rows = [cell.strip() for cell in titles[0][1]], iter(titles[1:])
@@ -251,6 +267,8 @@ def _chosen(header, file, report, choices) -> dict[str, int | None]:
     """{template column: position, or None for "not in this file"}, as far as the file still has the columns the person chose."""
     found = {}
     for target, name in (choices or {}).items():
+        if target == SHEET:
+            continue
         if name and name not in header:
             report.add("chosen_column_gone", file, level="warning", column=name, to=target)
         else:
@@ -323,7 +341,7 @@ def _usable(header, columns, file, report, width=MAX_COLUMNS):
 
 def read_samples(content: bytes, report, choices=None):
     """[(line, record)] or None. `choices`: the person's own columns for this file, see CHOICES."""
-    opened = _open(content, "samples", report)
+    opened = _open(content, "samples", report, choices)
     if opened is None:
         return None
     header, rows = opened
@@ -543,7 +561,7 @@ def read_detections(content: bytes, known, report, choices=None):
     `known`: the sample_ids of the samples file, or None while there is none.
     """
     file = "detections"
-    opened = _open(content, file, report)
+    opened = _open(content, file, report, choices)
     if opened is None:
         return None
     header, rows = opened
@@ -668,7 +686,7 @@ def _measured(name: str):
 def read_profiles(content: bytes, report, choices=None):
     """([(line, record)], {measurement: (column as written, unit its name states or None)}), or None."""
     file = "profiles"
-    opened = _open(content, file, report)
+    opened = _open(content, file, report, choices)
     if opened is None:
         return None
     header, rows = opened
