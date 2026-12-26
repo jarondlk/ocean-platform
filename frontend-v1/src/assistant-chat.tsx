@@ -289,9 +289,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
   return <div className={`assistant-shell${listOpen ? " list-open" : ""}`}>
     <aside className="chat-list" aria-label={say(locale, "Your chats", "チャット一覧")}>
       <button type="button" className="button secondary chat-new" onClick={() => open(null)} disabled={!fetcher}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
-      {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{sync === "local"
-        ? say(locale, "Your chats appear here. They are saved in this browser only.", "チャットはここに表示されます。このブラウザにのみ保存されます。")
-        : say(locale, "Your chats appear here and are saved to your account.", "チャットはここに表示され、アカウントに保存されます。")}</p>}
+      {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{say(locale, "No chats yet.", "チャットはまだありません。")}</p>}
       {!!archived.length && <div className="chat-archived">
         <button type="button" className="chat-archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived(value => !value)}>
           {showArchived ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{say(locale, `Archived (${archived.length})`, `アーカイブ（${archived.length}）`)}</button>
@@ -300,7 +298,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
       <p className={`chat-list-note sync-${sync}`} role="status">{{
         local: say(locale, "Saved in this browser only.", "このブラウザにのみ保存されます。"),
         loading: say(locale, "Loading your saved chats…", "保存したチャットを読み込み中…"),
-        saved: say(locale, "Saved to your account.", "アカウントに保存されています。"),
+        saved: "",
         offline: say(locale, "Saved in this browser for now; your account will update when the connection returns.", "現在はこのブラウザに保存しています。接続が戻るとアカウントに保存されます。"),
         full: say(locale, "Your account holds the most chats it can. Delete some to save new ones.", "アカウントに保存できるチャット数の上限です。新しいチャットを保存するには削除してください。"),
       }[sync]}</p>
@@ -319,7 +317,6 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
       {active?.partial && tooNew !== active.id && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}
       {!messages.length && !active?.partial && <div className="assistant-empty">
         <h2>{say(locale, "Ask about Japan's coastal ocean data", "日本沿岸の海洋データについて質問")}</h2>
-        <p>{say(locale, "Answers use ANEMONE eDNA samples (2017–2023), satellite sea-surface temperature and CTD profiles, with their sources and limits.", "ANEMONEの環境DNA試料（2017〜2023年）、衛星海面水温、CTD観測をもとに、出典と限界を示して回答します。")}</p>
         <div className="assistant-examples">{EXAMPLES.map(example => <button key={example[0]} type="button" disabled={!fetcher || !!busy} onClick={() => void send(example[locale === "en" ? 0 : 1])}>{example[locale === "en" ? 0 : 1]}</button>)}</div>
       </div>}
       {messages.map((message, index) => message.role === "user"

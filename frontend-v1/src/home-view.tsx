@@ -20,18 +20,17 @@ export function HomeView({ locale, onAsk, onBrowse, canAsk, canBrowse }: {
   return <section className="home" aria-labelledby="home-title">
     <header className="home-intro">
       <h1 id="home-title">{say(locale, "Explore Japan's coastal ocean data", "日本沿岸の海洋データを探る")}</h1>
-      <p>{say(locale, "Ask questions in plain English or Japanese about fish detected by environmental DNA, sea-surface temperature and CTD profiles. Every answer shows the data it used and what that data cannot tell you.",
-        "環境DNAで検出された魚、海面水温、CTD観測について、日本語または英語で質問できます。回答には使ったデータと、そのデータでわからないことを示します。")}</p>
+      <p>{say(locale, "Fish detected by environmental DNA, sea-surface temperature and CTD profiles.", "環境DNAで検出された魚、海面水温、CTD観測。")}</p>
     </header>
     <div className="home-actions">
       <button type="button" className="home-card" onClick={() => onAsk()} disabled={!canAsk}>
         <MessageSquare size={20} aria-hidden="true" />
-        <span><strong>{say(locale, "Ask a question", "質問する")}</strong>{say(locale, "Chat with OCEAN about the data.", "データについてOCEANと会話します。")}</span>
+        <span><strong>{say(locale, "Ask a question", "質問する")}</strong></span>
         <ArrowRight size={16} aria-hidden="true" />
       </button>
       <button type="button" className="home-card" onClick={onBrowse} disabled={!canBrowse}>
         <Database size={20} aria-hidden="true" />
-        <span><strong>{say(locale, "Browse the data", "データを見る")}</strong>{say(locale, "See every dataset in the Context Catalog.", "コンテキストカタログで全データを確認します。")}</span>
+        <span><strong>{say(locale, "Browse the data", "データを見る")}</strong></span>
         <ArrowRight size={16} aria-hidden="true" />
       </button>
     </div>
@@ -44,8 +43,6 @@ export function HomeView({ locale, onAsk, onBrowse, canAsk, canBrowse }: {
     <section className="home-section" aria-labelledby="home-data">
       <h2 id="home-data">{say(locale, "What's in OCEAN", "OCEANのデータ")}</h2>
       <dl className="home-figures">{FIGURES.map(item => <div key={item.en}><dt>{say(locale, item.en, item.ja)}</dt><dd>{item.value}</dd></div>)}</dl>
-      <p className="home-note">{say(locale, "Satellite sea-surface temperature (MUR, daily) is matched to each eDNA sample's place and day. Answers are prepared by an AI model from this data and are not scientifically reviewed — please check the sources and report problems from the menu.",
-        "衛星海面水温（MUR、日別）を各環境DNA試料の場所と日付に対応づけています。回答はこのデータからAIモデルが作成したもので、科学的なレビューは受けていません。出典を確認し、問題はメニューから報告してください。")}</p>
     </section>
   </section>;
 }

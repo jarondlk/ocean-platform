@@ -107,7 +107,7 @@ export function PeopleAdmin({ locale, fetcher, onAccessLost }: { locale: Locale;
 function Heading({ locale, summary }: { locale: Locale; summary?: string }) {
   return <header className="pa-heading">
     <h1 id="pa-title">{t(locale, "People & access", "メンバーとアクセス")}</h1>
-    <p>{summary ?? t(locale, "Invite people to the beta and manage who can sign in.", "ベータ版への招待と、ログインできる人の管理。")}</p>
+    {summary && <p>{summary}</p>}
   </header>;
 }
 
@@ -123,8 +123,8 @@ function InviteForm({ locale, onInvite }: { locale: Locale; onInvite: (input: { 
     setBusy(false);
   }}>
     <h2><MailPlus size={16} />{t(locale, "Invite someone", "招待する")}</h2>
-    <p className="pa-muted">{t(locale, "They sign in with the Google account for this address. OCEAN doesn't send an email; you'll get a message to send yourself.",
-      "このアドレスのGoogleアカウントでログインしてもらいます。OCEANからメールは送信されません。送信用のメッセージが表示されます。")}</p>
+    <p className="pa-muted">{t(locale, "OCEAN doesn't send an email: you'll get a message to send yourself.",
+      "OCEANからメールは送信されません。送信用のメッセージが表示されます。")}</p>
     <div className="pa-invite-fields">
       <label className="pa-email">{t(locale, "Google email", "Googleのメールアドレス")}
         <input type="email" value={email} autoComplete="off" spellCheck={false} placeholder="name@example.com" required

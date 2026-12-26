@@ -360,7 +360,7 @@ other programs, **not yet with a file saved by Excel itself or a user's real one
 - *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
   it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
 
-**Choosing columns by hand, built 2026-12-26, on the dev site and not yet live.** Where OCEAN doesn't recognise a column name, or reads the wrong column, the person
+**Choosing columns by hand, live since 2026-12-26 (generation 126).** Where OCEAN doesn't recognise a column name, or reads the wrong column, the person
 chooses the right one under "Columns" in the check instead of renaming it in the file. The list opens by itself while a needed column is missing.
 
 - *A choice comes before any name OCEAN knows.* A column holds one thing only; "Not in this file" leaves a column out; each file has a button that undoes its own choices.

@@ -4,10 +4,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronRight, Database, FolderTree, Info, RotateCcw, Search, X } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
 import { reviewLabel, reviewState } from "./review";
-import { FAMILIES, distinctNames, datasetUrl, familyDescription, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, yearValue,
+import { FAMILIES, distinctNames, datasetUrl, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
-import { EdnaEntry } from "./edna-pages";
-import { CtdEntry } from "./ctd-pages";
+import { CatalogueEntry } from "./edna-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { sourceRecordUrl, type SourceRegister } from "./source-register";
 import type { Locale } from "./model";
@@ -80,8 +79,7 @@ export function CatalogueHome({ client, locale, go }: { client: CatalogueClient;
   const [project, setProject] = useState<string | null>(null);
   return <section className="catalogue-home" aria-label={say(locale, "Context Catalog", "コンテキストカタログ")}>
     <header className="ch-heading">
-      <div><h1>{say(locale, "Context Catalog", "コンテキストカタログ")}</h1>
-        <p>{say(locale, "Every dataset in OCEAN in one place: what it is, when and where it was collected, and where it came from.", "OCEANのすべてのデータセットを一か所に。内容、いつどこで集めたか、出典を確認できます。")}</p></div>
+      <div><h1>{say(locale, "Context Catalog", "コンテキストカタログ")}</h1></div>
       <a className="text-button ch-advanced" href="/?view=catalogue&tree=1" onClick={(event) => { event.preventDefault(); go("/?view=catalogue&tree=1"); }}><FolderTree size={15} />{say(locale, "Advanced: browse the raw catalogue tree", "詳細：カタログのツリーを閲覧")}</a>
     </header>
     {state.status === "ready" ? <Overview summary={state.summary} register={register} locale={locale} go={go} family={family} setFamily={setFamily} query={query} setQuery={setQuery} project={project} setProject={setProject} />
@@ -113,18 +111,15 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
   const filtered = family !== "all" || !!project || !!query.trim();
   return <>
     <dl className="ch-stats">
-      <Stat label={say(locale, "Sources", "データの種類")} value={String(families.length)} detail={families.map((f) => familyName(f, locale)).join(" · ")} />
-      <Stat label={say(locale, "Datasets", "データセット")} value={String(all.length)} detail={say(locale, `in ${summary.snapshots.length} sealed collections`, `${summary.snapshots.length} つの確定コレクション`)} />
-      <Stat label={say(locale, "Years covered", "対象期間")} value={span ? `${span[0]}–${span[1]}` : "—"} detail={say(locale, "earliest to latest record", "最初から最後の記録まで")} />
+      <Stat label={say(locale, "Sources", "データの種類")} value={String(families.length)} />
+      <Stat label={say(locale, "Datasets", "データセット")} value={String(all.length)} />
+      <Stat label={say(locale, "Years covered", "対象期間")} value={span ? `${span[0]}–${span[1]}` : "—"} />
       <Stat label={say(locale, "Internally reviewed", "内部レビュー済み")} value={say(locale, `${reviewed} of ${all.length}`, `${all.length} 件中 ${reviewed}`)} detail={reviewed === 0 ? say(locale, "everything here is unreviewed beta data", "すべて未レビューのベータデータです") : ""} tone={reviewed === 0 ? "warn" : undefined} />
     </dl>
-    <EdnaEntry locale={locale} go={go} />
-    <CtdEntry locale={locale} go={go} />
-
+    <CatalogueEntry locale={locale} go={go} />
     <div className="ch-visuals">
       <section className="ch-panel" aria-labelledby="ch-when"><h2 id="ch-when">{say(locale, "When the data was collected", "データを集めた時期")}</h2>
-        <Timeline summary={summary} locale={locale} active={family} onPick={(f) => { setFamily(f); setProject(null); }} />
-        <p className="ch-caption">{say(locale, "Darker marks are months with more records. Sea temperature is one value per day for the whole period.", "濃い印ほどその月の記録が多いことを示します。海面水温は期間中、毎日1つの値です。")}</p></section>
+        <Timeline summary={summary} locale={locale} active={family} onPick={(f) => { setFamily(f); setProject(null); }} /></section>
       <section className="ch-panel" aria-labelledby="ch-where"><h2 id="ch-where">{say(locale, "Where", "場所")}</h2>
         <CatalogueMap layers={layers} locale={locale} label={say(locale, "Map of where the catalogue data was collected", "カタログのデータを集めた場所の地図")} onPick={(key) => { setFamily("edna_metabarcoding"); setProject(key); setQuery(""); }} />
         <ul className="ch-legend">
@@ -149,7 +144,6 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
     </section>
 
     {chatOnly.length > 0 && <aside className="ch-footnote"><Info size={16} aria-hidden="true" /><div><strong>{say(locale, "Also used by Ask OCEAN, but not in this catalogue", "Ask OCEANが使うがこのカタログにないデータ")}</strong>
-      <p>{say(locale, "The chat answers from its own copies, prepared separately. Their source records say what each holds:", "チャットは別に準備した独自のコピーから回答します。各出典の記録で内容を確認できます：")}</p>
       <ul>{chatOnly.map((entry) => { const url = sourceRecordUrl(entry.id); return <li key={entry.id}>{url ? <a href={url} onClick={(event) => { event.preventDefault(); go(url); }}>{entry.title[locale]}</a> : entry.title[locale]}</li>; })}</ul></div></aside>}
   </>;
 }
@@ -195,7 +189,7 @@ function FamilyBlock({ group, locale, go, open }: { group: FamilyGroup; locale: 
   const cls = FAMILY_CLASS[group.family];
   const names = distinctNames(group.datasets, locale);
   return <section className={`ch-family ch-${cls}`}>
-    <header><span className={`ch-dot ch-${cls}`} aria-hidden="true" /><div><h3>{familyName(group.family, locale)}</h3><p>{familyDescription(group.family, locale)}</p></div>
+    <header><span className={`ch-dot ch-${cls}`} aria-hidden="true" /><h3>{familyName(group.family, locale)}</h3>
       <span className="ch-family-meta">{formatPeriod(group.period, locale)} · {say(locale, `${group.datasets.length} ${group.datasets.length === 1 ? "dataset" : "datasets"}`, `${group.datasets.length} データセット`)}</span></header>
     {group.projects.length ? <ul className="ch-projects">{group.projects.map((p) => <li key={p.project}><details open={open || group.projects.length === 1}>
       <summary><ChevronRight size={15} className="ch-caret" aria-hidden="true" /><span className="ch-name"><strong>{p.project || say(locale, "Project not recorded", "プロジェクト不明")}</strong><span>{formatPeriod(p.period, locale)} · {say(locale, `${p.samples - p.controls} samples`, `${p.samples - p.controls} サンプル`)}{p.controls ? say(locale, ` + ${p.controls} controls`, ` ＋対照 ${p.controls}`) : ""} · {say(locale, `${p.sites} sites`, `${p.sites} 地点`)}</span></span><span className="ch-count">{say(locale, `${p.datasets.length} ${p.datasets.length === 1 ? "dataset" : "datasets"}`, `${p.datasets.length} データセット`)}</span></summary>
