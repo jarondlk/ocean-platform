@@ -16,17 +16,12 @@ import "./catalogue-home.css";
 import "./edna.css";
 import "./ctd.css";
 
-/** Entry card on the catalogue overview, and on the catalogue's own CTD dataset, whose file is a separate copy. */
-export function CtdEntry({ locale, go, separate = false }: { locale: Locale; go: Go; separate?: boolean }) {
+/** Entry card on the catalogue's own CTD dataset, whose file is a separate copy. */
+export function CtdEntry({ locale, go }: { locale: Locale; go: Go }) {
   return <nav className="ep-entry" aria-label={say(locale, "CTD stations", "CTD観測点")}>
     {link(go, stationsUrl(), <><strong><Waves size={15} aria-hidden="true" />{say(locale, "CTD stations", "CTD観測点")}</strong>
-      <span>{say(locale, "Depth profiles and changes near the surface at each station in Ishinomaki, Mutsu and Onagawa.", "石巻・むつ・女川の各観測点の深度プロファイルと、表層付近の変化。")}
-        {separate && say(locale, " These pages use the data assistant's CTD files. Their Onagawa file differs from this dataset, and the two have not been compared.", "このページはデータアシスタントのCTDファイルを使っています。女川のファイルはこのデータセットとは異なり、比較は行っていません。")}</span></>)}
+      <span>{say(locale, "These pages use the data assistant's CTD files. Their Onagawa file differs from this dataset, and the two have not been compared.", "このページはデータアシスタントのCTDファイルを使っています。女川のファイルはこのデータセットとは異なり、比較は行っていません。")}</span></>)}
   </nav>;
-}
-
-function PositionNote({ locale }: { locale: Locale }) {
-  return <p className="ep-note">{say(locale, "The positions of these stations are not recorded in the data, so there is no map.", "観測点の位置はデータに記録されていないため、地図はありません。")}</p>;
 }
 
 function Source({ client, page, locale }: { client: CatalogueClient; page: { limits: string[]; sources: { name: string; url: string | null; id?: string }[] }; locale: Locale }) {
@@ -45,12 +40,10 @@ export function CtdStations({ client, mine, locale, go }: { client: CatalogueCli
   const title = say(locale, "CTD stations", "CTD観測点");
   return <section className="catalogue-home ep-page" aria-label={title}>
     <Back go={go} url="/?view=catalogue" label={say(locale, "Context Catalog", "コンテキストカタログ")} />
-    <header className="cd-heading"><h1>{title}</h1>
-      <p>{say(locale, "Places where an instrument was lowered through the water to measure it at each depth. One lowering is called a cast.", "測定器を水中に下ろし、深度ごとに水質を測った場所です。1回の観測を「キャスト」と呼びます。")}</p></header>
+    <header className="cd-heading"><h1>{title}</h1></header>
     {state.status !== "ready" ? <Status state={state} locale={locale} missing="" /> : <>
       <p className="ep-more">{say(locale, `${number(state.value.coverage.casts, locale)} casts at ${state.value.coverage.stations} stations in ${state.value.coverage.areas} areas, ${span(state.value.coverage.first, state.value.coverage.last, locale)}.`,
         `${span(state.value.coverage.first, state.value.coverage.last, locale)}、${state.value.coverage.areas} 地域 ${state.value.coverage.stations} 観測点の ${number(state.value.coverage.casts, locale)} キャスト。`)}</p>
-      <PositionNote locale={locale} />
       <OwnSwitch own={own} locale={locale} label={say(locale, "Also show my stations", "自分の観測点も表示")} />
       {own.shown && <OwnStationList rows={own.stations} locale={locale} go={go} />}
       {own.shown && <h2 className="ep-group">{say(locale, "OCEAN's stations", "OCEANの観測点")}</h2>}
@@ -103,8 +96,8 @@ function StationView({ page, title, client, mine, own, locale, go, stay, cast, m
       <div><dt>{say(locale, "Position", "位置")}</dt><dd>{page.lat != null && page.lon != null ? `${page.lat}, ${page.lon}` : say(locale, "Not recorded", "記録なし")}</dd></div>
     </dl>
     <div className="ctd-note"><strong>{say(locale, "Measured: ", "測定項目：")}</strong><Measured row={page} locale={locale} /></div>
-    {page.own ? <OwnStationSource own={page.own} locale={locale} /> : <p className="ep-note">{say(locale, "Values are shown as recorded and have not been quality-checked. Some readings, mostly at the surface and near the bottom, may be instrument errors. The code 99999 is treated as no reading.",
-      "値は記録のまま表示し、品質確認はしていません。特に海面や海底付近の値には、測定器の誤差が含まれる場合があります。99999 は測定値なしとして扱います。")}</p>}
+    {page.own ? <OwnStationSource own={page.own} locale={locale} /> : <p className="ep-note">{say(locale, "Values are as recorded, not quality-checked. Some, mostly at the surface and near the bottom, may be instrument errors. 99999 is treated as no reading.",
+      "値は記録のままで、品質確認はしていません。特に海面や海底付近の値には、測定器の誤差が含まれる場合があります。99999 は測定値なしとして扱います。")}</p>}
     {shown && <section className="ch-panel"><h2>{say(locale, "Near the surface over time", "表層付近の時間変化")}</h2>
       <div className="ctd-controls"><label>{say(locale, "Measurement", "測定項目")}<select value={shown.id} onChange={(e) => stay(to({ measure: e.target.value }))}>
         {page.measures.map((m) => <option key={m.id} value={m.id}>{measureLabel(m, locale)}</option>)}</select></label></div>
@@ -130,7 +123,7 @@ function CastView({ state, locale }: { state: ReturnType<typeof useLoad<CtdCast>
   if (state.status !== "ready") return <div className="ctd-cast ctd-loading"><Status state={state} locale={locale} missing={say(locale, "This cast is not at this station. Choose another one.", "このキャストはこの観測点にありません。別のキャストを選んでください。")} /></div>;
   const cast = state.value, deepest = cast.depth.reduce<number>((a, d) => Math.max(a, d ?? 0), 0);
   return <div className="ctd-cast">
-    <p className="ctd-note">{say(locale, `${formatDay(cast.date, locale)}, ${number(cast.readings, locale)} depth readings. The surface is at the top, and each chart has its own scale.`, `${formatDay(cast.date, locale)}、深度ごとの測定 ${number(cast.readings, locale)} 件。上が海面です。目盛りは項目ごとに異なります。`)}
+    <p className="ctd-note">{say(locale, `${formatDay(cast.date, locale)}, ${number(cast.readings, locale)} depth readings.`, `${formatDay(cast.date, locale)}、深度ごとの測定 ${number(cast.readings, locale)} 件。`)}
       {!cast.one_way && say(locale, " In this cast the instrument went down and came back up, so a depth can have more than one value.", "このキャストは下降と上昇の両方を含むため、同じ深度に複数の値があります。")}
       {(cast.every ?? 1) > 1 && say(locale, ` One reading in ${cast.every} is shown.`, `測定値は${cast.every}件に1件を表示しています。`)}</p>
     <div className="ctd-profiles">{cast.measures.map((m) => <ProfileChart key={m.id} cast={cast} measure={m} deepest={deepest} locale={locale} />)}</div>

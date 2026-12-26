@@ -4,7 +4,6 @@
 .home-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .home-card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; text-align: left; padding: 18px; border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--surface); color: var(--text); }
 .home-card > svg:first-child { color: var(--blue-ink); }
-.home-card span { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
 .home-card strong { font-size: 15px; font-weight: 600; color: var(--text); }
 .home-card:hover:not(:disabled) { background: var(--blue-wash); border-color: var(--blue-ink); }
 .home-card:disabled { opacity: 0.55; }
@@ -17,7 +16,6 @@
 .home-figures div { border-top: 2px solid var(--blue-ink); padding-top: 10px; display: flex; flex-direction: column-reverse; gap: 4px; }
 .home-figures dd { margin: 0; font-size: 24px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .home-figures dt { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
-.home-note { margin: 16px 0 0; max-width: 720px; font-size: 13px; line-height: 1.6; color: var(--muted); }
 @media (max-width: 720px) {
   .home { padding: 24px 16px 40px; gap: 26px; }
   .home-intro h1 { font-size: 23px; }

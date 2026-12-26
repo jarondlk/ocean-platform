@@ -49,9 +49,8 @@ export function ProfileView({ profile, locale }: { profile: Profile; locale: Loc
   const [at, setAt] = useState<number | null>(null), [open, setOpen] = useState(false);
   const shown = profile.measurements.filter(m => m.values.some(v => v !== null)), none = profile.measurements.filter(m => !shown.includes(m));
   return <>
-    <p className="md-muted">{say(locale, "Depth in metres, downwards. Each chart has its own scale.", "縦軸は水深（m）で、下に向かって深くなります。目盛りはグラフごとに異なります。")}
-      {profile.every > 1 && say(locale, ` This cast has ${profile.depths.toLocaleString("en")} rows: one in ${profile.every} is shown.`, ` この観測は${profile.depths.toLocaleString("en")}行あるため、${profile.every}行に1行を表示しています。`)}
-      {none.length > 0 && say(locale, ` No values in this cast: ${none.map(m => measurementName(m.name, locale)).join(", ")}.`, ` この観測に値がない項目：${none.map(m => measurementName(m.name, locale)).join("、")}。`)}</p>
+    {(profile.every > 1 || none.length > 0) && <p className="md-muted">{profile.every > 1 && say(locale, ` This cast has ${profile.depths.toLocaleString("en")} rows: one in ${profile.every} is shown.`, ` この観測は${profile.depths.toLocaleString("en")}行あるため、${profile.every}行に1行を表示しています。`)}
+      {none.length > 0 && say(locale, ` No values in this cast: ${none.map(m => measurementName(m.name, locale)).join(", ")}.`, ` この観測に値がない項目：${none.map(m => measurementName(m.name, locale)).join("、")}。`)}</p>}
     <div className="md-profiles">{shown.map(m => <ProfileChart key={m.name} name={m.name} unit={m.unit} depths={profile.depthsAt} values={m.values} at={at} onAt={setAt} locale={locale} />)}</div>
     <details onToggle={(event) => setOpen(event.currentTarget.open)}><summary>{say(locale, "Numbers of this cast", "この観測の数値")}</summary>
       {open && <div className="md-table" tabIndex={0} role="region" aria-label={say(locale, "Numbers of this cast", "この観測の数値")}><table><thead><tr><th scope="col">{withUnit("depth_m", "m", locale)}</th>{shown.map(m => <th key={m.name} scope="col">{withUnit(m.name, m.unit, locale)}</th>)}</tr></thead>

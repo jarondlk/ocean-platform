@@ -74,7 +74,7 @@ export function ownPlaces(datasets: readonly OwnTaxon[], locale: Locale): MapPla
 export function MyTaxon({ name, state, locale, go }: { name: string; state: ReturnType<typeof useLoad<OwnTaxon[]>>; locale: Locale; go: Go }) {
   return <section className="ch-panel ep-own" aria-labelledby="ep-own-taxon"><h2 id="ep-own-taxon">{say(locale, "In my data", "自分のデータ")}</h2>
     {state.status !== "ready" ? <Status state={state} locale={locale} missing="" /> : <>
-      <p className="ep-more">{say(locale, "Kept apart from OCEAN's numbers on this page. Differences can come from the sampling and laboratory methods, not only from the fish.", "このページのOCEANの数値には含まれません。違いは魚だけでなく、採水・分析方法の違いによる可能性があります。")}</p>
+      <p className="ep-more">{say(locale, "Not included in OCEAN's numbers. Differences can come from the methods, not only from the fish.", "OCEANの数値には含まれません。違いは魚だけでなく、方法の違いによる可能性があります。")}</p>
       {state.value.map((d) => <div key={d.dataset} className="ep-own-set"><h3>{d.dataset_name}</h3>
         <p>{d.detected ? say(locale, `Detected in ${number(d.detected, locale)} of ${number(d.samples, locale)} samples (${percent(d.share, locale)}).`, `${number(d.samples, locale)} サンプル中 ${number(d.detected, locale)} で検出（${percent(d.share, locale)}）。`)
           : say(locale, `Not detected in ${number(d.samples, locale)} ${d.samples === 1 ? "sample" : "samples"}. That doesn't prove it was absent.`, `${number(d.samples, locale)} サンプルで検出なし。いなかったことを示すものではありません。`)}</p>

@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, RotateCcw, Wrench } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
 import { collectionLabel, reviewLabel, reviewState } from "./review";
-import { datasetName, familyDescription, familyName, formatPeriod, formatPoint, recordSummary, technicalUrl, type CatalogueSummary, type SummaryDataset } from "./catalogue-summary";
+import { datasetName, familyName, formatPeriod, formatPoint, recordSummary, technicalUrl, type CatalogueSummary, type SummaryDataset } from "./catalogue-summary";
 import { CatalogueMap } from "./catalogue-map";
 import { mapLayers, useCatalogueSummary } from "./catalogue-home";
 import { ProvenanceCard } from "./provenance-card";
@@ -44,7 +44,6 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
       <span className={`ch-tag ch-${cls}`}><span className={`ch-dot ch-${cls}`} aria-hidden="true" />{familyName(dataset.family, locale)}{dataset.project ? ` · ${dataset.project}` : ""}</span>
       <h1>{datasetName(dataset, locale)}</h1>
       {dataset.runs?.length ? <p className="cd-subtitle">{dataset.title[locale]}{dataset.runs.length > 3 ? ` · ${say(locale, "runs", "実行")}: ${dataset.runs.join(", ")}` : ""}</p> : null}
-      <p>{familyDescription(dataset.family, locale)}.</p>
     </header>
     {review !== "approved" && <p className="cd-warning">{reviewLabel(review, locale)}{say(locale, ". ", "。")}{dataset.family === "edna_metabarcoding"
       ? say(locale, "This is an inventory of which samples exist. Read counts are sequencing signals, not fish numbers, and controls are included in the raw tables.", "どのサンプルがあるかを示す目録です。リード数はシーケンスの信号で魚の数ではありません。生のテーブルには対照も含まれます。")
@@ -55,7 +54,7 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
       <div><dt>{say(locale, "Where", "場所")}</dt><dd>{where}</dd></div>
       <div><dt>{say(locale, "Status", "状態")}</dt><dd>{reviewLabel(review, locale)}</dd></div>
     </dl>
-    {dataset.family === "ctd" && <CtdEntry locale={locale} go={go} separate />}
+    {dataset.family === "ctd" && <CtdEntry locale={locale} go={go} />}
     <div className="ch-visuals">
       <section className="ch-panel"><h2>{say(locale, "Records per month", "月ごとの記録数")}</h2>{dataset.months.length ? <MonthBars dataset={dataset} locale={locale} />
         : <p className="ch-caption">{dataset.family === "remote_sensing" ? say(locale, `One value per day, ${formatPeriod(dataset.period, locale)}${dataset.missing_days ? `; ${dataset.missing_days} days have no value` : ""}.`, `${formatPeriod(dataset.period, locale)}の毎日1つの値${dataset.missing_days ? `（${dataset.missing_days} 日は値なし）` : ""}。`) : say(locale, "No collection dates are recorded.", "収集日の記録はありません。")}</p>}</section>
