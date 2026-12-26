@@ -3,7 +3,7 @@
 import { useState, type PointerEvent } from "react";
 import { CatalogueMap } from "./catalogue-map";
 import { axisTicks, runs } from "./ctd-model";
-import { ShareColumns, TemperatureChart } from "./edna-charts";
+import { ShareColumns, TaxonBars, TemperatureChart } from "./edna-charts";
 import { say } from "./edna-model";
 import { columnLabel, compareNote, ctdGroup, ctdNote, ctdValue, figureTitle, oceanNearby, periodDate, pointLabel, type AnswerFigure, type CompareFigure, type CtdFigure } from "./answer-figures";
 import type { Locale } from "./model";
@@ -68,6 +68,7 @@ function Figure({ figure, locale, own = false }: { figure: AnswerFigure | Compar
   </>;
   if (figure.kind === "share") return <ShareColumns locale={locale} title={title}
     columns={figure.columns.map((c) => ({ key: c.key, label: columnLabel(figure, c.key, locale), own, ...share(c) }))} />;
+  if (figure.kind === "top") return <TaxonBars locale={locale} title={title} samples={figure.samples} rows={figure.taxa} own={own} />;
   if (figure.kind === "map") return <figure className="ec-figure">
     <CatalogueMap height={280} locale={locale} label={title}
       layers={{ areas: [], places: [], sites: figure.points.map((p, i) => ({ lat: p.lat, lon: p.lon, count: p.samples, own, key: String(i), label: pointLabel(p, locale) })) }} />
