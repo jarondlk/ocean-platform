@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from api.user_data_checks import _number, _Report, parse_time, place, written_day
-from api.user_data_layouts import read_profiles, reading
+from api.user_data_layouts import CHOICES, read_profiles, reading
 
 MAX_CASTS = 2000  # listed; the page says when there are more
 MAX_POINTS = 2000  # depths sent for one chart, which is far narrower than this
@@ -16,7 +16,7 @@ MAX_POINTS = 2000  # depths sent for one chart, which is far narrower than this
 
 def cast_list(files: dict[str, bytes], zone: str | None) -> tuple[list[dict], dict[str, list]]:
     """(the casts, oldest first, {cast id: its rows})."""
-    read = read_profiles(files["profiles"], _Report())
+    read = read_profiles(files["profiles"], _Report(), files.get(CHOICES, {}).get("profiles"))
     rows = defaultdict(list)
     for _, record in read[0] if read else []:
         rows[record["cast_id"]].append(record)

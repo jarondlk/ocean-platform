@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fileSize, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
-  type CheckedSite, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
+import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
+  type CheckedSite, type ColumnChoices, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import { CastPanel } from "./my-data-casts";
 import { aroundJapan, CatalogueMap } from "./catalogue-map";
@@ -209,9 +209,11 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
           </div>{failed(role)}</div>; })}
     </section>
     {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone))} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, { [name]: unit }))}
+      onColumns={(columns) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, undefined, undefined, columns))}
       onUse={() => void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
     {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} />
       {!ctd && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
+      {draft && <ColumnTable report={data.report} chosen={data.columns_chosen} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}{failed("columns")}
       <UnitTable rows={data.report.summary.measurements} locale={locale} busy={!!busy} onUnit={draft ? (name, unit) => void run("units", () => client.update(id, { units: { [name]: unit } })) : undefined} />{failed("units")}<SiteMap kind={data.kind} sites={data.sites} locale={locale} /></section>}
     {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
     <DetailsForm key={data.id} data={data} locale={locale} busy={!!busy} saving={busy === "details"} failure={failed("details")} unsaved={unsaved} onSave={(details) => run("details", () => client.update(id, { details }))} />
@@ -306,8 +308,8 @@ function FileButton({ label, hint, disabled, onChange }: { label: string; hint: 
 }
 
 /** New files for a saved dataset: checked beside the ones in use, which stay until the person says so. */
-export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, onUnit, onUse, onCancel }: { data: Dataset; waiting: Replacement; locale: Locale; busy: string | null; failed: (at: string) => ReactNode;
-  choose: (role: Role) => (event: ChangeEvent<HTMLInputElement>) => void; onZone: (zone: Details["time_zone"]) => void; onUnit?: (name: string, unit: string | null) => void; onUse: () => void; onCancel: () => void }) {
+export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, onUnit, onColumns, onUse, onCancel }: { data: Dataset; waiting: Replacement; locale: Locale; busy: string | null; failed: (at: string) => ReactNode;
+  choose: (role: Role) => (event: ChangeEvent<HTMLInputElement>) => void; onZone: (zone: Details["time_zone"]) => void; onUnit?: (name: string, unit: string | null) => void; onColumns?: (columns: ColumnChoices) => void; onUse: () => void; onCancel: () => void }) {
   return <section className="md-panel md-new" aria-labelledby="md-new"><h2 id="md-new">{say(locale, "New files", "新しいファイル")}</h2>
     <p className="md-muted">{say(locale, "Not in use yet. Your saved files stay in use until you choose “Use the new files”. New files left waiting for 7 days are deleted.", "まだ使用されていません。「新しいファイルを使う」を選ぶまで、保存済みのファイルが使用されます。7日間使用しないと、新しいファイルは削除されます。")}</p>
     {ROLES[data.kind].map(role => { const file = waiting.files.find(f => f.role === role);
@@ -316,7 +318,7 @@ export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, 
     <label className="md-field"><span>{zoneLabel(data.kind, locale)}</span>
       <select value={waiting.time_zone ?? ""} disabled={!!busy} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
         <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
-    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} /><UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
+    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} />{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
     <p className="md-muted">{say(locale, "The files they replace are deleted from OCEAN: download them first if you need them. " + (data.kind === "ctd" ? "Your details and settings stay" : "Your name choices, details and settings stay"), "差し替えた元のファイルはOCEANから削除されます。必要な場合は先にダウンロードしてください。" + (data.kind === "ctd" ? "詳細と設定はそのまま残ります" : "種名の選択、詳細、設定はそのまま残ります"))}
       {data.chat ? say(locale, ", so Ask OCEAN will use the new files", "。「OCEANに質問」では新しいファイルが使用されます") : ""}{say(locale, ".", "。")}
       {data.satellite && say(locale, " Satellite temperatures stay for samples whose place and date are the same.", "衛星海面水温は、場所と日付が同じ試料の分だけ残ります。")}</p>
@@ -359,6 +361,22 @@ export function UnitTable({ rows, locale, busy, onUnit }: { rows?: Measurement[]
       <tbody>{measured.map(m => <tr key={m.name}><td>{m.column}</td><td>{measurementName(m.name, locale)}</td><td>{m.stated || !onUnit ? <>{m.unit}{m.stated && onUnit && <small>{say(locale, " from the column name", "（列名より）")}</small>}</>
         : <select aria-label={say(locale, `Unit of ${m.column}`, `${m.column}の単位`)} className={m.unit === null ? "is-open" : undefined} value={m.unit ?? ""} disabled={busy} onChange={(event) => onUnit(m.name, event.target.value || null)}>
           <option value="">{say(locale, "Not chosen", "未選択")}</option>{m.options?.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select>}</td></tr>)}</tbody></table></div></div>;
+}
+/** Which of the person's columns holds what, for names OCEAN doesn't know or reads wrongly. Open while a column is missing. */
+export function ColumnTable({ report, chosen, locale, busy, onColumns }: { report: Report; chosen?: Role[]; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
+  const files = ALL_ROLES.flatMap(role => { const columns = report.columns?.[role]; return columns?.names.length ? [{ role, ...columns }] : []; });
+  const missing = report.problems.some(p => p.code === "missing_column" || p.code === "chosen_column_gone");
+  const [open, setOpen] = useState<boolean | null>(null); // null: the person hasn't opened or closed it
+  if (!files.length) return null;
+  return <details className="md-columns" open={open ?? missing}><summary onClick={(event) => { event.preventDefault(); setOpen(!(open ?? missing)); }}>{say(locale, "Columns", "列の対応")}</summary><div className="md-units">
+    <p>{say(locale, "If OCEAN missed a column or read the wrong one, choose the right column here. Your file isn't changed.", "OCEANが認識できなかった列や、誤って読み取った列がある場合は、ここで正しい列を選んでください。ファイルは変更されません。")}</p>
+    {files.map(({ role, names, fields, read }) => <div key={role} className="md-table"><table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
+      <tbody>{fields.map(field => { const needed = report.problems.some(p => p.code === "missing_column" && p.file === role && p.column === field);
+        return <tr key={field}><td>{fieldName(field, locale)}{fieldName(field, locale).toLowerCase() !== field && <small> ({field})</small>}{needed && <small>{say(locale, " needed", "（必須）")}</small>}</td>
+          <td><select aria-label={say(locale, `Column for ${fieldName(field, locale)} in ${roleName(role, locale)}`, `${roleName(role, locale)}：${fieldName(field, locale)}の列`)} className={needed ? "is-open" : undefined} value={read[field] ?? ""} disabled={busy} onChange={(event) => { setOpen(true); onColumns({ [role]: { [field]: event.target.value } }); }}>
+            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}</select></td></tr>; })}</tbody></table>
+      {chosen?.includes(role) && <button type="button" className="text-button" disabled={busy} onClick={() => onColumns({ [role]: Object.fromEntries(fields.map(field => [field, null])) })}>{say(locale, "Undo my choices", "選択を元に戻す")}<span className="md-sr"> {roleName(role, locale)}</span></button>}</div>)}
+  </div></details>;
 }
 /** Where the file puts each site, so that a wrong coordinate is seen. The list says the same without the map. */
 export function SiteMap({ kind = "edna", sites = [], locale }: { kind?: Kind; sites?: CheckedSite[]; locale: Locale }) {

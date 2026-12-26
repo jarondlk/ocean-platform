@@ -7,9 +7,9 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/list     {}                                  -> {"datasets", "usage", "limits"}
 - /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
 - /my-data/upload   {"id", "role", "filename", "content", "replace"?} -> {"dataset"} (content is base64)
-- /my-data/replace  {"id", "action", "time_zone"?, "units"?} -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's)
+- /my-data/replace  {"id", "action", "time_zone"?, "units"?, "columns"?} -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's)
 - /my-data/get      {"id"}                              -> {"dataset"}
-- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?, "units"?} -> {"dataset"}
+- /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?, "units"?, "columns"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
 - /my-data/delete   {"id"}                              -> {"deleted"}
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
@@ -27,6 +27,9 @@ Google's AI model (api/user_data_chat.py). Kept beside the details, which never 
 
 "units": the units of CTD columns whose name states none, {measurement: unit}. Kept beside the details; like the
 time zone they change how a file is read, so a saved dataset's change only with its files.
+
+"columns": which of the person's columns holds what, where OCEAN doesn't recognise it or reads it wrongly:
+{file: {template column: their column, "" for none, or null for what OCEAN recognises}}. Kept as the units are.
 
 Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
 
@@ -69,7 +72,7 @@ from api import edna_routes
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
-from api.user_data_layouts import MEASUREMENTS
+from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, choosable
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
@@ -88,7 +91,8 @@ DATASET_ID = r"^[0-9a-f]{32}$"
 SATELLITE = "satellite"  # the stored temperatures: not a file of the person's
 WAITING_ZONE = "waiting_zone"  # in the details: the time zone chosen for the files waiting to replace the dataset's
 UNITS, WAITING_UNITS = "units", "waiting_units"  # in the details: units chosen for the dataset's files, and for those waiting
-BESIDE = ("chat", SATELLITE, WAITING_ZONE, UNITS, WAITING_UNITS)  # kept in the details, but not the person's answers there
+WAITING_CHOICES = "waiting_columns"  # as CHOICES, the columns the person chose, for the files waiting
+BESIDE = ("chat", SATELLITE, WAITING_ZONE, UNITS, WAITING_UNITS, CHOICES, WAITING_CHOICES)  # kept in the details, but not the person's answers there
 
 
 class _Strict(BaseModel):
@@ -139,12 +143,25 @@ def _known_units(units):
     return units
 
 
+def _known_columns(columns):
+    for file, chosen in (columns or {}).items():
+        used = [name for name in chosen.values() if name]
+        if file not in REQUIRED or any(target not in choosable(file) for target in chosen) or any(len(name) > MAX_CHOICE for name in used) or len(set(used)) < len(used):
+            raise ValueError("Unknown column")
+    return columns
+
+
+Columns = Optional[dict[str, dict[str, Optional[str]]]]  # as CHOICES; None goes back to what OCEAN recognises
+
+
 class Replace(DatasetId):
     token: Optional[str] = Field(default=None, max_length=16)
     action: Literal["check", "use", "cancel"]
     time_zone: Optional[Literal["Asia/Tokyo", "UTC"]] = None
     units: Optional[dict[str, Optional[str]]] = None
     _units = field_validator("units")(_known_units)
+    columns: Columns = None
+    _columns = field_validator("columns")(_known_columns)
 
 
 class Taxon(_Strict):
@@ -175,6 +192,8 @@ class Update(DatasetId):
     chat: Optional[bool] = None
     units: Optional[dict[str, Optional[str]]] = None
     _units = field_validator("units")(_known_units)
+    columns: Columns = None
+    _columns = field_validator("columns")(_known_columns)
 
     @field_validator("name")
     @classmethod
@@ -227,13 +246,14 @@ def _sites(sites, places) -> list[dict]:
     return [{"site": name, "samples": n, "lat": place and place[0], "lon": place and place[1]} for (name, n), place in zip_longest(sites, places)]
 
 
-def _token(files, zone, units) -> str:
+def _token(files, zone, units, choices) -> str:
     """Stands for the files and choices a check was made of. The page sends it back when the person accepts that check."""
-    return hashlib.sha256(json.dumps([sorted([f.role, f.sha256] for f in files), zone, units], sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([sorted([f.role, f.sha256] for f in files), zone, units, choices or None], sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _view(row: UserDataset, files, *, full=True) -> dict:
     report, details = json.loads(row.report_json), json.loads(row.details_json)
+    units, choices = details.get(UNITS), details.get(CHOICES)
     chat, looked_up, *_ = [details.pop(key, None) for key in BESIDE]
     taxa, answers, sites = report.pop("names", []), report.pop("answers", {}), report.pop("sites", [])
     where = _sites(sites, report.pop("places", []))
@@ -242,7 +262,7 @@ def _view(row: UserDataset, files, *, full=True) -> dict:
     return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
-            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), details.get(UNITS)),
+            **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), units, choices), "columns_chosen": sorted(choices or {}),
                 "sites": [{"key": _site_key(row, site["site"]), **site} for site in where],
                 "names": known.match(taxa, answers) if known else None if taxa else [],
                 "files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in mine]} if full else {})}
@@ -267,7 +287,8 @@ def _contents(session, row, version=None):
         UserDatasetFile.version == (version or row.version))).all()
     if not stored and version is None and row.status != "draft":
         raise _Changed
-    return {role: gzip.decompress(content) for role, content in stored}
+    # The columns the person chose go with the files, so that everything that reads them reads the same ones.
+    return {**{role: gzip.decompress(content) for role, content in stored}, CHOICES: json.loads(row.details_json).get(CHOICES, {})}
 
 
 def _recheck(session, row, contents):
@@ -304,11 +325,12 @@ def _replacement(session, row, files) -> dict | None:
     waiting = [f for f in files if f.version == row.version + 1]
     if not waiting:
         return None
-    contents = {**_contents(session, row), **_contents(session, row, row.version + 1)}
     details = json.loads(row.details_json)
+    choices = details.get(WAITING_CHOICES, details.get(CHOICES, {}))
+    contents = {**_contents(session, row), **_contents(session, row, row.version + 1), CHOICES: choices}
     zone, units = details.get(WAITING_ZONE, details.get("time_zone")), details.get(WAITING_UNITS, details.get(UNITS))
-    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting], "token": _token(waiting, zone, units),
-            "time_zone": zone, "units": units, "checked": check(row.kind, contents, zone, units), "contents": contents}
+    return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting], "token": _token(waiting, zone, units, choices),
+            "time_zone": zone, "units": units, "columns": choices, "checked": check(row.kind, contents, zone, units), "contents": contents}
 
 
 def _answer(session, row, user_id):
@@ -317,13 +339,29 @@ def _answer(session, row, user_id):
     waiting = _replacement(session, row, files)
     if waiting:
         checked = waiting.pop("checked")
-        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary")},
+        waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary", "columns")}, "columns_chosen": sorted(waiting["columns"]),
                    "sites": _sites(checked["sites"], checked["places"])}
     return {"dataset": {**_view(row, files), "replacement": waiting}}
 
 
 def _with_units(units, change) -> dict:
     return {name: unit for name, unit in {**(units or {}), **change}.items() if unit is not None}
+
+
+def _with_columns(choices, change) -> dict:
+    """A column chosen now is taken from what it was chosen for before."""
+    kept = {file: dict(chosen) for file, chosen in (choices or {}).items()}
+    for file, new in change.items():
+        used = {name for name in new.values() if name}
+        both = {**{target: name for target, name in kept.get(file, {}).items() if name not in used}, **new}
+        kept[file] = {target: name for target, name in both.items() if name is not None}
+    return {file: chosen for file, chosen in kept.items() if chosen}
+
+
+def _still_read(units, before, after) -> dict:
+    """The units chosen for columns that are still read as the same measurement: a unit belongs to a column, so another one is asked for."""
+    was, now = [report.get("columns", {}).get("profiles", {}).get("read", {}) for report in (before, after)]
+    return {name: unit for name, unit in (units or {}).items() if name in now and was.get(name) == now[name]}
 
 
 class _Then:
@@ -456,7 +494,17 @@ def _use(session, row, waiting):
         _keep_satellite(session, row.user_id, row.dataset_id, new, kept)
     details.pop(WAITING_ZONE, None)
     details.pop(WAITING_UNITS, None)
+    details.pop(WAITING_CHOICES, None)
+    details.pop(CHOICES, None)
+    # A choice of a column the new file doesn't have was pointed out in the check, and has no use from here on.
+    listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items()}
+    choices = {file: {target: name for target, name in chosen.items() if not name or file not in listed or name in listed[file]}
+               for file, chosen in waiting["columns"].items()}
+    if choices := {file: chosen for file, chosen in choices.items() if chosen}:
+        details[CHOICES] = choices
+    waiting["checked"]["problems"] = [p for p in waiting["checked"]["problems"] if p["code"] != "chosen_column_gone" or p["file"] not in listed]
     details["time_zone"] = zone
+    details.pop(UNITS, None)
     if waiting["units"]:
         details[UNITS] = waiting["units"]
     row.version, row.updated_at = new, datetime.now(timezone.utc)
@@ -488,10 +536,16 @@ async def replace_files(request: Request):
             details[WAITING_ZONE] = body.time_zone
             if body.units is not None:
                 details[WAITING_UNITS] = _with_units(waiting["units"], body.units)
+            if body.columns is not None:
+                details[WAITING_CHOICES] = _with_columns(waiting["columns"], body.columns)
+                if waiting["units"]:
+                    after = check(row.kind, {**waiting["contents"], CHOICES: details[WAITING_CHOICES]}, body.time_zone, waiting["units"])
+                    details[WAITING_UNITS] = _still_read(waiting["units"], waiting["checked"], after)
         else:
             session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
                 UserDatasetFile.version > row.version).execution_options(synchronize_session=False))
             details.pop(WAITING_UNITS, None)
+            details.pop(WAITING_CHOICES, None)
         row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
         return _answer(session, row, user_id)
     return await _handle(request, Replace, work)
@@ -514,12 +568,12 @@ async def update_dataset(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
-        if row.kind != "edna" and body.names or row.kind != "ctd" and body.units:
+        if row.kind != "edna" and body.names or row.kind != "ctd" and body.units or body.columns and not set(body.columns) <= set(KINDS[row.kind]):
             return _error(422, "invalid_request", "This type of dataset has no such setting")
         if body.token is not None and row.status == "draft":
             details = json.loads(row.details_json)
             files = [f for f in _files(session, user_id, body.id) if f.version == row.version]
-            if body.token != _token(files, details.get("time_zone"), details.get(UNITS)):
+            if body.token != _token(files, details.get("time_zone"), details.get(UNITS), details.get(CHOICES)):
                 return _error(*FILES_CHANGED)
         if body.details is not None:
             stored = json.loads(row.details_json)
@@ -535,6 +589,17 @@ async def update_dataset(request: Request):
             details = json.loads(row.details_json)
             row.details_json = json.dumps({**details, UNITS: _with_units(details.get(UNITS), body.units)}, ensure_ascii=False, separators=(",", ":"))
             _recheck(session, row, _contents(session, row))
+        if body.columns is not None:
+            if row.status != "draft":
+                return _error(409, "not_a_draft", "Only a draft's columns can be changed")
+            details, before = json.loads(row.details_json), json.loads(row.report_json)
+            details[CHOICES] = _with_columns(details.get(CHOICES), body.columns)
+            row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+            _recheck(session, row, _contents(session, row))
+            units = _still_read(details.get(UNITS), before, json.loads(row.report_json))
+            if units != details.get(UNITS, {}):
+                row.details_json = json.dumps({**details, UNITS: units}, ensure_ascii=False, separators=(",", ":"))
+                _recheck(session, row, _contents(session, row))
         if body.names and not _answer_names(row, body.names):
             return _error(422, "invalid_names", "These names could not be saved")
         if body.name is not None:

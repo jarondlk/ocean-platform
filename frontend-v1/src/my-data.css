@@ -111,6 +111,9 @@
 .md-units .md-table { max-height: none; }
 .md-units small { color: var(--muted); font-size: 12px; }
 .md-units select { min-height: 34px; font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--control-line); border-radius: var(--box-radius); padding: 4px 8px; }
+.md-columns select { width: min(260px, 36vw); }
+.md-columns .md-table table { min-width: 0; }
+.md-columns .md-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
 .md-units select.is-open { border-color: var(--warning); }
 .md-cast { display: flex; align-items: flex-end; gap: 10px 16px; flex-wrap: wrap; }
 .md-cast .md-field { flex: 0 1 auto; }

@@ -58,6 +58,9 @@ NAMES = {
 }
 RANKS = ("genus", "family", "order", "class")  # most exact first
 INTERNAL = {"time", "quantity_type", "variant", *RANKS}
+CHOICES = "columns"  # beside a dataset's files: {file: {template column: the person's own column name, or "" for none}}
+MAX_CHOICE = 200  # characters of a column name that can be chosen
+MAX_CHOICES_TEXT = 5_000  # of the names offered for one file
 # Usual extra columns of these tables, which need no remark.
 QUIET = {"", *NAMES["detections"]["variant"], "domain", "kingdom", "superkingdom", "phylum", "和名", "commonname",
          "basisofrecord", "countrycode", "country", "remarks", "備考"}
@@ -238,13 +241,41 @@ def _open(content: bytes, file: str, report):
     return report.add("no_rows", file)
 
 
-def _columns(header, file, report):
-    """{template column: position}, first usual name first."""
+def choosable(file: str) -> tuple[str, ...]:
+    """The template columns a person can choose their own column for."""
+    return {"samples": tuple(NAMES["samples"]), "detections": REQUIRED["detections"],
+            "profiles": tuple(dict.fromkeys((*NAMES["profiles"], *MEASUREMENTS)))}[file]
+
+
+def _chosen(header, file, report, choices) -> dict[str, int | None]:
+    """{template column: position, or None for "not in this file"}, as far as the file still has the columns the person chose."""
+    found = {}
+    for target, name in (choices or {}).items():
+        if name and name not in header:
+            report.add("chosen_column_gone", file, level="warning", column=name, to=target)
+        else:
+            found[target] = header.index(name) if name else None
+    return found
+
+
+def _offer(header, columns, file, report):
+    """What the page needs to let the person choose columns. Not for tables with hundreds of them, whose columns are samples or species."""
+    names = [name for name in header if name and len(name) <= MAX_CHOICE]
+    if len(header) <= MAX_COLUMNS and sum(map(len, names)) <= MAX_CHOICES_TEXT:
+        report.columns[file] = {"names": names, "fields": list(choosable(file)), "read": {target: header[at] for target, at in columns.items() if target in choosable(file) and header[at] in names}}
+
+
+def _columns(header, file, report, chosen=None):
+    """{template column: position}, first usual name first. What the person chose comes before any name."""
     plain, found = [_plain(name) for name in header], {}
     for target, names in NAMES[file].items():
         at = next((plain.index(name) for name in names if name in plain), None)
         if at is not None and at not in found.values():
             found[target] = at
+    if chosen:
+        used = set(chosen.values())
+        found = {target: at for target, at in found.items() if target not in chosen and at not in used}
+        found |= {target: at for target, at in chosen.items() if at is not None}
     return found
 
 
@@ -290,13 +321,14 @@ def _usable(header, columns, file, report, width=MAX_COLUMNS):
     return not _repeated(header, file, report)
 
 
-def read_samples(content: bytes, report):
-    """[(line, record)] or None."""
+def read_samples(content: bytes, report, choices=None):
+    """[(line, record)] or None. `choices`: the person's own columns for this file, see CHOICES."""
     opened = _open(content, "samples", report)
     if opened is None:
         return None
     header, rows = opened
-    columns = _columns(header, "samples", report)
+    columns = _columns(header, "samples", report, _chosen(header, "samples", report, choices))
+    _offer(header, columns, "samples", report)
     missing = [name for name in REQUIRED["samples"] if name not in columns]
     good = _usable(header, columns, "samples", report)
     for name in missing:
@@ -505,7 +537,7 @@ def _add_variants(table, report):
     return kept
 
 
-def read_detections(content: bytes, known, report):
+def read_detections(content: bytes, known, report, choices=None):
     """([(line, record)], samples the table covers or None when it can't tell), or None.
 
     `known`: the sample_ids of the samples file, or None while there is none.
@@ -515,7 +547,8 @@ def read_detections(content: bytes, known, report):
     if opened is None:
         return None
     header, rows = opened
-    columns = _columns(header, file, report)
+    columns = _columns(header, file, report, _chosen(header, file, report, choices))
+    _offer(header, columns, file, report)
     named = "taxon" in columns or any(rank in columns for rank in RANKS)
     if header and not header[0] and "sample_id" not in columns:
         # R leaves the first name empty: row names, which are samples here unless the samples are the columns.
@@ -632,19 +665,24 @@ def _measured(name: str):
     return unknown
 
 
-def read_profiles(content: bytes, report):
+def read_profiles(content: bytes, report, choices=None):
     """([(line, record)], {measurement: (column as written, unit its name states or None)}), or None."""
     file = "profiles"
     opened = _open(content, file, report)
     if opened is None:
         return None
     header, rows = opened
-    columns, stated = _columns(header, file, report), {}
-    taken, found = set(columns.values()), {}
+    chosen, stated = _chosen(header, file, report, choices), {}
+    columns = _columns(header, file, report, {target: at for target, at in chosen.items() if target not in MEASUREMENTS})
+    chosen = {target: at for target, at in chosen.items() if target in MEASUREMENTS}
+    columns = {target: at for target, at in columns.items() if at not in chosen.values()}
+    taken, found = {*columns.values(), *chosen.values()}, {}
     for at, name in enumerate(header):
         if at in taken or not (match := _measured(name)):
             continue
         target, order, unit = match
+        if target in chosen:
+            continue
         if unit == "?":
             report.add("unknown_unit", file, level="warning", column=name)
             taken.add(at)
@@ -665,6 +703,13 @@ def read_profiles(content: bytes, report):
     for target, matches in found.items():
         _, _, at, unit = min(matches)
         columns[target], stated[target] = at, (header[at], unit)
+    for target, at in chosen.items():
+        if at is not None:
+            match = _measured(header[at])
+            # A unit the name states counts only if it is one of this measurement's; otherwise it is asked for.
+            unit = match[2] if match and match[2] in MEASUREMENTS[target] else "" if target == "ph" else None
+            columns[target], stated[target] = at, (header[at], unit)
+    _offer(header, columns, file, report)
     missing = [name for name in REQUIRED[file] if name not in columns]
     good = _usable(header, columns, file, report)
     for name in missing:

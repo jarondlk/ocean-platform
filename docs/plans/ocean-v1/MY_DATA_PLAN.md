@@ -344,7 +344,7 @@ of other columns can be complete. Sea-Bird's `-9.990e-29` is no value. Reports c
 with (`RULES`); a saved dataset with an older one is checked again when it is opened or used, and one that no longer passes is
 left out of the species and site pages instead of counting as "not detected".
 
-**Excel files, built 2026-12-25, not deployed.** `.xlsx` files are read for eDNA and CTD into the same rows of text as CSV
+**Excel files, live since 2026-12-26 (generation 125).** `.xlsx` files are read for eDNA and CTD into the same rows of text as CSV
 (`api/user_data_excel.py`, standard library only); every check after that is the same code. Tested with invented files, also ones written by two
 other programs, **not yet with a file saved by Excel itself or a user's real one**.
 
@@ -360,7 +360,19 @@ other programs, **not yet with a file saved by Excel itself or a user's real one
 - *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
   it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
 
-**5. Later, by demand.** Match any column names by hand, ANEMONE's own download
+**Choosing columns by hand, built 2026-12-26, on the dev site and not yet live.** Where OCEAN doesn't recognise a column name, or reads the wrong column, the person
+chooses the right one under "Columns" in the check instead of renaming it in the file. The list opens by itself while a needed column is missing.
+
+- *A choice comes before any name OCEAN knows.* A column holds one thing only; "Not in this file" leaves a column out; each file has a button that undoes its own choices.
+- *Units stay the person's answer.* A chosen column whose name states no fitting unit is asked for one, and another column for a measurement loses the unit chosen before.
+- *Kept with the dataset* (`columns` in its details, no database change) and handed to everything that reads the files: pages, charts, satellite temperature and Ask OCEAN.
+  A saved dataset's choices change only together with its files, as the time zone and the units do. A chosen column that a new file no longer has is pointed out,
+  and the choice is dropped once that file is used.
+- *Not offered* for tables with more than 60 columns, whose columns are samples or species, nor for a column without a name.
+- *Going back:* `RULES` was raised to 5, so an older API checks such a dataset again without the choices, finds the columns missing and leaves it out. The files are kept,
+  but changing its details there drops the choices.
+
+**5. Later, by demand.** ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
 
