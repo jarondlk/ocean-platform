@@ -1,6 +1,6 @@
 /**
  * A small, safe Markdown renderer for assistant answers: headings, paragraphs,
- * bold, italic, inline code, lists, tables and rules. It builds React elements
+ * bold, italic, inline code, code blocks, lists, tables and rules. It builds React elements
  * only (no HTML strings), so model text can never inject markup.
  */
 import type { ReactNode } from "react";
@@ -19,6 +19,7 @@ function inline(text: string, key: string): ReactNode[] {
 }
 
 const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim().replace(/<br\s*\/?>/gi, " "));
+const FENCE = /^(\s*)(`{3,}|~{3,})([^`]*)$/;
 
 export function Markdown({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -27,6 +28,17 @@ export function Markdown({ text }: { text: string }) {
   while (i < lines.length) {
     const line = lines[i], key = `b${i}`;
     if (!line.trim()) { i++; continue; }
+    const fence = FENCE.exec(line);
+    if (fence) { // kept line by line, as written; without its end (an answer still arriving) it runs to the last line
+      const [, indent, marks] = fence, code: string[] = [];
+      for (i++; i < lines.length; i++) {
+        const end = lines[i].trim();
+        if (end.length >= marks.length && !end.replaceAll(marks[0], "")) { i++; break; }
+        code.push(lines[i].startsWith(indent) ? lines[i].slice(indent.length) : lines[i].trimStart());
+      }
+      if (code.some(row => row.trim())) blocks.push(<pre key={key} tabIndex={0}><code>{code.join("\n")}</code></pre>);
+      continue;
+    }
     const heading = /^(#{1,4})\s+(.*)$/.exec(line);
     if (heading) { const level = Math.min(heading[1].length + 2, 6); const Tag = `h${level}` as "h3"; blocks.push(<Tag key={key}>{inline(heading[2], key)}</Tag>); i++; continue; }
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { blocks.push(<hr key={key} />); i++; continue; }
@@ -40,7 +52,7 @@ export function Markdown({ text }: { text: string }) {
     const bullet = /^\s*[-*+]\s+/, number = /^\s*\d+[.)]\s+/;
     if (bullet.test(line) || number.test(line)) {
       const ordered = number.test(line), marker = ordered ? number : bullet, items: string[] = [];
-      while (i < lines.length && (marker.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+      while (i < lines.length && !FENCE.test(lines[i]) && (marker.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
         if (marker.test(lines[i])) items.push(lines[i].replace(marker, "")); else items[items.length - 1] += " " + lines[i].trim().replace(bullet, "");
         i++;
       }
@@ -49,7 +61,7 @@ export function Markdown({ text }: { text: string }) {
       continue;
     }
     const paragraph: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4})\s|^\s*[-*+]\s|^\s*\d+[.)]\s|^\s*\|/.test(lines[i])) { paragraph.push(lines[i].trim()); i++; }
+    while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !/^(#{1,4})\s|^\s*[-*+]\s|^\s*\d+[.)]\s|^\s*\|/.test(lines[i])) { paragraph.push(lines[i].trim()); i++; }
     if (!paragraph.length) { paragraph.push(line.trim()); i++; }
     blocks.push(<p key={key}>{inline(paragraph.join(" "), key)}</p>);
   }

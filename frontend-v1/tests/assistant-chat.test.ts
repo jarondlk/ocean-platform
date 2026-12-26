@@ -23,6 +23,16 @@ const store = load("chat-store.ts");
 const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./my-data": myData, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
+test("a code block keeps its lines and spaces, also while it is still arriving", () => {
+  const drawing = "Month  Share\n\nJan    0% |\nAug  100% |█████";
+  assert.equal(html("Before\n```text\n" + drawing + "\n```\nAfter **it**"),
+    `<div class="md"><p>Before</p><pre tabindex="0"><code>${drawing}</code></pre><p>After <strong>it</strong></p></div>`);
+  assert.equal(html("~~~\n# a\n| b |\n- <i>c</i>"), '<div class="md"><pre tabindex="0"><code># a\n| b |\n- &lt;i&gt;c&lt;/i&gt;</code></pre></div>');
+  assert.equal(html("- one\n  ```\n  a\n    b\n  ```\n- two"), '<div class="md"><ul><li>one</li></ul><pre tabindex="0"><code>a\n  b</code></pre><ul><li>two</li></ul></div>');
+  assert.equal(html("```"), '<div class="md"></div>');
+  assert.equal(html("```one line``` stays text").includes("<pre"), false);
+});
+
 test("markdown renders tables, lists and emphasis, and never raw HTML", () => {
   const out = html("**216** sites <img src=x onerror=alert(1)>\n\n| Taxon | Samples |\n| --- | --- |\n| *Sebastes* | 106 of 120 |\n\n- one\n- two\n\n1. first");
   assert.match(out, /<strong>216<\/strong>/); assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.doesNotMatch(out, /<img/);
@@ -44,6 +54,32 @@ test("stream reader splits events across chunk boundaries", async () => {
   const events = []; for await (const event of chat.readEvents(body)) events.push(event);
   assert.deepEqual(events.map((e: any) => e.type), ["tool", "text", "done"]); assert.equal(events[1].delta, "日本");
 });
+test("a reply cut off before its end says so, even when part of it had arrived", () => {
+  const tools = [{ name: "find_places", args: {} }];
+  for (const [locale, said] of [["en", "The answer stopped before it was finished."], ["ja", "回答が途中で止まりました。"]]) {
+    for (const text of ["", "Detected in 17 of"]) {
+      const ended = chat.endReply({ role: "assistant", text, tools, status: "streaming" }, locale);
+      assert.equal(ended.status, "error"); assert(ended.text.startsWith(said)); assert.deepEqual(ended.tools, tools);
+    }
+    const blank = renderToStaticMarkup(React.createElement(chat.ReplyText, { message: { role: "assistant", text: "", status: "error" }, locale }));
+    assert(blank.includes(said));
+  }
+  const done = { role: "assistant", text: "Whole.", status: "done" };
+  assert.equal(chat.endReply(done, "en"), done);
+});
+
+test("what went wrong with a reply is written once", () => {
+  const show = (message: object) => renderToStaticMarkup(React.createElement(chat.ReplyText, { message, locale: "en", waiting: "Wait" }));
+  assert.equal(show({ role: "assistant", text: "Stopped.", status: "error" }).split("Stopped.").length, 2);
+  assert.equal(show({ role: "assistant", text: "", status: "streaming" }), "Wait");
+  assert.equal(show({ role: "assistant", text: "Hi", status: "streaming" }), '<div class="md"><p>Hi</p></div>');
+});
+
+test("the height limit of My data's tables does not reach an answer's table", () => {
+  const css = readFileSync(new URL("../src/assistant-chat.css", import.meta.url), "utf8");
+  assert.match(css, /\.md \.md-table \{ max-height: none; \}/);
+});
+
 test("every assistant tool has a plain label in both languages", () => {
   const tools = /TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/tools.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
   const own = [...readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8").matchAll(/(?:EDNA_TOOLS|CTD_TOOLS|OWN_TOOL_NAMES) = \(([^)]+)\)/g)].map(m => m[1]).join().match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));

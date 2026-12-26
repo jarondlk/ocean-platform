@@ -32,8 +32,11 @@
 .md ul, .md ol { padding-left: 22px; }
 .md em em { font-style: normal; } /* a species name inside an italic note is set upright, as in print */
 .md code { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; background: var(--blue-wash); padding: 1px 4px; overflow-wrap: anywhere; }
+.md pre { margin: 0 0 12px; padding: 10px 12px; max-width: 100%; overflow-x: auto; background: var(--blue-wash); line-height: 1.45; }
+.md pre code { padding: 0; background: none; white-space: pre; overflow-wrap: normal; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .md-table { overflow-x: auto; margin: 0 0 12px; max-width: 100%; }
+.md .md-table { max-height: none; } /* an answer's table is shown whole; My data limits the height of its own */
 .md-table table { border-collapse: collapse; font-size: 13px; min-width: 100%; }
 .md-table th, .md-table td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 .md-table th { font-weight: 600; color: var(--muted); font-size: 12px; }

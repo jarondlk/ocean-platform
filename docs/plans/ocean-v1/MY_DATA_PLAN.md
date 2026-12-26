@@ -360,7 +360,7 @@ other programs, **not yet with a file saved by Excel itself or a user's real one
 - *Going back:* `RULES` was raised to 4 so that an older API, which can't read these files, checks such a dataset again, marks it as having a problem and leaves it out. Without that
   it would show "not detected" for species that are there. The files are kept, and a newer API reads them again by itself.
 
-**Choosing the Excel sheet, built 2026-12-26, not deployed yet.** Where more than one sheet has something in it, the person picks the one that holds the
+**Choosing the Excel sheet, live since 2026-12-26 (generation 128).** Where more than one sheet has something in it, the person picks the one that holds the
 table; OCEAN never picks. One workbook can hold both eDNA tables: it is chosen for each file, with another sheet.
 
 - *Kept beside the column choices* (`columns` → file → `sheet`), so everything that reads the files reads the same sheet. No database change.

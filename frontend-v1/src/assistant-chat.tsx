@@ -1,6 +1,6 @@
 "use client";
 import { sourceRecordUrl } from "./source-register";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, RotateCcw, Square, Trash2 } from "lucide-react";
 import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, keepBoth, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
@@ -71,6 +71,18 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
     }
     if (done) { if (buffer.trim()) yield JSON.parse(buffer); return; }
   }
+}
+
+const CUT_OFF = ["The answer stopped before it was finished. Please try again.", "回答が途中で止まりました。もう一度お試しください。"] as const;
+
+/** A reply whose stream ended: without the closing event it was cut off, even if some of its text had arrived. */
+export const endReply = (last: ChatMessage, locale: Locale): ChatMessage =>
+  last.status === "streaming" ? { ...last, text: say(locale, CUT_OFF[0], CUT_OFF[1]), status: "error" } : last;
+
+/** The text of a reply, or what went wrong with it (once, and never blank). */
+export function ReplyText({ message, locale, waiting, children }: { message: ChatMessage; locale: Locale; waiting?: ReactNode; children?: ReactNode }) {
+  if (message.status === "error") return <div className="assistant-error" role="alert"><p>{message.text || say(locale, CUT_OFF[0], CUT_OFF[1])}</p>{children}</div>;
+  return message.text ? <Markdown text={message.text} /> : message.status === "streaming" ? waiting : null;
 }
 
 /** Short date for the chat list. */
@@ -263,7 +275,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
         else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], figures: parseFigures(event.figures), status: "done" }));
         else if (event.type === "error") throw new Error("stream");
       }
-      update(chatId, last => last.status === "streaming" ? { ...last, status: last.text ? "done" : "error" } : last);
+      update(chatId, last => endReply(last, locale));
     } catch (error) {
       const stopped = (error as Error)?.name === "AbortError";
       update(chatId, last => ({ ...last, status: stopped && last.text ? "done" : "error",
@@ -326,9 +338,8 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
             <summary>{say(locale, `Steps (${message.tools.length})`, `処理手順（${message.tools.length}）`)}</summary>
             <ol>{message.tools.map((tool, j) => <li key={j}>{toolLabel(tool.name, locale)}</li>)}</ol>
           </details>}
-          {message.text ? <Markdown text={message.text} /> : message.status === "streaming" && <Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}
-          {message.status === "error" && <div className="assistant-error" role="alert"><p>{message.text}</p>
-            {index === messages.length - 1 && messages[index - 1]?.role === "user" && !busy && !active?.archived && !LIMIT_REACHED.includes(message.text as never) && <button type="button" className="button secondary" onClick={() => retry(index)}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Try again", "もう一度試す")}</button>}</div>}
+          <ReplyText message={message} locale={locale} waiting={<Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}>
+            {index === messages.length - 1 && messages[index - 1]?.role === "user" && !busy && !active?.archived && !LIMIT_REACHED.includes(message.text as never) && <button type="button" className="button secondary" onClick={() => retry(index)}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Try again", "もう一度試す")}</button>}</ReplyText>
           {message.status !== "error" && <AnswerFigures figures={parseFigures(message.figures)} locale={locale} />}
           {!!message.sources?.length && <AnswerSources sources={message.sources} locale={locale} />}
         </article>)}
