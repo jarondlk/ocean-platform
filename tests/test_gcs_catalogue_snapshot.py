@@ -224,7 +224,8 @@ def test_incomplete_or_forged_lifecycle_and_audit_rejected(setup, change):
 
 
 @pytest.mark.parametrize("raw", [b"", b"[]", b"not-json", b'{"revision":NaN}',
-    b'{"revision":0,"revision":1}', b" " * (4 * 1024 * 1024 + 1)])
+    b'{"revision":0,"revision":1}', b" " * (4 * 1024 * 1024 + 1)],
+    ids=["empty", "not-an-object", "not-json", "nan", "duplicate-key", "too-large"])
 def test_invalid_control_bytes_refused_without_fallback(raw):
     with pytest.raises(ValueError):
         validated_lifecycle(raw)
