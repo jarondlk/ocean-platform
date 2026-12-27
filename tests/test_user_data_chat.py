@@ -8,9 +8,11 @@ import pytest
 from sqlalchemy import text
 
 from api import assistant_routes, user_data_routes
+from api import user_data_satellite as satellite
 from api.user_data_chat import frames, switched_on
-from assistant.agent import OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system
-from assistant.own_data import COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, OwnDataset, OwnTools
+from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system
+from assistant.own_data import COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
+from assistant.figures import build_own
 from evaluation.system import own as survey
 from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
 from tests.test_user_data import OTHER, client, post, upload  # noqa: F401  (fixture)
@@ -101,6 +103,77 @@ def test_what_ocean_does_not_have_is_never_a_zero(mine):
     assert only(mine.compare_my_site("Mock"))["your_sites"] == ["Mock Bay", "Mock Cape"]
 
 
+# -- satellite temperature ----------------------------------------------------------
+
+WARMTH = {"MK01": [15.1, 1.2], "MK02": [16.4, 1.2], "MK03": [19.0, 1.2], "MK04": [15.5, 2.0], "MK05": [None, None], "MK06": "later"}
+
+
+def looked_up(source="blended", warmth=WARMTH, name="Survey", identifier="a" * 32):
+    files = {**FILES, "satellite": json.dumps(warmth).encode()}
+    return OwnDataset(identifier, name, "", lambda: frames(files, "Asia/Tokyo", NAMES, source), satellite=True)
+
+
+def test_satellite_temperature_names_its_product_and_what_is_missing(ocean):  # noqa: F811
+    tools = OwnTools([looked_up()], ocean)
+    found = tools.my_sst_summary(group_by="site")
+    row = only(found)
+    assert (row["samples"], row["samples_without_satellite_value"], row["mean_c"], row["min_c"], row["max_c"]) == (4, 2, 16.5, 15.1, 19.0)
+    assert [(g["site"], g["samples"]) for g in row["groups"]] == [("Mock Bay", 3), ("Mock Cape", 1)]
+    assert "Blended" in row["satellite_product"] and "another product, MUR" in row["beside_ocean"]
+    assert [s.get("id") for s in found["sources"]] == ["my-data-" + "a" * 32, None] and "MUR" not in json.dumps([found["sources"], found["limits"]])
+    assert "error" in tools.my_sst_summary(place="Nowhere")
+    listed = tools.my_samples()
+    assert [(s["satellite_sst_c"], s["water_temp_c"]) for s in only(listed)["samples"] if s["sample_id"] in ("MK01", "MK06")] == [(15.1, 16.2), (None, 20.9)]
+    assert SST_LIMITS[0] in listed["limits"] and "sst_c" not in only(listed)["samples"][0]
+    assert only(tools.my_sample_taxa("MK03"))["sample"]["satellite_sst_c"] == 19.0
+    assert only(tools.my_datasets())["satellite_temperature"]["samples_with_value"] == 4
+
+
+def test_warmer_and_cooler_samples_of_ones_own(ocean):  # noqa: F811
+    tools = OwnTools([looked_up("mur", survey.SATELLITE)], ocean)
+    found = tools.compare_my_samples_by_sst("Engraulis japonicus")
+    row = only(found)
+    assert [(g["group"], g["samples_with_taxon"], g["samples"]) for g in row["groups"]] == [("cooler", 3, 3), ("warmer", 1, 3)] and row["split_at_c"] == 16.65
+    assert "same product" in row["beside_ocean"] and [s["id"] for s in found["sources"]] == ["my-data-" + "a" * 32, "mur-sst-erddap"]
+    (drawn,) = build_own("compare_my_samples_by_sst", {"taxon": "Engraulis japonicus"}, found, tools)
+    assert drawn["dataset"] == "Survey" and drawn["figure"]["by"] == "sst"
+    unknown = tools.compare_my_samples_by_sst("Pagrus major")
+    assert build_own("compare_my_samples_by_sst", {"taxon": "Pagrus major"}, unknown, tools) == []  # no chart of zeros
+    assert "too few" in OwnTools([looked_up()], ocean).compare_my_samples_by_sst("Mugil cephalus")["error"]
+
+
+def test_two_datasets_keep_their_own_products(ocean):  # noqa: F811
+    tools = OwnTools([looked_up(), looked_up("oisst", name="Two", identifier="b" * 32), dataset("Three", "c" * 32)], ocean)
+    found = tools.my_sst_summary()
+    assert ["Blended" in d.get("satellite_product", "") for d in found["datasets"]] == [True, False, False]
+    assert "OISST" in found["datasets"][1]["satellite_product"] and "No satellite temperature" in found["datasets"][2]["error"]
+    assert "error" not in found and len(found["sources"]) == 5
+
+
+def test_satellite_lookups_are_offered_only_when_there_are_temperatures(ocean, mine):  # noqa: F811
+    tools = OwnTools([looked_up()], ocean)
+    assert set(SST_TOOLS) <= set(tools.functions) and not set(SST_TOOLS) & set(mine.functions)
+    assert "my_sst_summary" in own_system(tools) and "beside_ocean" in own_system(tools) and "{" not in own_system(tools)
+    assert "my_sst_summary" not in own_system(mine) and "can look satellite temperatures up" in own_system(mine)
+    assert set(SATELLITE_PRODUCTS) == set(satellite.SOURCES)
+
+
+def test_temperatures_looked_up_on_the_page_reach_the_chat_until_removed(account, monkeypatch, ocean):  # noqa: F811
+    http, identifier, factory, ids = account
+    from api.user_data_names import KnownNames
+    monkeypatch.setattr(user_data_routes, "known_names", lambda: KnownNames(list(NAMES.values())))
+    monkeypatch.setattr(satellite, "fetch", lambda lat, lon, day, source=satellite.MUR: [(lat, lon, 17.0)])
+    post(http, "update", {"id": identifier, "chat": True})
+    own = lambda: OwnTools(switched_on(factory, owner_of(ids)), ocean)  # noqa: E731
+    assert not own().satellite
+    assert post(http, "satellite", {"id": identifier, "on": True, "source": "oisst"}).status_code == 200
+    row = only(own().my_sst_summary())
+    assert (row["samples"], row["mean_c"]) == (6, 17.0) and "OISST" in row["satellite_product"]
+    asked_before = own()
+    post(http, "satellite", {"id": identifier, "on": False})
+    assert "No satellite temperature" in asked_before.my_sst_summary()["error"] and not own().satellite
+
+
 # -- the model's instructions ----------------------------------------------------
 
 class FakeModels:
@@ -131,7 +204,7 @@ def test_without_own_data_the_model_gets_exactly_the_usual_instructions(assistan
     list(assistant.stream([], "Hi"))
     own, usual = assistant.client.models.configs
     assert usual.system_instruction == SYSTEM and names(usual) == list(assistant.functions)
-    assert own.system_instruction == SYSTEM + own_system(mine) and own_system(mine) == OWN_SYSTEM.format(count=1, no_ctd=" or CTD profiles")
+    assert own.system_instruction == SYSTEM + own_system(mine) and own_system(mine) == OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd=" or CTD profiles"))
     assert names(own) == [*assistant.functions, "my_datasets", *EDNA_TOOLS]  # nothing about CTD
     assert not set(OWN_TOOL_NAMES) & set(assistant.functions)  # nothing stays on the shared assistant
 
@@ -215,9 +288,10 @@ def test_every_own_question_can_be_answered_from_the_tools():
     tools = survey.tools(real)
     pool = metrics.numbers_in_results([tools.my_datasets(), tools.my_samples(), *(tools.my_detection_frequency(taxon=t, place=p)
         for t in ("Engraulis japonicus", "Mugil cephalus", "Pagrus major") for p in (None, "Mock Bay")),
+        tools.my_sst_summary(), tools.compare_my_samples_by_sst("Engraulis japonicus"),
         real.detection_frequency("Mugil cephalus", "Miyagi")])
     questions = survey.own_questions(Data(root))
-    assert len(questions) == 16 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
+    assert len(questions) == 20 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
     for q in questions:
         assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
 
@@ -254,7 +328,7 @@ def test_both_kinds_together_drop_the_question_the_casts_make_unclear():
     from evaluation.system.questions import Data
     root = Path("data/assistant")
     ids = {own: {q.id for q in survey.own_questions(Data(root), own)} for own in survey.KINDS}
-    assert ids["edna"] | ids["ctd"] == ids["both"] | {"own-salinity-en", "own-salinity-ja"} and len(ids["both"]) == 28
+    assert ids["edna"] | ids["ctd"] == ids["both"] | {"own-salinity-en", "own-salinity-ja"} and len(ids["both"]) == 32
     assert set(survey.tools(Tools(OceanData(root)), "both").functions) == set(OWN_TOOL_NAMES)
 
 

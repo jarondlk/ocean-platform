@@ -398,6 +398,14 @@ chooses the right one under "Columns" in the check instead of renaming it in the
 - *Going back:* `RULES` was raised to 5, so an older API checks such a dataset again without the choices, finds the columns missing and leaves it out. The files are kept,
   but changing its details there drops the choices.
 
+**Satellite temperatures in Ask OCEAN (2026-12-27, not deployed yet).** For a dataset that is switched on for chat and has satellite
+temperatures, Ask OCEAN can give their mean and range, compare detections in the warmer and cooler samples (with a chart), and list them per sample.
+
+- *Offered only when there are any:* otherwise the model has the same lookups as before and says where they can be looked up. It never starts a lookup.
+- *The product is named* in every result and under the answer's sources, with the number of samples left without a value. Beside OCEAN's data, which is MUR's, another product is pointed out.
+- *Kept apart* from the water temperature recorded in the file, and from other datasets.
+- *What is sent to Google's model* now includes these temperatures; the page's text under "Ask OCEAN" says so. No database change, and nothing in the way of going back.
+
 **5. Later, by demand.** ANEMONE's own download
 format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.

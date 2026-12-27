@@ -170,6 +170,10 @@ def dumps(known: dict) -> bytes:
     return json.dumps(known, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def found(content: bytes | None) -> dict[str, list]:
+    """{sample_id: [°C, km away]} from what is stored, for the samples that have a value."""
+    return {i: value for i, value in json.loads(content or b"{}").items() if value != LATER and value[0] is not None}
+
+
 def temperatures(content: bytes | None) -> dict[str, float]:
-    """{sample_id: °C} from what is stored."""
-    return {i: value[0] for i, value in json.loads(content or b"{}").items() if value != LATER and value[0] is not None}
+    return {i: value[0] for i, value in found(content).items()}
