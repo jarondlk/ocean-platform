@@ -574,3 +574,17 @@ def test_a_site_page_has_the_fields_of_oceans_own():
     source = inspect.getsource(EdnaPages.site) + inspect.getsource(EdnaPages._site_rows.func)
     for field in set(page) - {"unmatched"} | set(page["taxa_found"][0]) - {"own"}:
         assert f'"{field}"' in source, field
+
+
+def test_a_file_already_in_another_dataset_is_pointed_out(client):
+    client, *_ = client
+    first, second = draft(client), draft(client)
+    assert upload(client, first, "samples", SAMPLES).json()["dataset"]["also_in"] == []
+    assert upload(client, second, "samples", SAMPLES).json()["dataset"]["also_in"] == [{"role": "samples", "id": first, "name": "My bay"}]
+    # Never a reason to refuse saving: the report says nothing about it.
+    assert codes(upload(client, second, "detections", DETECTIONS).json()["dataset"]["report"]) == {"needs_time_zone"}
+    # Another person's copy of the same file is never mentioned.
+    theirs = draft(client, **OTHER)
+    assert upload(client, theirs, "samples", SAMPLES, **OTHER).json()["dataset"]["also_in"] == []
+    upload(client, first, "samples", SAMPLES + b"A3,Bay,2024-07-02 09:30,38.3,141.5\n")
+    assert post(client, "get", {"id": second}).json()["dataset"]["also_in"] == []

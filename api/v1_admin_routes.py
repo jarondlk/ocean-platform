@@ -4,7 +4,8 @@ All routes are POST with a small JSON body (the v1 host forwards no query string
 and need ``users:manage``. No email is ever sent: an invitation only lets that
 Google address create its account on first sign-in (see ``accept_invitation``).
 
-- /admin/users/list          {}                                   -> {"users", "invitations", "self_id"}
+- /admin/users/list          {}                                   -> {"users", "invitations", "self_id"};
+  each user with the number and size of their own datasets, and nothing else about them
 - /admin/users/update        {"id", "role"?, "status"?}           -> {"user"}
 - /admin/users/activity      {}                                   -> {"events"}
 - /admin/invitations/create  {"email", "role", "account_type", "expires_in_days"} -> {"invitation"}
@@ -28,13 +29,14 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
 from api.auth import current_user_from_model, get_current_user, normalize_email
-from db.app_models import AppUser, AuditEvent, UserInvitation
+from db.app_models import AppUser, AuditEvent, UserDataset, UserDatasetFile, UserInvitation
 
 logger = logging.getLogger("ocean.admin")
 router = APIRouter(prefix="/admin", tags=["admin"])
 PATHS = frozenset({"/admin/users/list", "/admin/users/update", "/admin/users/activity",
                    "/admin/invitations/create", "/admin/invitations/revoke"})
 LIST_LIMIT = 500
+SATELLITE = "satellite"  # as in user_data_routes: values OCEAN looked up, not a file of the person's
 ACTIVITY_LIMIT = 200
 Role = Literal["viewer", "researcher", "admin"]
 
@@ -106,7 +108,11 @@ def list_people(session, actor) -> dict:
     now = datetime.now(timezone.utc)
     users = session.scalars(select(AppUser).order_by(AppUser.created_at.desc()).limit(LIST_LIMIT)).all()
     invitations = session.scalars(select(UserInvitation).order_by(UserInvitation.created_at.desc()).limit(LIST_LIMIT)).all()
-    return {"users": [_user(u) for u in users], "invitations": [_invitation(i, now) for i in invitations],
+    # Sizes as on the person's own page; never a name, a place or anything else from a dataset.
+    datasets = dict(session.execute(select(UserDataset.user_id, func.count()).group_by(UserDataset.user_id)).all())
+    sizes = dict(session.execute(select(UserDatasetFile.user_id, func.sum(UserDatasetFile.size_bytes))
+                                 .where(UserDatasetFile.role != SATELLITE).group_by(UserDatasetFile.user_id)).all())
+    return {"users": [{**_user(u), "own_data": {"datasets": datasets.get(u.id, 0), "bytes": int(sizes.get(u.id) or 0)}} for u in users], "invitations": [_invitation(i, now) for i in invitations],
             "self_id": str(actor.id)}
 
 

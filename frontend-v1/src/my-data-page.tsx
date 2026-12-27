@@ -1,7 +1,7 @@
 "use client";
 /** My data: the person's own datasets. The list, adding one (template, files, check, details, save) and managing one. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, FolderUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleAlert, CircleCheck, Download, FileUp, FolderUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, anemoneBundle, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, folderText, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
@@ -53,8 +53,8 @@ function Status({ status, locale }: { status: DatasetRow["status"]; locale: Loca
   return <span className={`md-status is-${status}`}>{status === "draft" ? say(locale, "Draft", "下書き") : status === "ready" ? say(locale, "Ready", "準備完了") : say(locale, "Off", "オフ")}</span>;
 }
 const PrivateNote = ({ locale }: { locale: Locale }) => <p className="md-private"><LockKeyhole size={14} aria-hidden="true" />{say(locale,
-  "Only you can see your data in OCEAN. It is never mixed into OCEAN's own data. The people who run the database could technically read it.",
-  "OCEAN上であなたのデータを見られるのはあなただけです。OCEANのデータに混ざることはありません。データベースの管理者は技術的には読み取ることができます。")}</p>;
+  "Only you can see your data in OCEAN; administrators see only how much you store. It is never mixed into OCEAN's own data. The people who run the database could technically read it.",
+  "OCEAN上であなたのデータを見られるのはあなただけです。管理者に表示されるのは件数と容量だけです。OCEANのデータに混ざることはありません。データベースの管理者は技術的には読み取ることができます。")}</p>;
 
 // ---- The list ----
 
@@ -225,7 +225,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
             {draft && <button type="button" className="text-button" onClick={() => save(`ocean-${data.kind}-${role}-template.csv`, ["\ufeff", TEMPLATES[role]])}><Download size={14} aria-hidden="true" />{say(locale, "Template", "テンプレート")}</button>}
             {file && <button type="button" className="text-button" disabled={!!busy} onClick={() => void download(role)}><Download size={14} aria-hidden="true" />{say(locale, "Download", "ダウンロード")}<span className="md-sr"> {roleName(role, locale)}</span></button>}
             {(draft || !data.replacement) && <FileButton label={busy === role ? say(locale, "Checking…", "確認中…") : file ? say(locale, "Replace file", "差し替え") : say(locale, "Choose file", "ファイルを選択")} hint={roleName(role, locale)} disabled={!!busy} onChange={choose(role)} />}
-          </div>{failed(role)}</div>; })}
+          </div>{failed(role)}<AlsoIn others={data.also_in} role={role} locale={locale} go={go} /></div>; })}
       {!ctd && (draft || !data.replacement) && <FolderRow locale={locale} working={busy === "folder"} disabled={!!busy} replaces={data.files.length > 0} onChange={(event) => void chooseFolder(event)}>{failed("folder")}</FolderRow>}
       {folder && !data.replacement && <p className="md-muted" role="status">{folderText(folder, locale)}</p>}
     </section>
@@ -334,6 +334,33 @@ function FileButton({ label, hint, disabled, onChange }: { label: string; hint: 
   const input = useRef<HTMLInputElement>(null);
   return <><button type="button" className="button secondary" disabled={disabled} onClick={() => input.current?.click()}><FileUp size={14} aria-hidden="true" />{label}<span className="md-sr"> {hint}</span></button>
     <input ref={input} type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values,text/plain" hidden aria-hidden="true" tabIndex={-1} onChange={onChange} /></>;
+}
+
+/** The same file in another dataset is usually a second upload by mistake. Only pointed out: it can be meant. */
+export function AlsoIn({ others, role, locale, go }: { others: Dataset["also_in"]; role: Role; locale: Locale; go: Go }) {
+  const same = others?.filter(other => other.role === role) ?? [];
+  return same.length ? <p className="md-muted md-also"><TriangleAlert size={14} aria-hidden="true" /> {say(locale, "The same file is also in ", "同じファイルが次のデータセットにもあります：")}
+    {same.map((other, i) => <span key={other.id}>{i > 0 && say(locale, ", ", "、")}<Link go={go} url={datasetUrl(other.id)}>{other.name}</Link></span>)}{say(locale, ".", "")}</p> : null;
+}
+
+/** The person's datasets in use, for the Context Catalog: a section of its own, never in its counts. */
+export function MyDatasets({ mine, locale }: { mine?: MyDataClient; locale: Locale }) {
+  const [rows, setRows] = useState<DatasetRow[]>([]);
+  useEffect(() => {
+    let current = true;
+    setRows([]);
+    // Without an answer the catalogue is simply as it is for everyone; the My data tab says what went wrong.
+    void mine?.list().then(result => { if (current && result.ok) setRows(result.value.datasets); });
+    return () => { current = false; };
+  }, [mine]);
+  return <MyDatasetList rows={rows} locale={locale} />;
+}
+export function MyDatasetList({ rows, locale }: { rows: DatasetRow[]; locale: Locale }) {
+  const used = rows.filter(row => row.status === "ready");
+  return used.length ? <section className="ch-family ch-own" aria-labelledby="ch-own"><header><h3 id="ch-own">{say(locale, "My data", "マイデータ")}</h3>
+    <span className="ch-family-meta">{say(locale, "Added by you, not reviewed. Only you can see it.", "自分で追加したデータ（未レビュー）。あなただけが見られます。")}</span></header>
+    <ul className="ch-datasets">{used.map(row => <li key={row.id}><Link go={jump} url={datasetUrl(row.id)}><LockKeyhole size={17} aria-hidden="true" />
+      <span className="ch-name"><strong>{row.name}</strong><span>{kindName(row.kind, locale)} · {facts(row, locale)}</span></span><ChevronRight size={16} aria-hidden="true" /></Link></li>)}</ul></section> : null;
 }
 
 /** Both files at once, from a folder downloaded from the ANEMONE database. */

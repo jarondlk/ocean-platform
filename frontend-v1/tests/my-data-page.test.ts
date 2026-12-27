@@ -122,3 +122,21 @@ test("the satellite source is chosen from a list and named with the result", () 
   assert.match(show({ source: "blended", total: 3, done: 3, found: 3, later: 0 }, "ja"), /NOAA Geo-Polar Blended）/);
   assert.match(show({ total: 3, done: 3, found: 3, later: 0 }), /from MUR\./); // looked up before there was a choice
 });
+
+test("the same file in another dataset is pointed out, with a link to it", () => {
+  const others = [{ role: "samples", id: "a".repeat(32), name: "Bay <1>" }, { role: "samples", id: "b".repeat(32), name: "Bay 2" }];
+  const en = render(page.AlsoIn, { others, role: "samples", locale: "en", go() {} });
+  assert.match(en, /The same file is also in /); assert.match(en, new RegExp("dataset=" + "a".repeat(32))); assert.match(en, /Bay &lt;1&gt;/); assert.match(en, /Bay 2/);
+  assert.match(render(page.AlsoIn, { others, role: "samples", locale: "ja", go() {} }), /同じファイル/);
+  for (const none of [undefined, []]) assert.equal(render(page.AlsoIn, { others: none, role: "samples", locale: "en", go() {} }), "");
+  assert.equal(render(page.AlsoIn, { others, role: "detections", locale: "en", go() {} }), "");
+});
+
+test("the catalogue lists only the person's datasets in use, marked as not reviewed", () => {
+  const row = (id: string, name: string, status: string) => ({ id: id.repeat(32), name, kind: "edna", status, summary: { samples: 3, sites: 1 }, updated: "2026-12-28T00:00:00Z" });
+  const rows = [row("a", "In use", "ready"), row("b", "Unfinished", "draft"), row("c", "Switched off", "off")];
+  const en = render(page.MyDatasetList, { rows, locale: "en" });
+  assert.match(en, /In use/); assert.match(en, /3 samples/); assert.match(en, /Added by you, not reviewed\. Only you can see it\./); assert.doesNotMatch(en, /Unfinished|Switched off/);
+  assert.match(render(page.MyDatasetList, { rows, locale: "ja" }), /未レビュー/);
+  assert.equal(render(page.MyDatasetList, { rows: rows.slice(1), locale: "en" }), "");
+});

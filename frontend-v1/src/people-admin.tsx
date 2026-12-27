@@ -6,7 +6,7 @@ import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import {
   createAdminClient, describeEvent, EXPIRY_DAYS, failureText, formatDate, formatWhen, invitationMessage, looksLikeEmail,
-  openInvitations, roleName, ROLES, sortPeople,
+  openInvitations, ownDataText, roleName, ROLES, sortPeople,
   type ActivityEvent, type AdminFailure, type Invitation, type People, type Person, type Role,
 } from "./people-admin-model";
 import "./people-admin.css";
@@ -167,7 +167,7 @@ function PersonRow({ user, locale, self, lastAdmin, onChange }: { user: Person; 
     <span className="pa-avatar" aria-hidden="true"><UserRound size={15} /></span>
     <div className="pa-who">
       <strong>{user.display_name ?? user.email}{self && <span className="small-badge">{t(locale, "You", "あなた")}</span>}{user.status === "suspended" && <span className="pa-badge-off">{t(locale, "Suspended", "停止中")}</span>}</strong>
-      <small>{user.display_name ? user.email + " · " : ""}{t(locale, "Last sign-in", "最終ログイン")}: {formatWhen(user.last_login_at, locale)}</small>
+      <small>{user.display_name ? user.email + " · " : ""}{t(locale, "Last sign-in", "最終ログイン")}: {formatWhen(user.last_login_at, locale)}{user.own_data?.datasets ? ` · ${ownDataText(user, locale)}` : ""}</small>
     </div>
     <label className="pa-role"><span className="pa-sr">{t(locale, `Role for ${user.email}`, `${user.email} のロール`)}</span>
       <select value={user.role} disabled={busy || locked || user.status === "suspended"} title={locked ? lockedWhy : undefined}

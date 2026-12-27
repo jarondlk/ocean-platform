@@ -435,6 +435,26 @@ limits, the largest with 824 samples. No complete real folder has been tried: AN
 **5. Later, by demand.** Sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
 
+**The last planned pieces (2026-12-28, not deployed yet).**
+
+- *The same file twice:* a file that is also in another of the person's datasets, byte for byte, is pointed out beside it with a link. It never blocks saving.
+- *Context Catalog:* the overview ends with the person's datasets in use, marked "Added by you, not reviewed", each a click from its page. They are not in the
+  catalogue's counts, map or timeline, and someone without any sees the page as before.
+- *Administrators* see how many datasets each person has and how much space they take, on the People page. No name, place or content is sent. The privacy note says so.
+- *Coordinates far inland* are not checked by themselves: the map of the check step shows them, and swapped or distant ones are already pointed out.
+
+*Largest files on Cloud Run, measured on dev on 2026-12-28 (generation 45) with invented files, upload included:*
+
+| | Time |
+|---|---|
+| eDNA: 199,000 detections of 3,000 samples (6.8 MB), checked | 5.8 s |
+| CTD: 280,000 rows, 1,400 casts (10 MB), checked | 9.9 s |
+| A species page's own data, first time / after that | 2.4 s / 0.2 s |
+| An own site's page | 2.3 s |
+| A cast of the large CTD dataset | 3.1 s |
+
+Meanwhile other requests to OCEAN from the same browser took at most 0.7 s, against 0.2 s otherwise. A file with more than 300,000 rows is refused with a message.
+
 ## Main risks
 
 | Risk | Answer |
@@ -443,7 +463,7 @@ collection with review.
 | Wrong rates from missing empty samples | Explained in the template; the check asks "Were there samples with no detections?" when none are listed |
 | Different laboratory methods compared as equal | Method asked for on saving and shown next to every combined result |
 | Real files do not fit the template | Try 2–3 real files before building the checks. Accept wide tables from the start |
-| The single small server slows down | File and row limits; measure on dev with the largest allowed file while someone else browses |
+| The single small server slows down | File and row limits; measured on dev: others wait at most 0.7 s |
 | Chat quality drops | Baseline first, then the same questions again |
 
 ## Decisions (approved 2026-12-23)
@@ -463,6 +483,5 @@ them for testing.
 ## Not verified yet
 
 - Size, free space and backup period of the database. The command-line identity cannot read them.
-- Speed on Cloud Run; the times above are from a laptop.
 - How fast NOAA's server answers for hundreds of lookups in a row. From Cloud Run, 6 samples took 12 seconds (2026-12-25).
 - Whether Google's terms and the invited users' own rules allow their data in the chat.

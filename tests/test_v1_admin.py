@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import ProgrammingError
 
 from api import v1_admin_routes
-from db.app_models import AppUser, AuditEvent, UserInvitation
+from db.app_models import AppUser, AuditEvent, UserDataset, UserDatasetFile, UserInvitation
 from tests import test_v1_host
 from tests.test_v1_host import app, headers
 
@@ -39,6 +39,25 @@ def test_only_administrators_reach_people_administration(independent):
         assert client.get('/v1/runtime', headers=headers()).json()['capabilities']['administration']['status'] == 'ready'
         assert client.get('/admin/users/list', headers=headers()).status_code == 403  # GET stays closed
         assert post(client, '/admin/users/list', {'x': 1}).status_code == 422
+
+
+def test_administrators_see_how_much_a_person_stores_and_nothing_else(independent):
+    _, factory = independent
+    me = make_admin(factory)
+    now = datetime.now(timezone.utc)
+    with factory.begin() as session:
+        other = AppUser(auth_provider='oidc', auth_subject='s-none', email='none@beta.invalid', role='researcher', account_type='internal', status='active')
+        session.add(other)
+        for number in ('a', 'b'):
+            session.add(UserDataset(user_id=me, dataset_id=number * 32, name='Secret bay', kind='edna', status='ready', created_at=now, updated_at=now))
+        session.flush()
+        for role, size in (('samples', 1000), ('detections', 500), ('satellite', 70)):
+            session.add(UserDatasetFile(user_id=me, dataset_id='a' * 32, version=1, role=role, filename='secret.csv', size_bytes=size, sha256='0' * 64, content_gzip=b'x', uploaded_at=now))
+    with TestClient(app(factory), base_url=URL) as client:
+        answer = post(client, '/admin/users/list')
+        assert {u['email']: u['own_data'] for u in answer.json()['users']} == {
+            'owner@beta.invalid': {'datasets': 2, 'bytes': 1500}, 'none@beta.invalid': {'datasets': 0, 'bytes': 0}}
+        assert 'ecret' not in answer.text
 
 
 def test_an_invitation_becomes_an_account_at_first_sign_in(independent):

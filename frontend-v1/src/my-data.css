@@ -34,6 +34,9 @@
 .md-file { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--soft-line, var(--line)); }
 .md-file > div:first-child { min-width: 0; flex: 1 1 200px; }
 .md-file > .md-notice { flex-basis: 100%; }
+.md-file > .md-also { flex-basis: 100%; margin: 0; }
+.md-also a { color: var(--blue-ink); }
+.md-also svg { vertical-align: -2px; color: var(--warning); }
 .md-file strong { display: block; font-size: 13px; font-weight: 550; }
 .md-file small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .md-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
