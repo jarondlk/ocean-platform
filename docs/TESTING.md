@@ -254,9 +254,8 @@ source .venv/bin/activate
 ```
 
 The bootstrap script creates an isolated Python 3.12 environment and installs
-the fully transitive development lock with `--require-hashes`. Runtime and
-analysis dependencies are separately locked in `requirements/runtime.txt` and
-`requirements/analysis.txt`. Rerun the bootstrap after dependency-lock changes;
+the fully transitive development lock with `--require-hashes`. Runtime
+dependencies are separately locked in `requirements/runtime.txt`. Rerun the bootstrap after dependency-lock changes;
 an older `.venv` can pass `pip check` while still missing a newly added direct
 dependency.
 

@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+from urllib.parse import unquote
 
 import pytest
 import requests
@@ -24,24 +25,30 @@ class Server:
 
     def __init__(self, monkeypatch):
         self.asked, self.hosts, self.status, self.value, self.day, self.down, self.text = [], [], 200, 17.4567, None, (), "Your query produced no matching results."
+        self.lacking = ()
         monkeypatch.setattr(satellite.requests, "get", self.get)
 
     def get(self, url, **options):
         address, query = url.split("?")
+        assert "[" not in query  # NOAA's archive refuses it
+        url = unquote(url)
+        query = unquote(query)
         source, at = next((name, at) for name, of in satellite.SOURCES.items() for at in of.servers if at.url == address)
         self.hosts.append(host := address.split("/")[2])
         assert options == {"timeout": (satellite.CONNECT, satellite.TIMEOUT), "allow_redirects": False}
         self.asked.append(query)
         answer = requests.Response()
         answer.status_code = 500 if source in self.down or host in self.down else self.status
+        if host in self.lacking:
+            answer.status_code = 404
         if answer.status_code == 404:
             answer._content = self.text.encode()
             return answer
         if source != satellite.MUR:  # each on its own grid, at noon, OISST with a depth
-            level, of = "0.0," if source == "oisst" else "", satellite.SOURCES[source]
+            level, of = "0.0," if at.level else "", satellite.SOURCES[source]
             cells = {"blended": ((38.275, 141.525, 16.5), (38.325, 141.475, "NaN")), "oisst": ((38.375, 141.625, 17.25), (38.125, 141.375, 17.4))}[source]
-            rows = "".join(f"{query.split('[(')[1][:10]}T12:00:00Z,{level}{a},{b},{value if value == 'NaN' or not at.kelvin else value + 273.15}\n" for a, b, value in cells)
-            answer._content = (f"time,{'zlev,' if level else ''}latitude,longitude,{of.variable}\nUTC,{'m,' if level else ''}degrees_north,degrees_east,degree_{'K' if at.kelvin else 'C'}\n" + rows).encode()
+            rows = "".join(f"{query.split('[(')[1][:10]}T12:00:00Z,{level}{a},{b},{value if value == 'NaN' or at.unit != 'degree_K' else value + 273.15}\n" for a, b, value in cells)
+            answer._content = (f"time,{'zlev,' if level else ''}latitude,longitude,{of.variable}\nUTC,{'m,' if level else ''}degrees_north,degrees_east,{at.unit}\n" + rows).encode()
             return answer
         day = self.day or url.split("[(")[1][:10]
         answer._content = (HEADER + f"{day}T09:00:00Z,38.3,141.5,NaN\n{day}T09:00:00Z,38.31,141.5,{self.value}\n{day}T09:00:00Z,38.34,141.5,9\n").encode()
@@ -79,7 +86,7 @@ def test_the_choice_is_the_same_as_for_oceans_samples(monkeypatch):
         box = [float(x) for x in re.findall(r"(-?\d+\.\d+)\)", url.split("Z)]")[1])]
         rows = [(a / 100, b / 100) for a in range(round(box[0] * 100), round(box[1] * 100) + 1) for b in range(round(box[2] * 100), round(box[3] * 100) + 1)]
         return HEADER + "".join(f"2024-06-01T09:00:00Z,{a},{b},{'NaN' if (a * 100 + b * 100) % 7 < 5 else round(a + b, 3)}\n" for a, b in rows)
-    monkeypatch.setattr(satellite.requests, "get", lambda url, **_: type("R", (), {"status_code": 200, "text": grid(url)})())
+    monkeypatch.setattr(satellite.requests, "get", lambda url, **_: type("R", (), {"status_code": 200, "text": grid(unquote(url))})())
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=grid(str(r.url).replace("%5B", "[").replace("%5D", "]"))))) as other:
         for lat, lon in ((38.30421, 141.49876), (33.5555, 135.0049), (-12.3456, -45.6789), (35.0, 139.0)):
             theirs = fetch_sst.nearest("2024-06-01", lat, lon, other)
@@ -310,6 +317,39 @@ def test_a_second_server_with_the_same_product_steps_in(server, monkeypatch, cap
     monkeypatch.setattr(satellite.time, "monotonic", lambda: now + satellite.REST + 1)
     del server.hosts[:]
     assert satellite.fetch(38.3, 141.5, DAY, "blended") and server.hosts == [PACIFIC]
+
+
+MAIN, ARCHIVE, ATLANTIC = "coastwatch.pfeg.noaa.gov", "www.ncei.noaa.gov", "erddap.aoml.noaa.gov"
+
+
+def test_the_other_oisst_servers_fill_a_missing_day_and_an_outage(server, caplog):
+    ask = lambda day=DAY, lon=141.5: satellite.fetch(38.3, lon, day, "oisst")  # noqa: E731
+    first = ask()
+    assert first and server.hosts == [MAIN]
+    server.lacking = (MAIN,)
+    assert ask() == first and server.hosts[1:] == [MAIN, ARCHIVE] and not satellite._silent  # it answered, only without that day
+    del server.hosts[:]
+    # Each is asked only for the days it holds.
+    assert ask(date(1993, 6, 1)) and server.hosts == [MAIN, ATLANTIC]
+    server.lacking = (MAIN, ARCHIVE, ATLANTIC)
+    assert ask() == [] and server.hosts[2:] == [MAIN, ARCHIVE, ATLANTIC]
+    assert ask(date(2026, 6, 8)) == [] and server.hosts[5:] == [MAIN, ARCHIVE]
+    # The first one lacks the day and the others are down: there is an answer, and nothing to wait for.
+    server.lacking, server.down = (MAIN,), (ARCHIVE, ATLANTIC)
+    assert ask() == []
+    assert caplog.messages == ["satellite server 2 of oisst failed: status 500", "satellite server 3 of oisst failed: status 500"]
+    satellite._silent.clear()
+    server.lacking, server.down = (), (MAIN, ARCHIVE)
+    assert ask() == first
+    server.down = (MAIN, ARCHIVE, ATLANTIC)
+    assert satellite.look_up({"a": (38.3, 141.5, DAY)}, {}, "oisst") == ({}, False)
+
+
+def test_another_day_is_no_answer_for_the_one_asked(server, monkeypatch):
+    server.value = "NaN"
+    assert satellite._fetch(satellite.SOURCES["mur"].servers[0], 38.3, 141.5, DAY, "mur") == [(38.34, 141.5, 9.0)]
+    server.day = "2024-05-31"  # another day than the one asked for
+    assert satellite._fetch(satellite.SOURCES["mur"].servers[0], 38.3, 141.5, DAY, "mur") is None
 
 
 def test_places_west_of_greenwich_on_a_grid_from_0_to_360(server):

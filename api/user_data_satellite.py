@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import time
+from urllib.parse import quote
 
 import requests
 
@@ -34,20 +35,22 @@ logger = logging.getLogger("ocean.userdata")
 class Server:
     """One of NOAA's public ERDDAP servers holding a product."""
     url: str
-    kelvin: bool = False
+    unit: str = "degree_C"
     east: bool = False  # longitudes run from 0 to 360, not from -180 to 180
+    level: str = ""  # for a grid that has a depth too
+    first: date = date.min  # the days it holds, where that is only a part
+    last: date = date.max
 
 
 @dataclass(frozen=True)
 class Source:
-    """A daily sea-surface temperature. Each of `servers` has the same values; the next is asked when one doesn't answer."""
+    """A daily sea-surface temperature. Each of `servers` has the same values; the next is asked when one doesn't answer or lacks the day."""
     servers: tuple[Server, ...]
     variable: str
     hour: str  # the time of day its days carry
     first: date
     edge: float  # degrees from the pole and the date line to the outermost cell
     reach: float = 0.055  # degrees, as for OCEAN's samples: a 0.05 box snapped to 0.01 cells
-    level: str = ""  # for a grid that has a depth too
     settled: timedelta = timedelta(days=14)  # a newer day without values may still get them
 
 
@@ -55,11 +58,14 @@ MUR = "mur"
 SOURCES = {
     MUR: Source((Server("https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv"),), "analysed_sst", "09", date(2002, 6, 1), 0.01),
     # On other servers than the two others, so it can be there when they are not. Both hold Geo_Polar_Blended_Night-OSPO-L4-GLOB v2.0.
-    "blended": Source((Server("https://oceanwatch.pifsc.noaa.gov/erddap/griddap/goes-poes-1d-ghrsst-RAN.csv", kelvin=True, east=True),
+    "blended": Source((Server("https://oceanwatch.pifsc.noaa.gov/erddap/griddap/goes-poes-1d-ghrsst-RAN.csv", "degree_K", east=True),
                        Server("https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.csv")), "analysed_sst", "12", date(2002, 9, 1), 0.025),
-    # The final values come two to three weeks late.
-    "oisst": Source((Server("https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.csv"),), "sst", "12", date(1981, 9, 1), 0.125,
-                    reach=0.25, level="[(0.0)]", settled=timedelta(days=60)),
+    # All three hold the final values of version v02r01, which come two to three weeks late. The second is NOAA's archive, the third its Atlantic laboratory.
+    "oisst": Source((Server("https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.csv", level="[(0.0)]"),
+                     Server("https://www.ncei.noaa.gov/erddap/griddap/ncdc_oisst_v2_avhrr_by_time_zlev_lat_lon.csv", "Celsius", east=True, level="[(0.0)]",
+                            first=date(2020, 2, 28)),
+                     Server("https://erddap.aoml.noaa.gov/hdb/erddap/griddap/SST_OI_DAILY_1981_PRESENT_ML.csv", last=date(2024, 11, 27))),
+                    "sst", "12", date(1981, 9, 1), 0.125, reach=0.25, settled=timedelta(days=60)),
 }
 MAX_SAMPLES = 5_000
 MAX_LOOKUPS = 1_000  # different places and days in one dataset
@@ -97,18 +103,23 @@ def _asked(lat: float, lon: float, day: date) -> tuple[float, float, date]:
 
 def fetch(lat: float, lon: float, day: date, source: str = MUR) -> list[tuple[float, float, float]]:
     """The sea cells around a rounded place on one day: (lat, lon, °C). Raises when no server of the source answers."""
+    of, answered = SOURCES[source], False
     # A grid from 0 to 360 can't give both sides of Greenwich in one answer.
-    able = [server for server in SOURCES[source].servers if not server.east or abs(lon) > SOURCES[source].reach + 0.005]
+    able = [server for server in of.servers if server.first <= day <= server.last and (not server.east or abs(lon) > of.reach + 0.005)]
     servers = sorted(able, key=lambda server: _silent.get(server.url, 0) > time.monotonic())
     for server in servers:
         try:
-            return _fetch(server, lat, lon, day, source)
+            cells = _fetch(server, lat, lon, day, source)
         except (requests.RequestException, ValueError, IndexError) as failure:
             _silent[server.url] = time.monotonic() + REST
-            if server is servers[-1]:
+            if server is servers[-1] and not answered:
                 raise
-            logger.warning("satellite server %d of %s failed: %s", SOURCES[source].servers.index(server) + 1, source, _kind(failure))
-    raise ValueError("no server for this place")
+            logger.warning("satellite server %d of %s failed: %s", of.servers.index(server) + 1, source, _kind(failure))
+            continue
+        if cells is not None:
+            return cells
+        answered = True
+    return []
 
 
 def _kind(failure: Exception) -> str:
@@ -116,7 +127,8 @@ def _kind(failure: Exception) -> str:
     return str(failure) if type(failure) is requests.HTTPError else type(failure).__name__
 
 
-def _fetch(server: Server, lat: float, lon: float, day: date, source: str) -> list[tuple[float, float, float]]:
+def _fetch(server: Server, lat: float, lon: float, day: date, source: str) -> list[tuple[float, float, float]] | None:
+    """None when the server lacks that day; no cells when it has the day but no sea there."""
     of = SOURCES[source]
     around, top, side = of.reach + 0.005, 90 - of.edge, 180 - of.edge
     south, north = (min(max(lat + d, -top), top) for d in (-around, around))
@@ -124,18 +136,18 @@ def _fetch(server: Server, lat: float, lon: float, day: date, source: str) -> li
     if server.east:
         west, east = west % 360, east % 360
     digits = 2 if source == MUR else 3
-    query = f"{of.variable}[({day.isoformat()}T{of.hour}:00:00Z)]{of.level}[({south:.{digits}f}):({north:.{digits}f})][({west:.{digits}f}):({east:.{digits}f})]"
-    answer = requests.get(server.url + "?" + query, timeout=(CONNECT, TIMEOUT), allow_redirects=False)
+    query = f"{of.variable}[({day.isoformat()}T{of.hour}:00:00Z)]{server.level}[({south:.{digits}f}):({north:.{digits}f})][({west:.{digits}f}):({east:.{digits}f})]"
+    answer = requests.get(server.url + "?" + quote(query, safe="():,-"), timeout=(CONNECT, TIMEOUT), allow_redirects=False)
     if answer.status_code == 404 and ("no matching results" in answer.text or day > datetime.now(timezone.utc).date() - of.settled):
-        return []  # no data for that day; any other 404 is a server that has lost the product for now
+        return None  # no data for that day; any other 404 is a server that has lost the product for now
     if answer.status_code != 200:
         raise requests.HTTPError("status %d" % answer.status_code)
     rows = list(csv.reader(io.StringIO(answer.text)))
-    if not rows or [name for name in rows[0] if name != "zlev"] != ["time", "latitude", "longitude", of.variable] or rows[1][-1] != ("degree_K" if server.kelvin else "degree_C"):
+    if not rows or [name for name in rows[0] if name not in ("zlev", "depth")] != ["time", "latitude", "longitude", of.variable] or rows[1][-1] != server.unit:
         raise ValueError("unexpected answer")
     # The server gives the nearest day it has; another day's temperature is not this sample's.
-    zero = 273.15 if server.kelvin else 0.0
-    return [(float(r[-3]), float(r[-2]) - 360 * (float(r[-2]) > 180), round(float(r[-1]) - zero, 3)) for r in rows[2:] if r[0].startswith(day.isoformat()) and r[-1] not in ("", "NaN")]
+    zero, that_day = 273.15 if server.unit == "degree_K" else 0.0, [r for r in rows[2:] if r[0].startswith(day.isoformat())]
+    return None if not that_day else [(float(r[-3]), float(r[-2]) - 360 * (float(r[-2]) > 180), round(float(r[-1]) - zero, 3)) for r in that_day if r[-1] not in ("", "NaN")]
 
 
 def _km(lat1, lon1, lat2, lon2):
