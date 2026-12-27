@@ -23,24 +23,25 @@ class Server:
     """Stands in for NOAA's: no test reaches the network."""
 
     def __init__(self, monkeypatch):
-        self.asked, self.status, self.value, self.day, self.down, self.text = [], 200, 17.4567, None, (), "Your query produced no matching results."
+        self.asked, self.hosts, self.status, self.value, self.day, self.down, self.text = [], [], 200, 17.4567, None, (), "Your query produced no matching results."
         monkeypatch.setattr(satellite.requests, "get", self.get)
 
     def get(self, url, **options):
         address, query = url.split("?")
-        source = next(name for name, of in satellite.SOURCES.items() if of.url == address)
+        source, at = next((name, at) for name, of in satellite.SOURCES.items() for at in of.servers if at.url == address)
+        self.hosts.append(host := address.split("/")[2])
         assert options == {"timeout": (satellite.CONNECT, satellite.TIMEOUT), "allow_redirects": False}
         self.asked.append(query)
         answer = requests.Response()
-        answer.status_code = 500 if source in self.down else self.status
+        answer.status_code = 500 if source in self.down or host in self.down else self.status
         if answer.status_code == 404:
             answer._content = self.text.encode()
             return answer
         if source != satellite.MUR:  # each on its own grid, at noon, OISST with a depth
             level, of = "0.0," if source == "oisst" else "", satellite.SOURCES[source]
             cells = {"blended": ((38.275, 141.525, 16.5), (38.325, 141.475, "NaN")), "oisst": ((38.375, 141.625, 17.25), (38.125, 141.375, 17.4))}[source]
-            rows = "".join(f"{query.split('[(')[1][:10]}T12:00:00Z,{level}{a},{b},{value}\n" for a, b, value in cells)
-            answer._content = (f"time,{'zlev,' if level else ''}latitude,longitude,{of.variable}\nUTC,{'m,' if level else ''}degrees_north,degrees_east,degree_C\n" + rows).encode()
+            rows = "".join(f"{query.split('[(')[1][:10]}T12:00:00Z,{level}{a},{b},{value if value == 'NaN' or not at.kelvin else value + 273.15}\n" for a, b, value in cells)
+            answer._content = (f"time,{'zlev,' if level else ''}latitude,longitude,{of.variable}\nUTC,{'m,' if level else ''}degrees_north,degrees_east,degree_{'K' if at.kelvin else 'C'}\n" + rows).encode()
             return answer
         day = self.day or url.split("[(")[1][:10]
         answer._content = (HEADER + f"{day}T09:00:00Z,38.3,141.5,NaN\n{day}T09:00:00Z,38.31,141.5,{self.value}\n{day}T09:00:00Z,38.34,141.5,9\n").encode()
@@ -51,6 +52,7 @@ class Server:
 def heard(monkeypatch):
     """A migration run by an earlier test switches existing loggers off (migrations/env.py); what is logged matters here."""
     monkeypatch.setattr(satellite.logger, "disabled", False)
+    monkeypatch.setattr(satellite, "_silent", {})
 
 
 @pytest.fixture
@@ -286,6 +288,35 @@ def test_each_source_is_asked_and_read_on_its_own_grid(server):
     assert satellite.look_up({"a": old}, {}, "oisst")[0]["a"][0] == 17.25
     server.status = 404
     assert satellite.look_up({"a": late}, {}, "oisst")[0] == {"a": "later"}
+
+
+PACIFIC, COAST = "oceanwatch.pifsc.noaa.gov", "coastwatch.noaa.gov"
+
+
+def test_a_second_server_with_the_same_product_steps_in(server, monkeypatch, caplog):
+    wanted = {"a": (38.30421, 141.49876, DAY)}
+    first = satellite.look_up(wanted, {}, "blended")
+    assert first == ({"a": [16.5, 3.97]}, True) and server.hosts == [PACIFIC]
+    server.down = (PACIFIC,)
+    assert satellite.look_up(wanted, {}, "blended") == first and server.hosts[1:] == [PACIFIC, COAST]  # in °C from both
+    assert caplog.messages == ["satellite server 1 of blended failed: status 500"]
+    satellite.look_up(wanted, {}, "blended")
+    assert server.hosts[3:] == [COAST]  # the silent one isn't waited for again
+    server.down = (COAST,)
+    assert satellite.look_up(wanted, {}, "blended") == first and server.hosts[4:] == [COAST, PACIFIC]
+    server.down = (COAST, PACIFIC)
+    assert satellite.look_up(wanted, {}, "blended") == ({}, False)
+    server.down, now = (), time.monotonic()
+    monkeypatch.setattr(satellite.time, "monotonic", lambda: now + satellite.REST + 1)
+    del server.hosts[:]
+    assert satellite.fetch(38.3, 141.5, DAY, "blended") and server.hosts == [PACIFIC]
+
+
+def test_places_west_of_greenwich_on_a_grid_from_0_to_360(server):
+    satellite.fetch(38.3, -122.5, DAY, "blended")
+    assert server.asked[-1].endswith("[(237.440):(237.560)]") and server.hosts == [PACIFIC]
+    satellite.fetch(51.5, 0.0, DAY, "blended")  # the box lies on both sides of where that grid begins
+    assert server.asked[-1].endswith("[(-0.060):(0.060)]") and server.hosts == [PACIFIC, COAST] and not satellite._silent
 
 
 def test_another_source_takes_the_place_of_the_first_only_once_it_answers(named, server, monkeypatch):  # noqa: F811

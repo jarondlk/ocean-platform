@@ -24,8 +24,8 @@ SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
 SATELLITE_PRODUCTS = {
     "mur": SOURCES["sst"],
-    "blended": {"name": "NOAA Geo-Polar Blended SST, daily 0.05°, via NOAA CoastWatch ERDDAP",
-                "url": "https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.html"},
+    "blended": {"name": "NOAA Geo-Polar Blended SST, daily 0.05°, via NOAA OceanWatch and CoastWatch ERDDAP",
+                "url": "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/goes-poes-1d-ghrsst-RAN.html"},
     "oisst": {"name": "NOAA OISST v2.1, daily 0.25°, via NOAA CoastWatch ERDDAP",
               "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.html"},
 }
