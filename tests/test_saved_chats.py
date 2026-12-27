@@ -1,4 +1,7 @@
 """Saved assistant chats are private to each account and follow it between devices."""
+import json
+from pathlib import Path
+import re
 import uuid
 
 from fastapi.testclient import TestClient
@@ -144,7 +147,11 @@ def test_charts_and_maps_are_saved_with_the_answer(client):
 
 
 @pytest.mark.parametrize('figure', [
-    {'kind': 'table', 'rows': []},
+    {'kind': 'Table', 'rows': []}, {'rows': []}, {'kind': 7}, 'table',  # no kind a release could have
+    {'kind': 'ctd', 'by': 'depth'}, {'kind': 'compare'},  # known, but only inside a person's own chart
+    {'kind': 'own', 'dataset': 'Mine', 'figure': {'kind': 'own', 'dataset': 'Mine', 'figure': {'kind': 'later'}}},
+    {'kind': 'own', 'dataset': 'Mine', 'figure': {'kind': 'later'}, 'extra': 1},
+    {'kind': 'later', 'x': 'x' * 30_001},
     {**FIGURES[0], 'columns': [{'key': '2020', 'samples': -1, 'detected': 0}]},
     {**FIGURES[1], 'points': [{'label': 'x', 'lat': 91, 'lon': 0, 'samples': 1}]},
     {**FIGURES[2], 'points': [{'period': 'June', 'mean_c': 18}]},
@@ -154,6 +161,26 @@ def test_malformed_figures_are_refused(client, figure):
     client, _ = client
     assert post(client, 'save', with_figures([figure])).status_code == 422
     assert post(client, 'save', with_figures(FIGURES * 2)).status_code == 422
+
+
+def test_charts_of_a_newer_release_are_kept_as_they_are(client):
+    client, _ = client
+    later = [{'kind': 'heatmap2', 'title': 'A', 'cells': [[1, None, 2.5], {'deep': ['ア']}]}, {'kind': 'own', 'dataset': 'Mine', 'figure': {'kind': 'later', 'x': 1}}, FIGURES[0]]
+    version = post(client, 'save', with_figures(later)).json()['chat']['version']
+    opened = post(client, 'get', {'id': 'cabc123'}).json()['chat']
+    assert opened['messages'][1]['figures'] == later and opened['format'] == 1
+    # A change made here, such as a new name, sends them back unchanged.
+    assert post(client, 'save', {**with_figures(opened['messages'][1]['figures']), 'title': 'Renamed', 'base': version}).json()['saved'] is True
+    assert post(client, 'get', {'id': 'cabc123'}).json()['chat']['messages'][1]['figures'] == later
+
+
+def test_every_chart_the_answers_can_hold_has_a_known_kind():
+    """A kind missing here would be kept unread, and drawn by nobody."""
+    from api import chat_store_routes as routes
+    page = (Path(__file__).parents[1] / 'frontend-v1/src/answer-figures.ts').read_text()
+    kinds = re.search(r'const KINDS = (\[[^\]]*\])', page).group(1)
+    assert tuple(json.loads(kinds)) == routes.KINDS
+    assert set(re.findall(r'Figure = \{ kind: "(\w+)"', page)) == set(routes.KINDS)
 
 
 def test_a_save_based_on_the_stored_version_applies_whatever_the_clocks_say(client):

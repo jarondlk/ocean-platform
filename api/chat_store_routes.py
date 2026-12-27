@@ -23,6 +23,12 @@ is stored as {"format": n, "messages": [...]}. This code reads both but writes o
 format 1: readers must be live, and stay the rollback target, before anything writes
 a new format. A save in an older format never replaces a chat stored in a newer one;
 the browser keeps its own copy instead.
+
+A new kind of chart needs no new format: a chart whose kind this code doesn't know is
+kept as it came (within LATER_FIGURE characters), and the page says it can't show it. So after
+going back to an earlier release, chats with newer charts still open and save. For that to
+hold, a kind never changes once released: a chart with other fields gets a new kind. New
+fields of a message do need a new format.
 """
 from __future__ import annotations
 
@@ -34,7 +40,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -46,6 +52,8 @@ PATHS = frozenset({"/research/assistant/chats/" + name for name in ("list", "get
 MAX_CHATS = 200
 MAX_MESSAGES = 60
 MAX_MESSAGES_JSON = 600_000
+LATER_FIGURE = 30_000
+KIND = r"^[a-z][a-z0-9_]{0,39}$"
 FORMAT = 1  # the newest message format this API accepts in a save
 CHAT_ID = r"^[a-z0-9][a-z0-9-]{1,47}$"
 VERSION = r"^[0-9a-f]{16}$"
@@ -162,15 +170,40 @@ class CtdFigure(_Strict):
     groups: list[CtdGroup] = Field(min_length=2, max_length=120)
 
 
+class LaterFigure(BaseModel):
+    """A chart from a newer release, kept as it is. It is never drawn by this one."""
+    model_config = ConfigDict(extra="allow")
+    kind: str = Field(pattern=KIND)
+
+    @model_validator(mode="after")
+    def _bounded(self):
+        if len(json.dumps(self.model_extra, ensure_ascii=False, allow_nan=False)) > LATER_FIGURE:  # NaN isn't JSON either
+            raise ValueError("Chart too large")
+        return self
+
+
+KINDS = ("share", "top", "map", "sst", "compare", "ctd", "own")
+
+
+def _kind(value) -> Optional[str]:
+    """Which model reads a chart: its own for a known kind, wherever that kind is allowed, otherwise LaterFigure."""
+    kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
+    return kind if kind in KINDS else "later"
+
+
+def _one_of(**models):
+    return Annotated[Union[tuple(Annotated[model, Tag(kind)] for kind, model in models.items())], Discriminator(_kind)]
+
+
 class OwnFigure(_Strict):
     """A chart from one of the person's own datasets, always with that dataset's name."""
     kind: Literal["own"]
     dataset: str = Field(max_length=120)
     not_shown: int = Field(default=0, ge=0)
-    figure: Annotated[Union[ShareFigure, TopFigure, MapFigure, CompareFigure, CtdFigure], Field(discriminator="kind")]
+    figure: _one_of(share=ShareFigure, top=TopFigure, map=MapFigure, compare=CompareFigure, ctd=CtdFigure, later=LaterFigure)
 
 
-StoredFigure = Annotated[Union[ShareFigure, TopFigure, MapFigure, SstFigure, OwnFigure], Field(discriminator="kind")]
+StoredFigure = _one_of(share=ShareFigure, top=TopFigure, map=MapFigure, sst=SstFigure, own=OwnFigure, later=LaterFigure)
 
 
 class StoredMessage(_Strict):

@@ -186,6 +186,27 @@ test("answer figures draw the tool counts with labels in both languages", () => 
   assert.equal(renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: [], locale: "en" })), "");
 });
 
+test("a newer release's charts stay in the chat and are named, not drawn", () => {
+  const share = { kind: "share", by: "year", taxon: "Mugil cephalus", columns: [{ key: "2020", samples: 4, detected: 1 }] };
+  const list = [{ kind: "heatmap", note: "<b>x</b>" }, share, { kind: "own", dataset: "Mine", figure: { kind: "later" } }, { kind: "extra" }];
+  assert.deepEqual(figures.keepFigures(list), list.slice(0, 3)); assert.deepEqual(figures.parseFigures(list), [share]); assert.equal(figures.laterFigures(list), 2);
+  // Known kinds that are malformed, and anything the account would refuse, are still dropped.
+  for (const bad of [{ kind: "share" }, { kind: "ctd" }, { kind: "Table" }, { rows: [] }, null, { kind: "later", x: "x".repeat(20_001) }, { kind: "own", dataset: "M", figure: { kind: "own", dataset: "M", figure: { kind: "later" } } },
+    { kind: "own", dataset: "M", figure: { kind: "sst" } }, { kind: "own", dataset: "M", figure: { kind: "later" }, more: 1 }]) assert.deepEqual(figures.keepFigures([bad]), [], JSON.stringify(bad)?.slice(0, 60));
+  const draw = (value: unknown, locale = "en") => renderToStaticMarkup(React.createElement(figureView.AnswerFigures, { figures: figures.parseFigures(value), later: figures.laterFigures(value), locale }));
+  assert.match(draw(list), /2 charts that this version of OCEAN can&#x27;t show/); assert.match(draw(list), /ec-/); assert.doesNotMatch(draw(list), /<b>|heatmap/);
+  assert.match(draw(list.slice(0, 1)), /^<p class="assistant-figure-note">This answer has a chart .*It stays in the chat/); assert.match(draw(list.slice(0, 1), "ja"), /表示できない図が1点/);
+  assert.doesNotMatch(draw([share]), /can&#x27;t show/);
+});
+
+test("a save sends the latest messages the account takes, and a refusal isn't a lost connection", async () => {
+  const sync = load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store });
+  const chat = { id: "cabc", title: "t", created: 1, updated: 2, archived: false, messages: Array.from({ length: 62 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: String(i) })) };
+  let sent: any; const answer = (status: number, body: object) => sync.saveChat(async (_: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return Response.json(body, { status }); }, chat);
+  assert.equal((await answer(200, { saved: true, chat })).saved, true); assert.equal(sent.messages.length, store.MAX_MESSAGES); assert.equal(sent.messages.at(-1).text, "61");
+  for (const [status, reason] of [[422, "refused"], [413, "refused"], [503, "unavailable"], [500, "unavailable"], [401, "access"]] as const) assert.equal((await answer(status, { error: { code: "x" } })).reason, reason);
+});
+
 test("a chat saved in a newer format is not opened by this page, and one without a format is", async () => {
   const sync = load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store });
   const saved = { id: "cabc", title: "t", created: 1, updated: 2, archived: false, messages: [{ role: "user", text: "hi" }] };
