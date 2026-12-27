@@ -13,11 +13,11 @@
  * revision>`; that key changed whenever the revision did, so those chats are
  * imported once as separate saved chats.
  */
-import type { AnswerFigure } from "./answer-figures";
+import type { StoredFigure } from "./answer-figures";
 
 export type StoredTool = { name: string; args?: Record<string, unknown> };
 export type StoredSource = { name: string; url: string | null; id?: string };
-export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; figures?: AnswerFigure[]; status?: "streaming" | "done" | "error" };
+export type StoredMessage = { role: "user" | "assistant"; text: string; tools?: StoredTool[]; sources?: StoredSource[]; figures?: StoredFigure[]; status?: "streaming" | "done" | "error" };
 export type Chat = { id: string; title: string; created: number; updated: number; archived: boolean; messages: StoredMessage[]; synced?: number; partial?: boolean; version?: string };
 /** `deleted` holds chats deleted here that the server has not yet confirmed. */
 export type ChatStore = { version: 2; activeId: string | null; chats: Chat[]; deleted?: string[] };
@@ -159,9 +159,13 @@ export function pruneEmpty(store: ChatStore): ChatStore {
 
 export const isSynced = (c: Chat) => c.synced !== undefined && c.synced >= c.updated;
 
+/** Chats the account won't take as they are now, by the time of their last change; tried again after another change or a reload. */
+export type Refused = Readonly<Record<string, number>>;
+export const isRefused = (c: Chat, refused: Refused) => !isSynced(c) && refused[c.id] === c.updated;
+
 /** Chats changed here that the account does not have yet (never an empty or half-loaded chat). */
-export const pendingUploads = (store: ChatStore) =>
-  store.chats.filter(c => !c.partial && c.messages.length && !isSynced(c) && !c.messages.some(m => m.status === "streaming"));
+export const pendingUploads = (store: ChatStore, refused: Refused = {}) =>
+  store.chats.filter(c => !c.partial && !isRefused(c, refused) && c.messages.length && !isSynced(c) && !c.messages.some(m => m.status === "streaming"));
 
 /** Merge the account's chat list into this browser's copy.
  *

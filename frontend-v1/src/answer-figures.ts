@@ -20,6 +20,10 @@ export type CtdFigure = { kind: "ctd"; by: "depth" | "month"; variable: string; 
 export type OwnFigure = { kind: "own"; dataset: string; not_shown?: number; figure: ShareFigure | TopFigure | MapFigure | CompareFigure | CtdFigure };
 export type AnswerFigure = ShareFigure | TopFigure | MapFigure | SstFigure | OwnFigure;
 
+/** A chart from a newer release: kept with the chat as it is, never drawn. The API accepts the same (api/chat_store_routes.py). */
+export type LaterFigure = { kind: string; [field: string]: unknown };
+export type StoredFigure = AnswerFigure | LaterFigure;
+
 export const MAX_FIGURES = 3;
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -58,6 +62,18 @@ function figure(v: unknown): AnswerFigure | null {
   }
   return null;
 }
+
+const KINDS = ["share", "top", "map", "sst", "compare", "ctd", "own"], MAX_LATER = 20_000;
+const later = (v: unknown): v is LaterFigure => object(v) && typeof v.kind === "string" && JSON.stringify(v).length <= MAX_LATER && (/^[a-z][a-z0-9_]{0,39}$/.test(v.kind) && !KINDS.includes(v.kind)
+  || v.kind === "own" && text(v.dataset, 120) && (v.not_shown === undefined || count(v.not_shown)) && object(v.figure) && v.figure.kind !== "own" && later(v.figure)
+    && Object.keys(v).every((key) => ["kind", "dataset", "not_shown", "figure"].includes(key)));
+
+/** What to keep of an answer's figures: those this page can draw and those of a newer release. */
+export function keepFigures(value: unknown): StoredFigure[] {
+  return Array.isArray(value) ? value.filter((v) => figure(v) !== null || later(v)).slice(0, MAX_FIGURES) : [];
+}
+/** How many charts of an answer only a newer release can draw. */
+export const laterFigures = (value: unknown): number => keepFigures(value).filter((v) => figure(v) === null).length;
 
 /** Figures from an answer or a saved chat; anything malformed is dropped rather than drawn. */
 export function parseFigures(value: unknown): AnswerFigure[] {

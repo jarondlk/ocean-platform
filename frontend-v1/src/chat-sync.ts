@@ -1,10 +1,10 @@
 /** Calls to the account's saved-chat service. Each returns a plain result; none throws. */
-import { CHAT_FORMAT, VERSION, type Chat, type ChatSummary, type StoredMessage } from "./chat-store";
+import { CHAT_FORMAT, MAX_MESSAGES, VERSION, type Chat, type ChatSummary, type StoredMessage } from "./chat-store";
 import { withinBudget } from "./answer-figures.ts";
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const BASE = "/research/assistant/chats/";
-export type SyncFailure = "access" | "unavailable" | "too_many" | "too_large" | "newer_format";
+export type SyncFailure = "access" | "unavailable" | "too_many" | "refused" | "newer_format";
 
 async function call(fetcher: Fetcher, name: string, body: unknown): Promise<{ ok: true; value: any } | { ok: false; reason: SyncFailure; status: number }> {
   let response: Response;
@@ -17,7 +17,7 @@ async function call(fetcher: Fetcher, name: string, body: unknown): Promise<{ ok
   let code = "";
   try { code = (await response.json())?.error?.code ?? ""; } catch { /* no body */ }
   const reason: SyncFailure = response.status === 401 || response.status === 403 ? "access"
-    : code === "too_many_chats" ? "too_many" : response.status === 413 ? "too_large" : "unavailable";
+    : code === "too_many_chats" ? "too_many" : response.status === 413 || response.status === 422 ? "refused" : "unavailable";
   return { ok: false, reason, status: response.status };
 }
 
@@ -43,11 +43,12 @@ export async function getChat(fetcher: Fetcher, id: string) {
     : { ok: false as const, reason: "unavailable" as const, status: 200 };
 }
 
-/** Upload one chat. `saved: false` means the account has a newer copy; with `conflict`, a copy
+/** Upload one chat, its latest messages if it has more than the account takes. `refused`: the account won't take this chat as it is,
+ * while others can still be saved. `saved: false` means the account has a newer copy; with `conflict`, a copy
  * changed elsewhere since this one was based on it. `base` is sent only once the account has
  * given this chat a version, so a page newer than the API never sends a field it would refuse. */
 export async function saveChat(fetcher: Fetcher, chat: Chat) {
-  const messages = withinBudget(chat.messages.filter(m => m.status !== "streaming").map(({ role, text, tools, sources, figures, status }) => ({
+  const messages = withinBudget(chat.messages.filter(m => m.status !== "streaming").slice(-MAX_MESSAGES).map(({ role, text, tools, sources, figures, status }) => ({
     role, text, ...(tools ? { tools } : {}), ...(sources ? { sources } : {}), ...(figures?.length ? { figures } : {}), ...(status ? { status } : {}) })));
   const result = await call(fetcher, "save", { id: chat.id, title: chat.title, archived: chat.archived, created: chat.created, updated: chat.updated, messages,
     ...(chat.version ? { base: chat.version } : {}) });
