@@ -17,7 +17,7 @@ from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 6  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets
+RULES = 7  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns
 MAX_TEXT = 300
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together

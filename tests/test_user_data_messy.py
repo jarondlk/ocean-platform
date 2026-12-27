@@ -72,7 +72,7 @@ def test_every_problem_has_words_in_both_languages():
     explained = set(re.findall(r"^    ([a-z_]+): ", words, re.M))
     known = {"missing_file", "bad_date", "needs_time_zone", "bad_reads", "unknown_sample", "excel_file", "old_excel", "several_sheets", "formula_without_result", "merged_cells", "combined_rows", "sample_not_covered"}
     assert known <= explained and known - {"bad_date", "needs_time_zone"} <= raised
-    assert {code for code in raised if code not in explained} <= {"sample_id", "is_control", "collected_at", "water_temp_c", "volume_ml", "quantity_type", "depth_m", "euc_jp"}
+    assert {code for code in raised if code not in explained} <= {"sample_id", "cast_id", "is_control", "collected_at", "water_temp_c", "volume_ml", "quantity_type", "depth_m", "euc_jp"}
     assert len(re.findall(r"[ぁ-んァ-ヶ一-龠]", words)) > 500
 
 

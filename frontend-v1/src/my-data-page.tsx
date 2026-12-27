@@ -235,6 +235,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
     {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} />
       {!ctd && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
       {draft && <SheetChoice report={data.report} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}
+      {draft && <MadeColumn report={data.report} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}
       {draft && <ColumnTable report={data.report} chosen={data.columns_chosen} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}{failed("columns")}
       <UnitTable rows={data.report.summary.measurements} locale={locale} busy={!!busy} onUnit={draft ? (name, unit) => void run("units", () => client.update(id, { units: { [name]: unit } })) : undefined} />{failed("units")}<SiteMap kind={data.kind} sites={data.sites} locale={locale} /></section>}
     {!!data.report.summary.taxa && <Names rows={data.names} total={data.report.summary.taxa} locale={locale} busy={!!busy} failure={failed("names")} onAnswer={(names) => void run("names", () => client.update(id, { names }))} />}
@@ -384,7 +385,7 @@ export function NewFiles({ data, waiting, locale, busy, failed, choose, note, on
     <label className="md-field"><span>{zoneLabel(data.kind, locale)}</span>
       <select value={waiting.time_zone ?? ""} disabled={!!busy} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
         <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
-    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} />{onColumns && <SheetChoice report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
+    <div className="md-new-check" aria-live="polite"><Check report={waiting.report} before={data.report} locale={locale} />{onColumns && <SheetChoice report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <MadeColumn report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
     <p className="md-muted">{say(locale, "The files they replace are deleted from OCEAN: download them first if you need them. " + (data.kind === "ctd" ? "Your details and settings stay" : "Your name choices, details and settings stay"), "差し替えた元のファイルはOCEANから削除されます。必要な場合は先にダウンロードしてください。" + (data.kind === "ctd" ? "詳細と設定はそのまま残ります" : "種名の選択、詳細、設定はそのまま残ります"))}
       {data.chat ? say(locale, ", so Ask OCEAN will use the new files", "。「OCEANに質問」では新しいファイルが使用されます") : ""}{say(locale, ".", "。")}
       {data.satellite && say(locale, " Satellite temperatures stay for samples whose place and date are the same.", "衛星海面水温は、場所と日付が同じ試料の分だけ残ります。")}</p>
@@ -443,13 +444,24 @@ export function ColumnTable({ report, chosen, locale, busy, onColumns }: { repor
   if (!files.length) return null;
   return <details className="md-columns" open={open ?? missing}><summary onClick={(event) => { event.preventDefault(); setOpen(!(open ?? missing)); }}>{say(locale, "Columns", "列の対応")}</summary><div className="md-units">
     <p>{say(locale, "Correct any column OCEAN missed or misread. Your file isn't changed.", "認識されなかった列や誤って読み取られた列を修正できます。ファイルは変更されません。")}</p>
-    {files.map(({ role, names, fields, read }) => <div key={role} className="md-table"><table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
+    {files.map(({ role, names, fields, read, made }) => <div key={role} className="md-table"><table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
       <tbody>{fields.map(field => { const needed = report.problems.some(p => p.code === "missing_column" && p.file === role && p.column === field);
         return <tr key={field}><td>{fieldName(field, locale)}{fieldName(field, locale).toLowerCase() !== field && <small> ({field})</small>}{needed && <small>{say(locale, " needed", "（必須）")}</small>}</td>
           <td><select aria-label={say(locale, `Column for ${fieldName(field, locale)} in ${roleName(role, locale)}`, `${roleName(role, locale)}：${fieldName(field, locale)}の列`)} className={needed ? "is-open" : undefined} value={read[field] ?? ""} disabled={busy} onChange={(event) => { setOpen(true); onColumns({ [role]: { [field]: event.target.value } }); }}>
-            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}</select></td></tr>; })}</tbody></table>
+            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}{made?.field === field && <option value={made.value}>{madeName(field, locale)}</option>}</select></td></tr>; })}</tbody></table>
       {chosen?.includes(role) && <button type="button" className="text-button" disabled={busy} onClick={() => onColumns({ [role]: Object.fromEntries(fields.map(field => [field, null])) })}>{say(locale, "Undo my choices", "選択を元に戻す")}<span className="md-sr"> {roleName(role, locale)}</span></button>}</div>)}
   </div></details>;
+}
+/** What making a missing column from others means, as a choice and as a sentence. */
+const madeName = (field: string, locale: Locale) => field === "station" ? say(locale, "Taken from the cast ID", "キャストIDから読み取る") : say(locale, "One cast per station and day", "観測点と日付ごとに1回の観測とする");
+/** Offered where a CTD file has no station or cast column but its other columns say it. Never done without the person's yes. */
+export function MadeColumn({ report, locale, busy, onColumns }: { report: Report; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
+  const columns = report.columns?.profiles, made = columns?.made;
+  if (!made?.example || columns!.read[made.field] === made.value) return null;
+  const [from, to] = made.example;
+  return <div className="md-notice"><p>{made.field === "station" ? say(locale, `Your file has no station column. OCEAN can take the station from the cast ID, without its date: “${from}” gives “${to}”.`, `ファイルに観測点の列がありません。キャストIDから日付を除いて観測点とすることができます：「${from}」→「${to}」`)
+    : say(locale, `Your file has no cast ID column. OCEAN can count the rows of one station on one day as one cast: “${from}” gives “${to}”. Two casts at a station on the same day would become one.`, `ファイルにキャストIDの列がありません。同じ観測点・同じ日の行を1回の観測とすることができます：「${from}」→「${to}」。同じ日に同じ観測点で2回観測した場合は、1回にまとめられます。`)}</p>
+    <button type="button" className="button secondary" disabled={busy} onClick={() => onColumns({ profiles: { [made.field]: made.value } })}>{made.field === "station" ? say(locale, "Take it from the cast ID", "キャストIDから読み取る") : say(locale, "One cast per station and day", "観測点と日付ごとに1回とする")}</button></div>;
 }
 /** Where the file puts each site, so that a wrong coordinate is seen. The list says the same without the map. */
 export function SiteMap({ kind = "edna", sites = [], locale }: { kind?: Kind; sites?: CheckedSite[]; locale: Locale }) {

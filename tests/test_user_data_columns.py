@@ -1,10 +1,12 @@
 """People choose which of their columns holds what, where OCEAN doesn't recognise it or reads it wrongly."""
 from datetime import datetime, timezone
 
+import pytest
+
 from api.user_data_casts import cast_list
 from api.user_data_chat import casts, frames
 from api.user_data_checks import check
-from api.user_data_layouts import CHOICES
+from api.user_data_layouts import CHOICES, station_in
 from api.user_data_sites import _read
 from tests.test_user_data import client, named, post, ready, upload, upload_new  # noqa: F401  (fixture)
 from tests.test_v1_host import independent  # noqa: F401  (fixture)
@@ -151,3 +153,61 @@ def test_choices_that_make_no_sense_are_refused(client):  # noqa: F811
     for columns in ({"profiles": {"station": "a"}}, {"samples": {"unknown": "a"}}, {"other": {}}, {"samples": {"site": "a", "lat": "a"}},
                     {"samples": {"site": "a" * 201}}, {"detections": {"variant": "a"}}):
         assert change(client, dataset, columns).status_code == 422, columns
+
+
+@pytest.mark.parametrize("cast, station", [
+    ("2024-01-O-s1", "O-s1"), ("s1-20240118", "s1"), ("2024-01-18_St.3", "St.3"), ("2024-06-01-1", "1"), ("O-s1 2024-01", "O-s1"),
+    # No date, only a date, or a number that may be the day: no station is guessed.
+    ("A1", ""), ("2024-01-18", ""), ("20240118", ""), ("2024-01-3", ""), ("2024/1/3 X", ""), ("2024-13-x", ""), ("2024-06-01 09:30", ""), ("", "")])
+def test_a_station_is_read_from_a_cast_name_only_beside_a_date(cast, station):
+    assert station_in(cast) == station
+
+
+LABELLED = b"date,label,depth (m),temperature (degC)\n2024-01-18,2024-01-O-s1,1,11\n2024-01-18,2024-01-O-s1,2,12\n2024-01-19,2024-01-O-s2,1,13\n"
+UNCAST = b"station,date,depth (m),temperature (degC)\nBay,2024-06-01 09:30,1,17\nBay,2024-06-01 09:31,2,16\nBay,2024-07-01 09:30,1,20\n"
+
+
+def ctd(content, chosen):
+    files = {"profiles": content, CHOICES: {"profiles": chosen}}
+    return check("ctd", files, "Asia/Tokyo", now=NOW), files
+
+
+def test_a_missing_station_is_offered_and_taken_from_the_cast_only_when_chosen():
+    asked, _ = ctd(LABELLED, {})
+    assert codes(asked) == {"missing_column"}
+    assert asked["columns"]["profiles"]["made"] == {"field": "station", "value": "=cast_id", "example": ["2024-01-O-s1", "O-s1"]}
+    report, files = ctd(LABELLED, {"station": "=cast_id"})
+    assert report["ok"] and report["summary"]["stations"] == 2 and "made_column" in codes(report, "note")
+    assert report["columns"]["profiles"]["read"]["station"] == "=cast_id"
+    assert [(c["cast"], c["station"]) for c in cast_list(files, "Asia/Tokyo")[0]] == [("2024-01-O-s1", "O-s1"), ("2024-01-O-s2", "O-s2")]
+
+
+def test_a_missing_cast_can_be_one_per_station_and_day():
+    asked, _ = ctd(UNCAST, {})
+    assert codes(asked) == {"missing_column"} and asked["columns"]["profiles"]["made"]["field"] == "cast_id"
+    report, files = ctd(UNCAST, {"cast_id": "=station+date"})
+    assert report["ok"] and report["summary"]["casts"] == 2
+    assert [(c["cast"], c["depths"]) for c in cast_list(files, "Asia/Tokyo")[0]] == [("Bay 2024-06-01", 2), ("Bay 2024-07-01", 1)]
+
+
+def test_nothing_is_offered_where_a_row_does_not_say_it_and_a_choice_that_fails_is_told():
+    odd = LABELLED + b"2024-01-20,extra,1,13\n"
+    assert "made" not in ctd(odd, {})[0]["columns"]["profiles"]
+    report, _ = ctd(odd, {"station": "=cast_id"})
+    [problem] = [p for p in report["problems"] if p["level"] == "error"]
+    assert problem["code"] == "nothing_to_make" and problem["examples"][0]["row"] == 5
+    # Neither can be made when both are missing, nor each from the other.
+    both = b"date,depth (m),temperature (degC)\n2024-01-18,1,11\n"
+    for chosen in ({}, {"station": "=cast_id"}, {"station": "=cast_id", "cast_id": "=station+date"}):
+        report, _ = ctd(both, chosen)
+        assert not report["ok"] and "made" not in report["columns"]["profiles"], chosen
+
+
+def test_a_made_column_is_kept_with_the_dataset(client):  # noqa: F811
+    client, *_ = client
+    dataset = post(client, "create", {"name": "Casts", "kind": "ctd"}).json()["dataset"]["id"]
+    upload(client, dataset, "profiles", LABELLED)
+    answer = change(client, dataset, {"profiles": {"station": "=cast_id"}}).json()["dataset"]
+    assert answer["columns_chosen"] == ["profiles"] and answer["report"]["columns"]["profiles"]["read"]["station"] == "=cast_id"
+    back = change(client, dataset, {"profiles": {"station": None}}).json()["dataset"]
+    assert not back["columns_chosen"] and "missing_column" in codes(back["report"])

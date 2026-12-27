@@ -86,6 +86,17 @@ test("columns can be chosen: open while one is missing, with every column of the
   for (const columns of [undefined, {}]) assert.equal(render(page.ColumnTable, { report: { ...report, columns }, locale: "en", busy: false, onColumns() {} }), "");
 });
 
+test("a station or cast the file lacks is offered with an example, and stays a choice in the table", () => {
+  const report = (field: string, value: string, example: [string, string] | null, read = {}) => ({ ok: false, summary: {}, problems: [], columns: { profiles: { names: ["label"], fields: ["cast_id", "station"], read, made: { field, value, example } } } });
+  const draw = (r: object, locale = "en") => render(page.MadeColumn, { report: r, locale, busy: false, onColumns() {} });
+  const station = report("station", "=cast_id", ["2024-01-O-s1", "O-s1"]);
+  assert.match(draw(station), /“2024-01-O-s1” gives “O-s1”/); assert.match(draw(station), /Take it from the cast ID/); assert.match(draw(station, "ja"), /「2024-01-O-s1」→「O-s1」/);
+  assert.match(draw(report("cast_id", "=station+date", ["Bay, 2024-06-01", "Bay 2024-06-01"])), /Two casts at a station on the same day would become one/);
+  const chosen = report("station", "=cast_id", ["2024-01-O-s1", "O-s1"], { station: "=cast_id" });
+  assert.equal(draw(chosen), ""); assert.equal(draw(report("station", "=cast_id", null)), ""); assert.equal(draw({ ok: true, summary: {}, problems: [] }), "");
+  assert.match(render(page.ColumnTable, { report: chosen, locale: "en", busy: false, onColumns() {} }), /<option value="=cast_id" selected="">Taken from the cast ID/);
+});
+
 test("a sheet can be chosen only when a workbook has several", () => {
   const draw = (sheets: object | undefined, locale = "en") => render(page.SheetChoice, { report: { ok: false, summary: {}, problems: [], sheets }, locale, busy: false, onColumns() {} });
   const open = draw({ samples: { names: ["Water", "Fish"], read: null } });
