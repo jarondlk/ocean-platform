@@ -26,7 +26,7 @@ SATELLITE_PRODUCTS = {
     "mur": SOURCES["sst"],
     "blended": {"name": "NOAA Geo-Polar Blended SST, daily 0.05°, via NOAA OceanWatch and CoastWatch ERDDAP",
                 "url": "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/goes-poes-1d-ghrsst-RAN.html"},
-    "oisst": {"name": "NOAA OISST v2.1, daily 0.25°, via NOAA CoastWatch ERDDAP",
+    "oisst": {"name": "NOAA OISST v2.1, daily 0.25°, via NOAA ERDDAP servers",
               "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.html"},
 }
 MAX_DATASETS_SHOWN = 5

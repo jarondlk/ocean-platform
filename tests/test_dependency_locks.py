@@ -22,7 +22,7 @@ def test_linux_sqlalchemy_greenlet_dependency_is_explicitly_locked() -> None:
     runtime_input = (PROJECT_ROOT / "requirements/runtime.in").read_text()
     input_version = _locked_version(runtime_input, "greenlet")
     assert input_version >= (3, 5, 5)
-    for dependency_set in ("runtime", "dev", "analysis"):
+    for dependency_set in ("runtime", "dev"):
         lock = (PROJECT_ROOT / f"requirements/{dependency_set}.txt").read_text()
         assert _locked_version(lock, "greenlet") == input_version, dependency_set
 

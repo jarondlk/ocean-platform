@@ -242,11 +242,15 @@ account, and are asked with the same rounded place and day:
 |---|---|---|---|
 | MUR SST v4.1 (default, as for OCEAN's samples) | about 1 km | from June 2002 | `coastwatch.pfeg.noaa.gov` |
 | NOAA Geo-Polar Blended, night only | about 5 km | from September 2002; 34 days missing | `oceanwatch.pifsc.noaa.gov`, then `coastwatch.noaa.gov` |
-| NOAA OISST v2.1, final | about 25 km | from September 1981; about half the days of 1993 to 1998 missing | `coastwatch.pfeg.noaa.gov` |
+| NOAA OISST v2.1, final | about 25 km | from September 1981; 619 days missing, most in 1993 to 1998 | `coastwatch.pfeg.noaa.gov`, then `www.ncei.noaa.gov` (from 2020) and `erddap.aoml.noaa.gov` (to November 2024) |
 
-*A second server for Geo-Polar Blended (2026-12-27, not deployed yet).* `coastwatch.noaa.gov` stopped answering in time that evening. NOAA's Pacific Islands
+*A second server for Geo-Polar Blended (live since 2026-12-27, generation 133).* `coastwatch.noaa.gov` stopped answering in time that evening. NOAA's Pacific Islands
 server has the same product (the same id and version, equal to the last digit in 336 cells on 6 days from 2005 to 2026), 24 more days of it, and answered in 1 to 3 seconds. It is
-asked first now, the other when it doesn't answer; one that failed is asked last for ten minutes. No second copy that needs no account was found for MUR or OISST.
+asked first now, the other when it doesn't answer; one that failed is asked last for ten minutes.
+
+*More servers for OISST (2026-12-27, not deployed yet).* NOAA's archive and its Atlantic laboratory hold the same version (v02r01). They are asked when the first one doesn't
+answer or lacks the day, which also fills 578 days, such as 23 to 31 December 2023. Read with OCEAN's own code, the servers gave the same cells and values for 28 of 30 places and days from 1985 to 2026; for the other two the first server answered 503. *MUR still has one server:* `upwell.pfeg.noaa.gov` only sends requests on to the same
+one, NOAA's East Coast copy doesn't reach Japan, and NASA's own service needs an account.
 
 One dataset never mixes sources: near the coast they differ (Onagawa, 2024-06-01: 17.3, 16.4 and 17.1 °C). Another source
 replaces the values only once it has answered, so an outage loses nothing. Nothing switches by itself. OISST takes the
