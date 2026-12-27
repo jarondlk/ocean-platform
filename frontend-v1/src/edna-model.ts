@@ -21,6 +21,8 @@ export type EdnaSitePage = EdnaSiteRow & {
   taxa_found: { own?: boolean; name: string; rank: string | null; family: string | null; samples_detected: number; share: number | null; first: string | null; last: string | null }[];
   taxa_listed: number;
   temperature: { date: string; water_temp_c: number | null; sst_c: number | null }[];
+  /** Where the satellite temperatures of a person's own site are from. OCEAN's are always MUR's. */
+  sst_source?: string | null;
   limits: string[]; sources: EdnaSource[];
 };
 export type EdnaTaxonPage = EdnaTaxonRow & {

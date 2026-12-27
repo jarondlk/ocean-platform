@@ -1,9 +1,12 @@
 """Satellite sea-surface temperature for the samples of a person's own dataset, once they allow it.
 
-Same product and rule as for OCEAN's samples (assistant/fetch_sst.py): MUR SST v4.1 from NOAA
-CoastWatch, on the sample's UTC day, at the nearest sea cell within about 5 km. What NOAA's server
-is sent: the day, and the place rounded to 0.01 degree (about 1 km). The nearest cell is chosen
-here, so the exact place, sample ids, species and the account never leave OCEAN.
+The person chooses one of SOURCES for a dataset. The usual one, MUR, is the product and rule used for
+OCEAN's samples (assistant/fetch_sst.py): MUR SST v4.1 from NOAA CoastWatch, on the sample's UTC day, at
+the nearest sea cell within about 5 km. The others are read the same way on their own grids. Products
+differ, by a degree or so near a coast, so one dataset never holds temperatures from two of them.
+
+What NOAA's server is sent: the day, and the place rounded to 0.01 degree (about 1 km). The nearest cell
+is chosen here, so the exact place, sample ids, species and the account never leave OCEAN.
 
 Lookups are asked for in small batches. Addresses are never logged: they hold the place and day.
 """
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import csv
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import io
 import json
@@ -24,10 +28,30 @@ from api.user_data_checks import _number
 from api.user_data_sites import _read
 
 logger = logging.getLogger("ocean.userdata")
-ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv"
-FIRST_DAY = date(2002, 6, 1)
-SETTLED = timedelta(days=14)  # a newer day without values may still get them
-REACH = 0.055  # degrees, as for OCEAN's samples: a 0.05 box snapped to 0.01 cells
+
+
+@dataclass(frozen=True)
+class Source:
+    """A daily sea-surface temperature in °C on a public ERDDAP server of NOAA's."""
+    url: str
+    variable: str
+    hour: str  # the time of day its days carry
+    first: date
+    edge: float  # degrees from the pole and the date line to the outermost cell
+    reach: float = 0.055  # degrees, as for OCEAN's samples: a 0.05 box snapped to 0.01 cells
+    level: str = ""  # for a grid that has a depth too
+    settled: timedelta = timedelta(days=14)  # a newer day without values may still get them
+
+
+MUR = "mur"
+SOURCES = {
+    MUR: Source("https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv", "analysed_sst", "09", date(2002, 6, 1), 0.01),
+    # On another server than the two others, so it can be there when they are not.
+    "blended": Source("https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.csv", "analysed_sst", "12", date(2002, 9, 1), 0.025),
+    # The final values come two to three weeks late.
+    "oisst": Source("https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.csv", "sst", "12", date(1981, 9, 1), 0.125,
+                    reach=0.25, level="[(0.0)]", settled=timedelta(days=60)),
+}
 MAX_SAMPLES = 5_000
 MAX_LOOKUPS = 1_000  # different places and days in one dataset
 BATCH = 24
@@ -60,21 +84,24 @@ def _asked(lat: float, lon: float, day: date) -> tuple[float, float, date]:
     return round(lat, 2) + 0.0, round(lon, 2) + 0.0, day
 
 
-def fetch(lat: float, lon: float, day: date) -> list[tuple[float, float, float]]:
+def fetch(lat: float, lon: float, day: date, source: str = MUR) -> list[tuple[float, float, float]]:
     """The sea cells around a rounded place on one day: (lat, lon, °C). Raises when the server doesn't answer."""
-    south, north = (min(max(lat + d, -89.99), 89.99) for d in (-0.06, 0.06))
-    west, east = (min(max(lon + d, -179.99), 180.0) for d in (-0.06, 0.06))
-    query = f"analysed_sst[({day.isoformat()}T09:00:00Z)][({south:.2f}):({north:.2f})][({west:.2f}):({east:.2f})]"
-    answer = requests.get(ERDDAP + "?" + query, timeout=(CONNECT, TIMEOUT), allow_redirects=False)
-    if answer.status_code == 404:  # no data for that day
-        return []
+    of = SOURCES[source]
+    around, top, side = of.reach + 0.005, 90 - of.edge, 180 - of.edge
+    south, north = (min(max(lat + d, -top), top) for d in (-around, around))
+    west, east = (min(max(lon + d, -side), side) for d in (-around, around))
+    digits = 2 if source == MUR else 3
+    query = f"{of.variable}[({day.isoformat()}T{of.hour}:00:00Z)]{of.level}[({south:.{digits}f}):({north:.{digits}f})][({west:.{digits}f}):({east:.{digits}f})]"
+    answer = requests.get(of.url + "?" + query, timeout=(CONNECT, TIMEOUT), allow_redirects=False)
+    if answer.status_code == 404 and ("no matching results" in answer.text or day > datetime.now(timezone.utc).date() - of.settled):
+        return []  # no data for that day; any other 404 is a server that has lost the product for now
     if answer.status_code != 200:
         raise requests.HTTPError("status %d" % answer.status_code)
     rows = list(csv.reader(io.StringIO(answer.text)))
-    if not rows or rows[0] != ["time", "latitude", "longitude", "analysed_sst"]:
+    if not rows or [name for name in rows[0] if name != "zlev"] != ["time", "latitude", "longitude", of.variable] or rows[1][-1] != "degree_C":
         raise ValueError("unexpected answer")
     # The server gives the nearest day it has; another day's temperature is not this sample's.
-    return [(float(r[1]), float(r[2]), float(r[3])) for r in rows[2:] if r[0].startswith(day.isoformat()) and r[3] not in ("", "NaN")]
+    return [(float(r[-3]), float(r[-2]), float(r[-1])) for r in rows[2:] if r[0].startswith(day.isoformat()) and r[-1] not in ("", "NaN")]
 
 
 def _km(lat1, lon1, lat2, lon2):
@@ -83,16 +110,17 @@ def _km(lat1, lon1, lat2, lon2):
     return 6371 * 2 * math.asin(math.sqrt(a))
 
 
-def nearest(cells, lat: float, lon: float) -> list:
+def nearest(cells, lat: float, lon: float, source: str = MUR) -> list:
     """[°C, km away] of the nearest sea cell, or [None, None]."""
-    near = [(_km(lat, lon, a, b), value) for a, b, value in cells if abs(a - lat) <= REACH and abs(b - lon) <= REACH]
+    reach = SOURCES[source].reach
+    near = [(_km(lat, lon, a, b), value) for a, b, value in cells if abs(a - lat) <= reach and abs(b - lon) <= reach]
     if not near:
         return [None, None]
     distance, value = min(near)
     return [round(value, 3), round(distance, 2)]
 
 
-def look_up(wanted: dict[str, tuple[float, float, date]], known: dict) -> tuple[dict, bool]:
+def look_up(wanted: dict[str, tuple[float, float, date]], known: dict, source: str = MUR) -> tuple[dict, bool]:
     """One batch of what `known` doesn't have yet: ({sample_id: [°C, km] or "later"}, whether every lookup was answered).
 
     Days too new for the satellite product are asked again only once nothing else is left.
@@ -103,12 +131,12 @@ def look_up(wanted: dict[str, tuple[float, float, date]], known: dict) -> tuple[
         groups.setdefault(_asked(*wanted[identifier]), []).append(identifier)
     found, asked, today = {}, {}, datetime.now(timezone.utc).date()
     for place, identifiers in groups.items():
-        if place[2] < FIRST_DAY:
+        if place[2] < SOURCES[source].first:
             found |= {i: [None, None] for i in identifiers}
         elif place[2] > today:
             found |= {i: LATER for i in identifiers}
         elif len(asked) < BATCH:
-            asked[_pool.submit(fetch, *place)] = place
+            asked[_pool.submit(fetch, *place, source)] = place
     end = time.monotonic() + SECONDS
     wait(asked, timeout=SECONDS, return_when=FIRST_EXCEPTION)  # after one failure no new lookup is started
     for future in asked:
@@ -126,15 +154,15 @@ def look_up(wanted: dict[str, tuple[float, float, date]], known: dict) -> tuple[
             failures.add(str(failure) if type(failure) is requests.HTTPError else type(failure).__name__)
             continue
         for identifier in groups[place]:
-            found[identifier] = LATER if not cells and place[2] > today - SETTLED else nearest(cells, *wanted[identifier][:2])
+            found[identifier] = LATER if not cells and place[2] > today - SOURCES[source].settled else nearest(cells, *wanted[identifier][:2], source)
     if failures:
-        logger.warning("satellite lookups failed: %s", ", ".join(sorted(failures)))
+        logger.warning("satellite lookups failed (%s): %s", source, ", ".join(sorted(failures)))
     return found, answered
 
 
-def progress(wanted, known) -> dict:
+def progress(wanted, known, source: str = MUR) -> dict:
     values = [known[i] for i in wanted if i in known]
-    return {"total": len(wanted), "done": len(values), "later": values.count(LATER),
+    return {"source": source, "total": len(wanted), "done": len(values), "later": values.count(LATER),
             "found": sum(value != LATER and value[0] is not None for value in values)}
 
 
