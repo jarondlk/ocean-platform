@@ -5,7 +5,7 @@ OCEAN's samples (assistant/fetch_sst.py): MUR SST v4.1 from NOAA CoastWatch, on 
 the nearest sea cell within about 5 km. The others are read the same way on their own grids. Products
 differ, by a degree or so near a coast, so one dataset never holds temperatures from two of them.
 
-What NOAA's server is sent: the day, and the place rounded to 0.01 degree (about 1 km). The nearest cell
+What the server asked, NOAA's or NASA's, is sent: the day, and the place rounded to 0.01 degree (about 1 km). The nearest cell
 is chosen here, so the exact place, sample ids, species and the account never leave OCEAN.
 
 Lookups are asked for in small batches. Addresses are never logged: they hold the place and day.
@@ -21,8 +21,9 @@ import json
 import logging
 import math
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
+import numpy as np
 import requests
 
 from api.user_data_checks import _number
@@ -33,13 +34,15 @@ logger = logging.getLogger("ocean.userdata")
 
 @dataclass(frozen=True)
 class Server:
-    """One of NOAA's public ERDDAP servers holding a product."""
+    """A public server holding a product: one of NOAA's ERDDAP servers, or NASA's service (`granule`)."""
     url: str
     unit: str = "degree_C"
     east: bool = False  # longitudes run from 0 to 360, not from -180 to 180
     level: str = ""  # for a grid that has a depth too
     first: date = date.min  # the days it holds, where that is only a part
     last: date = date.max
+    granule: str = ""  # NASA's name of one day's file
+    apart: tuple[tuple[date, date], ...] = ()  # first and last days on which its values differ from the first server's, so it isn't asked
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,11 @@ class Source:
 
 MUR = "mur"
 SOURCES = {
-    MUR: Source((Server("https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv"),), "analysed_sst", "09", date(2002, 6, 1), 0.01),
+    # The second is NASA's own copy, read through its VEDA service, which needs no account. NASA made two periods anew, by up to
+    # 1.3 °C, and NOAA kept the first version; OCEAN's samples have NOAA's.
+    MUR: Source((Server("https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv"),
+                 Server("https://openveda.cloud/api/titiler-cmr/xarray/bbox/", granule="090000-JPL-L4_GHRSST-SSTfnd-MUR-GLOB-v02.0-fv04.1",
+                        apart=((date(2020, 7, 1), date(2020, 8, 3)), (date(2023, 2, 24), date(2023, 2, 28))))), "analysed_sst", "09", date(2002, 6, 1), 0.01),
     # On other servers than the two others, so it can be there when they are not. Both hold Geo_Polar_Blended_Night-OSPO-L4-GLOB v2.0.
     "blended": Source((Server("https://oceanwatch.pifsc.noaa.gov/erddap/griddap/goes-poes-1d-ghrsst-RAN.csv", "degree_K", east=True),
                        Server("https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.csv")), "analysed_sst", "12", date(2002, 9, 1), 0.025),
@@ -76,7 +83,7 @@ CONNECT = 5  # a server that is down is noticed quickly
 REST = 600  # seconds for which a server that didn't answer is asked only after the others
 LATER = "later"
 _silent: dict[str, float] = {}  # server: when it may be asked first again
-# Shared by everyone, so that NOAA's server never gets more than four requests at once from OCEAN.
+# Shared by everyone, so that no server ever gets more than four requests at once from OCEAN.
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="satellite")
 
 
@@ -102,23 +109,28 @@ def _asked(lat: float, lon: float, day: date) -> tuple[float, float, date]:
 
 
 def fetch(lat: float, lon: float, day: date, source: str = MUR) -> list[tuple[float, float, float]]:
-    """The sea cells around a rounded place on one day: (lat, lon, °C). Raises when no server of the source answers."""
-    of, answered = SOURCES[source], False
+    """The sea cells around a rounded place on one day: (lat, lon, °C).
+
+    Raises when no server of the source answers, or when one that doesn't answer may still have a day the others lack.
+    """
+    of, answered, failed = SOURCES[source], False, None
     # A grid from 0 to 360 can't give both sides of Greenwich in one answer.
-    able = [server for server in of.servers if server.first <= day <= server.last and (not server.east or abs(lon) > of.reach + 0.005)]
+    able = [server for server in of.servers if server.first <= day <= server.last and not any(a <= day <= b for a, b in server.apart)
+            and (not server.east or abs(lon) > of.reach + 0.005)]
     servers = sorted(able, key=lambda server: _silent.get(server.url, 0) > time.monotonic())
     for server in servers:
         try:
-            cells = _fetch(server, lat, lon, day, source)
+            cells = (_fetch_nasa if server.granule else _fetch)(server, lat, lon, day, source)
         except (requests.RequestException, ValueError, IndexError) as failure:
-            _silent[server.url] = time.monotonic() + REST
-            if server is servers[-1] and not answered:
-                raise
+            _silent[server.url], failed = time.monotonic() + REST, failure
             logger.warning("satellite server %d of %s failed: %s", of.servers.index(server) + 1, source, _kind(failure))
             continue
         if cells is not None:
             return cells
         answered = True
+    # Nothing found for a new day is asked again anyway; for an older one it would be kept for good.
+    if failed and not (answered and day > datetime.now(timezone.utc).date() - of.settled):
+        raise failed
     return []
 
 
@@ -148,6 +160,31 @@ def _fetch(server: Server, lat: float, lon: float, day: date, source: str) -> li
     # The server gives the nearest day it has; another day's temperature is not this sample's.
     zero, that_day = 273.15 if server.unit == "degree_K" else 0.0, [r for r in rows[2:] if r[0].startswith(day.isoformat())]
     return None if not that_day else [(float(r[-3]), float(r[-2]) - 360 * (float(r[-2]) > 180), round(float(r[-1]) - zero, 3)) for r in that_day if r[-1] not in ("", "NaN")]
+
+
+def _fetch_nasa(server: Server, lat: float, lon: float, day: date, source: str) -> list[tuple[float, float, float]] | None:
+    """The same cells from NASA's service: a small picture of the grid, one pixel for each cell, in kelvin."""
+    around = 6  # cells of 0.01 degree on each side, as many as `_fetch` asks for
+    south, north = (min(max(round(lat * 100) + d, -8999), 8999) for d in (-around, around))
+    west, east = (min(max(round(lon * 100) + d, -17999), 17999) for d in (-around, around))
+    high, wide = north - south + 1, east - west + 1
+    box = ",".join(f"{edge / 1000:.3f}" for edge in (west * 10 - 5, south * 10 - 5, east * 10 + 5, north * 10 + 5))
+    # Named by its file, so that no other day can come back.
+    query = urlencode({"collection_concept_id": "C1996881146-POCLOUD", "granule_ur": f"{day:%Y%m%d}{server.granule}", "variables": SOURCES[source].variable})
+    answer = requests.get(f"{server.url}{box}/{wide}x{high}.npy?{query}", timeout=(CONNECT, TIMEOUT), allow_redirects=False)
+    if answer.status_code == 204:
+        return None  # no file for that day
+    if answer.status_code != 200:
+        raise requests.HTTPError("status %d" % answer.status_code)
+    if not answer.content.startswith(b"\x93NUMPY"):
+        raise ValueError("unexpected answer")
+    picture = np.load(io.BytesIO(answer.content), allow_pickle=False)
+    if picture.shape != (2, high, wide):  # the values, and which of them count
+        raise ValueError("unexpected answer")
+    sea = np.isfinite(picture[0]) & (picture[1] != 0)
+    if not ((picture[0][sea] > 265) & (picture[0][sea] < 315)).all():
+        raise ValueError("unexpected unit")
+    return [((north - row) / 100, (west + column) / 100, round(float(picture[0][row, column]) - 273.15, 3)) for row, column in np.argwhere(sea).tolist()]
 
 
 def _km(lat1, lon1, lat2, lon2):

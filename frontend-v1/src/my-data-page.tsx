@@ -300,8 +300,8 @@ export function SatelliteUse({ data, locale, client, lost, onChange }: { data: D
           {!running && !other && (left > 0 || s.later > 0) && <button type="button" className="button secondary" onClick={() => void ask(true)}>{left > 0 ? say(locale, "Continue", "続ける") : say(locale, "Look up again", "もう一度取得")}</button>}
           <button type="button" className="text-button" onClick={() => void ask(false)}>{say(locale, "Remove satellite temperature", "衛星海面水温を削除")}</button></>}</div>
     <p className="md-muted">{say(locale,
-      "This sends your sampling places, rounded to about 1 km, and dates to NOAA's public servers in the United States. Your name, sample names, species and results aren't sent. Removing it here deletes the temperatures from OCEAN, but can't take back what was sent.",
-      "採水場所（約1 km単位に丸めたもの）と日付が、米国にあるNOAAの公開サーバーに送信されます。氏名、試料名、種名、検出結果は送信されません。ここで削除するとOCEANから水温が消えますが、送信済みの情報は取り消せません。")}</p>
+      "This sends your sampling places, rounded to about 1 km, and dates to public servers of NOAA or NASA in the United States. Your name, sample names, species and results aren't sent. Removing it here deletes the temperatures from OCEAN, but can't take back what was sent.",
+      "採水場所（約1 km単位に丸めたもの）と日付が、米国にあるNOAAまたはNASAの公開サーバーに送信されます。氏名、試料名、種名、検出結果は送信されません。ここで削除するとOCEANから水温が消えますが、送信済みの情報は取り消せません。")}</p>
     {failure && <Failed reason={failure} locale={locale} />}
   </section>;
 }

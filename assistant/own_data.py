@@ -23,7 +23,7 @@ from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
 SATELLITE_PRODUCTS = {
-    "mur": SOURCES["sst"],
+    "mur": SOURCES["sst"] | {"name": "MUR SST v4.1 (JPL), daily 0.01°, via NOAA CoastWatch ERDDAP or NASA VEDA"},
     "blended": {"name": "NOAA Geo-Polar Blended SST, daily 0.05°, via NOAA OceanWatch and CoastWatch ERDDAP",
                 "url": "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/goes-poes-1d-ghrsst-RAN.html"},
     "oisst": {"name": "NOAA OISST v2.1, daily 0.25°, via NOAA ERDDAP servers",
