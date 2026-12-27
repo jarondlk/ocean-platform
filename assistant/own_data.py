@@ -21,11 +21,23 @@ from assistant.edna_pages import site_id
 from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _records
 
 SOURCE_PREFIX = "my-data-"
+# The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
+SATELLITE_PRODUCTS = {
+    "mur": SOURCES["sst"],
+    "blended": {"name": "NOAA Geo-Polar Blended SST, daily 0.05°, via NOAA CoastWatch ERDDAP",
+                "url": "https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.html"},
+    "oisst": {"name": "NOAA OISST v2.1, daily 0.25°, via NOAA CoastWatch ERDDAP",
+              "url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.html"},
+}
 MAX_DATASETS_SHOWN = 5
 OWN_LIMITS = [
     "These are the person's own files as uploaded. OCEAN has not reviewed them.",
     *LIMITS["edna"][:4],
     "Names marked not_matched were not found in OCEAN's list of taxa, so OCEAN's data says nothing about them; that is not a zero.",
+]
+SST_LIMITS = [
+    "Satellite temperature is the named product's daily value for the sample's UTC day at the nearest sea cell, not a measurement of the water sampled; the two can differ, especially in bays and rivers.",
+    "Samples without a satellite value are left out and counted under samples_without_satellite_value: not looked up yet, no sea cell near enough, or no data for that day.",
 ]
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
@@ -52,10 +64,11 @@ class Unavailable(Exception):
 class Frames:
     """One dataset's water samples and detections, in the shape of OCEAN's tables."""
 
-    def __init__(self, samples: list[dict], detections: list[dict]):
+    def __init__(self, samples: list[dict], detections: list[dict], sst_source: str | None = None):
+        self.sst_source = sst_source  # one of SATELLITE_PRODUCTS; None: no temperatures were looked up
         frame = pd.DataFrame(samples, columns=SAMPLE_COLUMNS)
         frame["collected_utc"] = pd.to_datetime(frame.collected_utc, utc=True)
-        for column in ("lat", "lon", "water_temp_c", "salinity"):
+        for column in ("lat", "lon", "water_temp_c", "salinity", "sst_c", "distance_km"):
             frame[column] = pd.to_numeric(frame[column])
         frame["month"], frame["year"] = frame.collected_utc.dt.month, frame.collected_utc.dt.year
         frame["season"] = frame.month.map(SEASONS)
@@ -114,6 +127,7 @@ class OwnDataset:
     method: str
     load: Callable[[], Frames | Casts]
     kind: str = "edna"
+    satellite: bool = False  # whether satellite temperatures were found for any of its samples
 
     @cached_property
     def counts(self) -> _Counts:
@@ -126,6 +140,10 @@ class OwnDataset:
     @property
     def source(self) -> dict:
         return {"name": self.name, "url": None, "id": SOURCE_PREFIX + self.id}
+
+
+def _product(d: OwnDataset) -> dict | None:
+    return SATELLITE_PRODUCTS.get(d.counts.data.sst_source)
 
 
 def _km(lat, lon, lats, lons):
@@ -185,7 +203,8 @@ class OwnTools:
     def __init__(self, datasets: list[OwnDataset], ocean: Tools):
         self.datasets, self.ocean = datasets, ocean
         self.edna, self.ctd = (sum(d.kind == kind for d in datasets) for kind in ("edna", "ctd"))
-        names = ("my_datasets", *(EDNA_TOOLS if self.edna else ()), *(CTD_TOOLS if self.ctd else ()))
+        self.satellite = any(d.satellite for d in datasets)
+        names = ("my_datasets", *(EDNA_TOOLS if self.edna else ()), *(SST_TOOLS if self.satellite else ()), *(CTD_TOOLS if self.ctd else ()))
         self.functions = {name: getattr(self, name) for name in names}
         # What the model is told a lookup does, where its docstring speaks of eDNA only.
         self.descriptions = {"my_datasets": "The person's own datasets switched on for this chat, each with its type. eDNA: samples, dates, sites with coordinates, "
@@ -213,7 +232,7 @@ class OwnTools:
         picked, problem = self._picked(dataset, kind)
         if problem:
             return problem
-        results, sources = [], []
+        results, sources, products = [], [], []
         for d in picked[:MAX_DATASETS_SHOWN]:
             try:
                 found = work(d)
@@ -221,6 +240,9 @@ class OwnTools:
                 found = {"error": "This dataset can't be read right now. It may have been switched off or deleted."}
             for unused in ("sources", "limits"):
                 found.pop(unused, None)
+            if product := found.pop("satellite", None):
+                found["satellite_product"] = product["name"]
+                products += [product] if product not in products else []
             results.append({"dataset": d.name, **found})
             sources.append(d.source)
         left = [d.name for d in picked[MAX_DATASETS_SHOWN:]]
@@ -229,7 +251,7 @@ class OwnTools:
             out["not_shown"] = {"datasets": left, "note": "Ask for one of these by name."}
         if all(r.get("error") for r in results):  # reported as a failed lookup
             out["error"] = results[0]["error"]
-        return {**out, "limits": limits, "sources": sources}
+        return {**out, "limits": limits + [x for x in SST_LIMITS if products and x not in limits], "sources": sources + products}
 
     @staticmethod
     def _notes(result: dict) -> dict:
@@ -247,7 +269,9 @@ class OwnTools:
             sites = (s.groupby("site").agg(samples=("sample_id", "size"), lat=("lat", "median"), lon=("lon", "median"),
                                            first=("collected_utc", "min"), last=("collected_utc", "max"))
                      .reset_index().sort_values(["samples", "site"], ascending=[False, True]))
-            return {"samples": len(s), "samples_without_detections": int((~s.sample_id.isin(det.sample_id)).sum()),
+            product = _product(d)
+            return {**({"satellite_temperature": {"product": product["name"], "samples_with_value": int(s.sst_c.notna().sum())}} if product else {}),
+                    "samples": len(s), "samples_without_detections": int((~s.sample_id.isin(det.sample_id)).sum()),
                     "first": str(s.collected_utc.min().date()) if len(s) else None,
                     "last": str(s.collected_utc.max().date()) if len(s) else None,
                     "taxa": int(det.taxon.nunique()), "taxa_not_matched": sorted(det[det.not_matched].taxon.unique().tolist())[:30],
@@ -268,15 +292,19 @@ class OwnTools:
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
                    date_to: str | None = None, months: list[int] | None = None, years: list[int] | None = None,
                    limit: int = 20) -> dict:
-        """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded."""
+        """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded, and satellite temperature if looked up."""
         def work(d):
             result = self._notes(d.counts.list_samples(place, date_from, date_to, months, years, False, limit))
             taxa = d.counts.data.detections.groupby("sample_id").taxon.nunique()  # two spellings of one species count once
+            product = _product(d)
             for row in result["samples"]:
                 row["taxa_detected"] = int(taxa.get(row["sample_id"], 0))
-                for absent in ("sst_c", "distance_km", "is_control", "source_url"):
+                sst, km = row.pop("sst_c"), row.pop("distance_km")
+                if product:
+                    row.update(satellite_sst_c=sst, satellite_cell_km=km)
+                for absent in ("is_control", "source_url"):
                     row.pop(absent)
-            return result
+            return {**result, "satellite": product}
         return self._each(dataset, work)
 
     def my_sample_taxa(self, sample_id: str, dataset: str | None = None) -> dict:
@@ -287,7 +315,9 @@ class OwnTools:
             if sample.empty:
                 return {"error": f"No sample {sample_id}"}
             taxa = data.detections[data.detections.sample_id == sample_id].sort_values("reads", ascending=False)
-            return {"sample": _records(sample[["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity"]])[0],
+            product = _product(d)
+            columns = ["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity", *(["sst_c"] if product else [])]
+            return {"satellite": product, "sample": _records(sample[columns].rename(columns={"sst_c": "satellite_sst_c"}))[0],
                     "taxa_total": int(taxa.taxon.nunique()), "taxa": _records(taxa[["taxon", "written", "rank", "family", "reads", "not_matched"]], MAX_ROWS)}
         return self._each(dataset, work)
 
@@ -298,6 +328,29 @@ class OwnTools:
         """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site."""
         return self._each(dataset, lambda d: self._notes(d.counts.detection_frequency(
             taxon, place, date_from, date_to, months, years, group_by, top)))
+
+    def _by_satellite(self, dataset, place, months, years, work, limits) -> dict:
+        def one(d):
+            product = _product(d)
+            if product is None:
+                return {"error": "No satellite temperature has been looked up for this dataset. The person can do that on the dataset's page in My data."}
+            frame, _ = d.counts._select(place, months=months, years=years)
+            same = product is SATELLITE_PRODUCTS["mur"]
+            return {**self._notes(work(d.counts)), "satellite": product, "samples_without_satellite_value": int(frame.sst_c.isna().sum()),
+                    "beside_ocean": "OCEAN's samples have temperatures from the same product." if same else
+                    "OCEAN's samples have temperatures from another product, MUR; the two can differ by a degree or so near the coast, so say so when comparing."}
+        return self._each(dataset, one, limits)
+
+    def my_sst_summary(self, dataset: str | None = None, place: str | None = None, months: list[int] | None = None,
+                       years: list[int] | None = None, group_by: str | None = "year") -> dict:
+        """Satellite sea-surface temperature at the person's own eDNA samples: range and average, optionally by year, month, season or site. Not the water temperature their file recorded."""
+        return self._by_satellite(dataset, place, months, years, lambda counts: counts.sst_summary(place, months, years, group_by), OWN_LIMITS[:1] + SST_LIMITS)
+
+    def compare_my_samples_by_sst(self, taxon: str, dataset: str | None = None, place: str | None = None, months: list[int] | None = None,
+                                  years: list[int] | None = None, threshold_c: float | None = None) -> dict:
+        """Detection frequency of a taxon in the warmer versus the cooler of the person's own samples, by satellite temperature. Counted like compare_by_sst."""
+        return self._by_satellite(dataset, place, months, years, lambda counts: counts.compare_by_sst(taxon, place, months, years, threshold_c),
+                                  OWN_LIMITS + SST_LIMITS + LIMITS["comparison"])
 
     def compare_my_site(self, site: str, taxon: str | None = None, dataset: str | None = None, radius_km: float = 25,
                         months: list[int] | None = None, same_months: bool = False) -> dict:
@@ -438,5 +491,6 @@ class OwnTools:
 
 
 EDNA_TOOLS = ("my_samples", "my_sample_taxa", "my_detection_frequency", "compare_my_site")
+SST_TOOLS = ("my_sst_summary", "compare_my_samples_by_sst")  # only when a dataset has satellite temperatures
 CTD_TOOLS = ("my_casts", "my_ctd_profiles")
-OWN_TOOL_NAMES = ("my_datasets", *EDNA_TOOLS, *CTD_TOOLS)
+OWN_TOOL_NAMES = ("my_datasets", *EDNA_TOOLS, *SST_TOOLS, *CTD_TOOLS)

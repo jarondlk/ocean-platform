@@ -31,6 +31,8 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   ctd_profiles: ["Summarized CTD profiles", "CTD観測を集計"], explain_limits: ["Checked the data's limits", "データの限界を確認"],
   my_datasets: ["Looked at your datasets", "自分のデータセットを確認"], my_samples: ["Listed your samples", "自分の試料を一覧"],
   my_sample_taxa: ["Read the taxa in your sample", "自分の試料の分類群を確認"], my_detection_frequency: ["Counted detections in your data", "自分のデータの検出頻度を集計"],
+  my_sst_summary: ["Summarized satellite temperature at your samples", "自分の試料の衛星海面水温を集計"],
+  compare_my_samples_by_sst: ["Compared your samples from warmer and cooler water", "自分の試料を高水温・低水温で比較"],
   compare_my_site: ["Compared your site with OCEAN's nearby", "自分の地点を近くのOCEANの地点と比較"],
   my_casts: ["Listed your CTD casts", "自分のCTD観測を一覧"], my_ctd_profiles: ["Summarized your CTD measurements", "自分のCTD測定値を集計"],
 };

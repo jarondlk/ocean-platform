@@ -255,8 +255,8 @@ export function ChatUse({ data, locale, busy, failure, onChange, onAsk }: { data
     <p className="md-muted">{ctd ? say(locale,
       "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your stations and cast names, dates, coordinates, depths, measurements with their units, and the method you described. “Measured by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
       "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、観測点名、観測（キャスト）の名前、日付、座標、水深、測定値とその単位、記入した方法です。「観測者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。") : say(locale,
-      "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites, dates, coordinates, water measurements, species and read counts, and the method you described. “Collected by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
-      "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点、日付、座標、水質の測定値、種名、リード数、記入した分析方法です。「採取者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。")}</p>
+      "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites, dates, coordinates, water measurements, satellite temperatures you looked up, species and read counts, and the method you described. “Collected by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
+      "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点、日付、座標、水質の測定値、取得した衛星海面水温、種名、リード数、記入した分析方法です。「採取者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。")}</p>
     {failure}
   </section>;
 }
