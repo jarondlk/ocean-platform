@@ -244,7 +244,7 @@ export function failureText(reason: Failure, locale: Locale): string {
     empty_file: ["This file is empty.", "ファイルが空です。"],
     has_problems: ["Fix the problems in the files first.", "先にファイルの問題を修正してください。"],
     too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
-    satellite_unavailable: ["NOAA's server isn't answering right now, so the temperatures can't be looked up. This is on NOAA's side, and your dataset is fine. Anything already found is kept. Try another source, or the same one again in a few hours.", "現在NOAAのサーバーから応答がなく、海面水温を取得できません。NOAA側の問題であり、データセットに問題はありません。取得済みの値は保存されています。別のデータ元を選ぶか、数時間後にもう一度お試しください。"],
+    satellite_unavailable: ["The satellite data server isn't answering right now, so the temperatures can't be looked up. This is on its side, and your dataset is fine. Anything already found is kept. Try another source, or the same one again in a few hours.", "現在、衛星データのサーバーから応答がなく、海面水温を取得できません。サーバー側の問題であり、データセットに問題はありません。取得済みの値は保存されています。別のデータ元を選ぶか、数時間後にもう一度お試しください。"],
     files_replaced: ["This dataset's files were replaced in another tab. Reload this page to see them.", "別のタブでファイルが差し替えられました。ページを再読み込みしてください。"],
     files_changed: ["These files were changed in another tab after this check, so nothing was saved. Reload this page to see the check of the files as they are now.", "この確認の後に、別のタブでファイルが変更されたため、保存していません。ページを再読み込みして、現在のファイルの確認結果をご覧ください。"],
     changed_elsewhere: ["This dataset was changed in another tab. Reload this page and try again.", "このデータセットは別のタブで変更されました。ページを再読み込みして、もう一度お試しください。"],
