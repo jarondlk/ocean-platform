@@ -38,7 +38,7 @@ test("problems count rows and point at examples", () => {
 test("satellite temperature is only asked for by its own call, and refusals have words", async () => {
   const calls: [string, any][] = [];
   const client = (response: () => Response) => createMyDataClient(async (path, init) => { calls.push([path, init]); return response(); });
-  const satellite = { total: 2, done: 1, found: 1, later: 0 };
+  const satellite = { source: "mur", total: 2, done: 1, found: 1, later: 0 };
   const answer = await client(() => Response.json({ dataset: { ...dataset, satellite } })).satellite(id, true);
   assert.ok(answer.ok); assert.deepEqual(answer.value.satellite, satellite);
   assert.deepEqual([calls[0][0], JSON.parse(calls[0][1].body)], ["/my-data/satellite", { id, on: true }]);
@@ -58,6 +58,7 @@ test("replacing a saved dataset's files says so, and only a check carries a time
   assert.deepEqual(sent.slice(2), [["/my-data/replace", { id, action: "check", time_zone: "UTC" }], ["/my-data/replace", { id, action: "check", time_zone: null }],
     ["/my-data/replace", { id, action: "use" }], ["/my-data/replace", { id, action: "cancel" }]]);
   await client.satellite(id, true, 3); assert.deepEqual(sent.at(-1)![1], { id, on: true, version: 3 });
+  await client.satellite(id, true, 3, "blended"); assert.deepEqual(sent.at(-1)![1], { id, on: true, version: 3, source: "blended" });
 });
 
 test("the client sends only POST requests and turns refusals into plain reasons", async () => {

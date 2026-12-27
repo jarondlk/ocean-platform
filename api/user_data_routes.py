@@ -15,7 +15,7 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
 - /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
 - /my-data/casts    {"id", "key"?}                    -> a CTD dataset's casts, and the profile of one (the first without a key)
-- /my-data/satellite {"id", "on"}                      -> {"dataset"}   (one batch of lookups, or removes them all)
+- /my-data/satellite {"id", "on", "source"?}           -> {"dataset"}   (one batch of lookups, or removes them all)
 - /my-data/taxon    {"name"}                            -> where one of OCEAN's taxa was found, by dataset that is ready
 
 "names" answers name suggestions: {name as written: OCEAN's name, or null to keep it as written}.
@@ -37,7 +37,8 @@ Species names, sites compared with OCEAN's, and satellite temperature are for eD
 
 Satellite temperature is looked up only when the person asks for it, as that sends places and days to
 NOAA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
-beside the files, under a role no one can upload or download, and go when the person removes them.
+beside the files, under a role no one can upload or download, and go when the person removes them. All are from
+the one source the person chose. With another "source" the old values stay until the new source has answered.
 
 A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
 
@@ -137,6 +138,7 @@ class CastOf(DatasetId):
 class Satellite(DatasetId):
     on: bool
     version: Optional[int] = None  # the one on the person's page: after its files were replaced they are asked again
+    source: Optional[Literal[tuple(satellite.SOURCES)]] = None  # none: the one used so far
 
 
 def _known_units(units):
@@ -266,7 +268,7 @@ def _view(row: UserDataset, files, *, full=True) -> dict:
     where = _sites(sites, report.pop("places", []))
     known = known_names() if full and taxa else None
     mine = [f for f in files if f.dataset_id == row.dataset_id and f.version == row.version]
-    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up, "version": row.version,
+    return {"id": row.dataset_id, "name": row.name, "kind": row.kind, "status": row.status, "chat": bool(chat), "satellite": looked_up and {"source": satellite.MUR, **looked_up}, "version": row.version,
             "created": _iso(row.created_at), "updated": _iso(row.updated_at), "summary": report.get("summary", {}),
             "bytes": sum(f.size_bytes for f in mine),
             **({"details": details, "report": report, "token": _token(mine, details.get("time_zone"), units, choices), "columns_chosen": _columns_chosen(choices),
@@ -489,13 +491,13 @@ def _use(session, row, waiting):
     old, new = row.version, row.version + 1
     details = json.loads(row.details_json)
     before, after, zone = _contents(session, row), waiting["contents"], waiting["time_zone"]
-    looked_up = details.pop(SATELLITE, None) is not None
+    looked_up = details.pop(SATELLITE, None)
     kept = {}
     if looked_up:
         try:
             known, was, now = json.loads(before.get(SATELLITE, b"{}")), satellite.places(before, details.get("time_zone")), satellite.places(after, zone)
             kept = {i: value for i, value in known.items() if i in now and was.get(i) == now[i]}
-            progress = satellite.progress(now, kept)
+            progress = satellite.progress(now, kept, _source(looked_up))
             if progress["total"]:
                 details[SATELLITE] = progress
         except satellite.TooMany:
@@ -693,7 +695,7 @@ async def open_site(request: Request):
         page = site_page(contents, json.loads(row.details_json).get("time_zone"), site, names, satellite.temperatures(contents.get(SATELLITE)))
         if page is None:
             return _error(*NOT_FOUND)
-        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, **_origin(row)}
+        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, "sst_source": _source(json.loads(row.details_json).get(SATELLITE)), **_origin(row)}
     return await _handle(request, SiteOf, work)
 
 
@@ -752,6 +754,11 @@ async def find_taxon(request: Request):
     return await _handle(request, Taxon, work)
 
 
+def _source(looked_up) -> str | None:
+    """Where a dataset's temperatures are from; those kept before there was a choice are MUR's."""
+    return (looked_up or {}).get("source", satellite.MUR) if looked_up is not None else None
+
+
 def _set_satellite(row, progress):
     details = json.loads(row.details_json)
     details.pop(SATELLITE, None)
@@ -787,13 +794,18 @@ async def look_up_satellite(request: Request):
             wanted = satellite.places(contents, json.loads(row.details_json).get("time_zone"))
         except satellite.TooMany:
             return _error(409, "too_many_lookups", "This dataset has too many places and days to look up")
-        known = json.loads(contents.get(SATELLITE, b"{}"))
-        _set_satellite(row, satellite.progress(wanted, known))
+        before = _source(json.loads(row.details_json).get(SATELLITE))
+        source = body.source or before or satellite.MUR
+        other = before not in (None, source)
+        known = {} if other else json.loads(contents.get(SATELLITE, b"{}"))
+        if not other:
+            _set_satellite(row, satellite.progress(wanted, known, source))
         version = row.version
-        return _Then(lambda: batch(user_id, body.id, version, wanted, known))
+        return _Then(lambda: batch(user_id, body.id, version, wanted, known, source, before if other else None))
 
-    def batch(user_id, dataset_id, version, wanted, known):
-        found, answered = satellite.look_up(wanted, known)
+    def batch(user_id, dataset_id, version, wanted, known, source, replaced):
+        """`replaced`: the source whose values these take the place of."""
+        found, answered = satellite.look_up(wanted, known, source)
         with request.app.state.chat_session_factory() as session:
             with session.begin():
                 row = _one(session, user_id, dataset_id, lock=True)
@@ -801,11 +813,15 @@ async def look_up_satellite(request: Request):
                     return _error(*NOT_FOUND)  # deleted, turned off or stopped meanwhile: nothing is kept
                 if row.version != version:
                     return _answer(session, row, user_id)  # its files were replaced meanwhile: these values belong to the old ones
-                stored = session.get(UserDatasetFile, (user_id, dataset_id, version, SATELLITE))
+                if _source(json.loads(row.details_json)[SATELLITE]) != (replaced or source):
+                    return _answer(session, row, user_id)  # another source was chosen in another tab
+                if replaced and not answered:
+                    return _error(503, "satellite_unavailable", "NOAA's server did not answer")
+                stored = None if replaced else session.get(UserDatasetFile, (user_id, dataset_id, version, SATELLITE))
                 values = {**(json.loads(gzip.decompress(stored.content_gzip)) if stored else {}), **found}
                 if found:
                     _keep_satellite(session, user_id, dataset_id, version, values)
-                    _set_satellite(row, satellite.progress(wanted, values))
+                    _set_satellite(row, satellite.progress(wanted, values, source))
                 elif not answered:
                     return _error(503, "satellite_unavailable", "NOAA's server did not answer")
                 return _answer(session, row, user_id)
