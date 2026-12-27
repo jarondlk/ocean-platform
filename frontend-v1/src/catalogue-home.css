@@ -86,6 +86,8 @@ button.ch-row-label:hover { color: var(--blue-ink); text-decoration: underline; 
 .ch-family > header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--soft-line); flex-wrap: wrap; }
 .ch-family h3 { flex: 1; margin: 0; font-size: 15px; font-weight: 550; }
 .ch-family-meta { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.ch-own { --src: var(--blue-ink); border-style: dashed; border-left-style: solid; }
+.ch-own .ch-family-meta { white-space: normal; }
 .ch-projects, .ch-datasets { list-style: none; margin: 0; padding: 0; }
 .ch-projects > li + li { border-top: 1px solid var(--soft-line); }
 .ch-projects summary { display: flex; align-items: center; gap: 10px; padding: 11px 16px; cursor: pointer; list-style: none; }
