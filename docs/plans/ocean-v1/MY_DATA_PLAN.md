@@ -235,6 +235,23 @@ from a laptop alike; it answered again on 2026-12-25, when the first lookup on t
 servers don't list the product, and the public copy on AWS (`mur-sst`) ends in January 2020. During an outage the lookup now stops after
 about 5 to 10 seconds, says so, and logs only the kind of failure.
 
+*Choosing the source (2026-12-27):* the person picks where a dataset's temperatures come from. All are public, need no
+account, and are asked with the same rounded place and day:
+
+| Source | Grid | Days | Server |
+|---|---|---|---|
+| MUR SST v4.1 (default, as for OCEAN's samples) | about 1 km | from June 2002 | `coastwatch.pfeg.noaa.gov` |
+| NOAA Geo-Polar Blended, night only | about 5 km | from September 2002; 57 days missing | `coastwatch.noaa.gov` |
+| NOAA OISST v2.1, final | about 25 km | from September 1981; about half the days of 1993 to 1998 missing | `coastwatch.pfeg.noaa.gov` |
+
+One dataset never mixes sources: near the coast they differ (Onagawa, 2024-06-01: 17.3, 16.4 and 17.1 °C). Another source
+replaces the values only once it has answered, so an outage loses nothing. Nothing switches by itself. OISST takes the
+nearest sea cell within 0.25 degree, the others within 0.055; its final values come two to three weeks late. The server
+stays in between because NOAA's servers don't let other sites' pages read them. Left out: Open-Meteo (from 2022, free
+only for non-commercial use), sources that need an account, and addresses people enter themselves, whose units and days
+OCEAN couldn't check. The source is kept beside the progress in the dataset's details; values without one are MUR's. An
+API from before this choice would go on with MUR in a dataset started with another source.
+
 **3. Connect it to the chat (L).** Per-person tools, source labels, opt-in, "ask about this
 dataset" button. **Second live release.**
 Done when: the evaluation scores no worse than the baseline without uploads, new questions with

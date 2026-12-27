@@ -5,7 +5,7 @@ import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plu
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
-  type CheckedSite, type ColumnChoices, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite } from "./my-data";
+  type CheckedSite, type ColumnChoices, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite, SATELLITE_SOURCES, satelliteSource } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import { CastPanel } from "./my-data-casts";
 import { aroundJapan, CatalogueMap } from "./catalogue-map";
@@ -264,35 +264,43 @@ export function ChatUse({ data, locale, busy, failure, onChange, onAsk }: { data
 /** Satellite temperature for the samples. Nothing is sent until the person asks; the page then asks for one batch after another. */
 export function SatelliteUse({ data, locale, client, lost, onChange }: { data: Dataset; locale: Locale; client: MyDataClient; lost: (reason: Failure) => void; onChange: (satellite: Satellite | null) => void }) {
   const [running, setRunning] = useState(false), [failure, setFailure] = useState<Failure | null>(null);
+  const s = data.satellite, left = s ? s.total - s.done : 0, used = s ? s.source ?? "mur" : null;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const source = chosen ?? used ?? "mur", other = used !== null && source !== used;
   const turn = useRef(0); // a new turn ends the one before it, and so does leaving the page
   useEffect(() => () => { turn.current += 1; }, []);
   const ask = async (on: boolean) => {
     const mine = ++turn.current;
     setRunning(true); setFailure(null);
     for (;;) {
-      const result = await client.satellite(data.id, on, data.version);
+      const result = await client.satellite(data.id, on, data.version, on ? source : undefined);
       if (mine !== turn.current) return;
       if (!result.ok) { lost(result.reason); setFailure(result.reason); break; }
       if (result.value.version !== data.version) { setFailure("files_replaced"); break; }
       const now = result.value.satellite ?? null;
       onChange(now);
-      if (!now || now.done >= now.total) break;
+      if (!now) setChosen(null);
+      if (!now || now.done >= now.total || (now.source ?? "mur") !== source) break;
     }
     setRunning(false);
   };
-  const s = data.satellite, left = s ? s.total - s.done : 0;
   return <section className="md-panel" aria-labelledby="md-satellite"><h2 id="md-satellite">{say(locale, "Satellite temperature", "衛星海面水温")}</h2>
-    {s && <p role="status">{running && left > 0 ? say(locale, `Looking up: ${count(s.done)} of ${count(s.total)} samples done. You can leave this page and continue later.`, `取得中：${count(s.total)} 試料中 ${count(s.done)} 件が完了。このページを離れても、後で続きから再開できます。`)
+    {s && <p role="status">{other && running ? say(locale, `Looking up in ${satelliteSource(source).name}…`, `${satelliteSource(source).name}から取得中…`) : running && left > 0 ? say(locale, `Looking up: ${count(s.done)} of ${count(s.total)} samples done. You can leave this page and continue later.`, `取得中：${count(s.total)} 試料中 ${count(s.done)} 件が完了。このページを離れても、後で続きから再開できます。`)
         : left > 0 ? say(locale, `Paused: ${count(s.done)} of ${count(s.total)} samples done.`, `一時停止中：${count(s.total)} 試料中 ${count(s.done)} 件が完了。`)
-        : say(locale, `Found for ${count(s.found)} of ${count(s.total)} samples with coordinates.`, `座標のある ${count(s.total)} 試料のうち ${count(s.found)} 件で見つかりました。`)}
-        {left === 0 && s.later > 0 && " " + say(locale, `${count(s.later)} ${s.later === 1 ? "is" : "are"} too recent: try again in a few days.`, `${count(s.later)} 件は日付が新しすぎます。数日後にもう一度お試しください。`)}
-        {left === 0 && s.total - s.found - s.later > 0 && " " + say(locale, "The others have no satellite value, for example because there is no sea within about 5 km.", "ほかの試料には衛星の値がありません（約5 km以内に海がない場合など）。")}</p>}
+        : say(locale, `Found for ${count(s.found)} of ${count(s.total)} samples with coordinates, from ${satelliteSource(used).name}.`, `座標のある ${count(s.total)} 試料のうち ${count(s.found)} 件で見つかりました（${satelliteSource(used).name}）。`)}
+        {left === 0 && s.later > 0 && " " + say(locale, `${count(s.later)} ${s.later === 1 ? "is" : "are"} too recent: try again later.`, `${count(s.later)} 件は日付が新しすぎます。後日もう一度お試しください。`)}
+        {left === 0 && s.total - s.found - s.later > 0 && " " + say(locale, `The others have no satellite value: no sea within about ${satelliteSource(used).reach} km, or no data for that day.`, `ほかの試料には衛星の値がありません（約${satelliteSource(used).reach} km以内に海がない、またはその日のデータがない場合）。`)}</p>}
+    <label className="md-field"><span>{say(locale, "Source", "データ元")}</span>
+      <select value={source} disabled={running} onChange={(event) => { setChosen(event.target.value); setFailure(null); }}>
+        {Object.entries(SATELLITE_SOURCES).map(([id, one]) => <option key={id} value={id}>{one.name} ({say(locale, ...one.about)})</option>)}</select></label>
+    {other && !running && !!s?.done && <p className="md-muted">{say(locale, `Temperatures from ${satelliteSource(source).name} will replace those from ${satelliteSource(used).name}. The two aren't mixed, as they can differ near the coast.`, `${satelliteSource(source).name}の水温が${satelliteSource(used).name}の水温に置き換わります。沿岸では値が異なることがあるため、両方を混ぜて使うことはありません。`)}</p>}
     <div className="md-actions">
       {!s ? <button type="button" className="button secondary" disabled={running} onClick={() => void ask(true)}>{running ? say(locale, "Looking up…", "取得中…") : say(locale, "Look up satellite temperature", "衛星海面水温を取得")}</button>
-        : <>{!running && (left > 0 || s.later > 0) && <button type="button" className="button secondary" onClick={() => void ask(true)}>{left > 0 ? say(locale, "Continue", "続ける") : say(locale, "Look up again", "もう一度取得")}</button>}
+        : <>{!running && other && <button type="button" className="button secondary" onClick={() => void ask(true)}>{say(locale, "Use this source", "このデータ元を使用")}</button>}
+          {!running && !other && (left > 0 || s.later > 0) && <button type="button" className="button secondary" onClick={() => void ask(true)}>{left > 0 ? say(locale, "Continue", "続ける") : say(locale, "Look up again", "もう一度取得")}</button>}
           <button type="button" className="text-button" onClick={() => void ask(false)}>{say(locale, "Remove satellite temperature", "衛星海面水温を削除")}</button></>}</div>
     <p className="md-muted">{say(locale,
-      "This sends your sampling places, rounded to about 1 km, and dates to NOAA's public server in the United States. Your name, sample names, species and results aren't sent. Removing it here deletes the temperatures from OCEAN, but can't take back what was sent.",
+      "This sends your sampling places, rounded to about 1 km, and dates to one of NOAA's public servers in the United States. Your name, sample names, species and results aren't sent. Removing it here deletes the temperatures from OCEAN, but can't take back what was sent.",
       "採水場所（約1 km単位に丸めたもの）と日付が、米国にあるNOAAの公開サーバーに送信されます。氏名、試料名、種名、検出結果は送信されません。ここで削除するとOCEANから水温が消えますが、送信済みの情報は取り消せません。")}</p>
     {failure && <Failed reason={failure} locale={locale} />}
   </section>;

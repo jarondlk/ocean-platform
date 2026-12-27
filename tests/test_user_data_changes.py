@@ -96,7 +96,7 @@ def test_a_file_can_be_replaced_by_one_of_the_same_size_when_space_is_nearly_ful
 def test_the_space_shown_is_the_space_counted(client, monkeypatch):  # noqa: F811
     http, _ = client
     dataset = ready(http)
-    monkeypatch.setattr(satellite, "fetch", lambda lat, lon, day: [(lat, lon, 15.0)])
+    monkeypatch.setattr(satellite, "fetch", lambda lat, lon, day, source: [(lat, lon, 15.0)])
     assert post(http, "satellite", {"id": dataset, "on": True}).json()["dataset"]["satellite"]["done"] == 2
     shown = post(http, "list").json()["usage"]["bytes"]
     monkeypatch.setattr(user_data_routes, "MAX_TOTAL", shown + len(SAMPLES))

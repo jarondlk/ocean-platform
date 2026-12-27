@@ -10,8 +10,10 @@ import pytest
 import requests
 
 from api import user_data_routes, user_data_satellite as satellite
+from api.user_data_layouts import SHEET
 from assistant import fetch_sst
-from tests.test_user_data import DETECTIONS, OTHER, SAMPLES, client, draft, independent, named, post, ready, upload  # noqa: F401  (fixtures)
+from tests.test_user_data import DETECTIONS, OTHER, SAMPLES, client, draft, independent, named, post, ready, upload, upload_new  # noqa: F401  (fixtures)
+from tests.excel_files import workbook
 
 DAY = date(2024, 6, 1)
 HEADER = "time,latitude,longitude,analysed_sst\nUTC,degrees_north,degrees_east,degree_C\n"
@@ -21,14 +23,25 @@ class Server:
     """Stands in for NOAA's: no test reaches the network."""
 
     def __init__(self, monkeypatch):
-        self.asked, self.status, self.value, self.day = [], 200, 17.4567, None
+        self.asked, self.status, self.value, self.day, self.down, self.text = [], 200, 17.4567, None, (), "Your query produced no matching results."
         monkeypatch.setattr(satellite.requests, "get", self.get)
 
     def get(self, url, **options):
-        assert url.startswith(satellite.ERDDAP + "?") and options == {"timeout": (satellite.CONNECT, satellite.TIMEOUT), "allow_redirects": False}
-        self.asked.append(url.split("?")[1])
+        address, query = url.split("?")
+        source = next(name for name, of in satellite.SOURCES.items() if of.url == address)
+        assert options == {"timeout": (satellite.CONNECT, satellite.TIMEOUT), "allow_redirects": False}
+        self.asked.append(query)
         answer = requests.Response()
-        answer.status_code = self.status
+        answer.status_code = 500 if source in self.down else self.status
+        if answer.status_code == 404:
+            answer._content = self.text.encode()
+            return answer
+        if source != satellite.MUR:  # each on its own grid, at noon, OISST with a depth
+            level, of = "0.0," if source == "oisst" else "", satellite.SOURCES[source]
+            cells = {"blended": ((38.275, 141.525, 16.5), (38.325, 141.475, "NaN")), "oisst": ((38.375, 141.625, 17.25), (38.125, 141.375, 17.4))}[source]
+            rows = "".join(f"{query.split('[(')[1][:10]}T12:00:00Z,{level}{a},{b},{value}\n" for a, b, value in cells)
+            answer._content = (f"time,{'zlev,' if level else ''}latitude,longitude,{of.variable}\nUTC,{'m,' if level else ''}degrees_north,degrees_east,degree_C\n" + rows).encode()
+            return answer
         day = self.day or url.split("[(")[1][:10]
         answer._content = (HEADER + f"{day}T09:00:00Z,38.3,141.5,NaN\n{day}T09:00:00Z,38.31,141.5,{self.value}\n{day}T09:00:00Z,38.34,141.5,9\n").encode()
         return answer
@@ -45,8 +58,8 @@ def server(monkeypatch):
     return Server(monkeypatch)
 
 
-def look(client, dataset, on=True, **claims):  # noqa: F811
-    return post(client, "satellite", {"id": dataset, "on": on}, **claims)
+def look(client, dataset, on=True, source=None, **claims):  # noqa: F811
+    return post(client, "satellite", {"id": dataset, "on": on, **({"source": source} if source else {})}, **claims)
 
 
 def test_only_a_rounded_place_and_the_day_are_sent(server):
@@ -84,7 +97,7 @@ def test_nothing_is_sent_until_the_person_asks(named, server):  # noqa: F811
     assert post(client, "site", {"id": dataset, "key": key}).json()["temperature"] == [] and server.asked == []
 
     found = look(client, dataset).json()["dataset"]
-    assert found["satellite"] == {"total": 2, "done": 2, "found": 2, "later": 0} and len(server.asked) == 2
+    assert found["satellite"] == {"source": "mur", "total": 2, "done": 2, "found": 2, "later": 0} and len(server.asked) == 2
     assert [f["role"] for f in found["files"]] == ["samples", "detections"] and found["bytes"] == len(SAMPLES) + len(DETECTIONS)
     page = post(client, "site", {"id": dataset, "key": key}).json()
     assert page["temperature"] == [{"date": d, "water_temp_c": None, "sst_c": 17.46} for d in ("2024-06-01", "2024-07-01")]
@@ -117,10 +130,10 @@ def test_batches_go_on_where_the_last_one_stopped(client, server, monkeypatch, c
     with caplog.at_level(logging.INFO):
         refused = look(client, dataset)
     assert refused.status_code == 503 and refused.json()["error"]["code"] == "satellite_unavailable" and "141.5" not in caplog.text
-    assert "satellite lookups failed: status 500" in caplog.text
+    assert "satellite lookups failed (mur): status 500" in caplog.text
     assert post(client, "get", {"id": dataset}).json()["dataset"]["satellite"]["done"] == 1
     server.status = 200
-    assert look(client, dataset).json()["dataset"]["satellite"] == {"total": 2, "done": 2, "found": 2, "later": 0}
+    assert look(client, dataset).json()["dataset"]["satellite"] == {"source": "mur", "total": 2, "done": 2, "found": 2, "later": 0}
 
 
 def test_a_server_that_is_down_is_noticed_at_once_and_its_address_not_logged(monkeypatch, caplog):
@@ -134,7 +147,7 @@ def test_a_server_that_is_down_is_noticed_at_once_and_its_address_not_logged(mon
     wanted = {str(i): (38.3, 141.5, DAY + timedelta(days=i)) for i in range(satellite.BATCH)}
     assert satellite.look_up(wanted, {}) == ({}, False)
     assert len(asked) < satellite.BATCH  # the rest of the batch isn't tried
-    assert "satellite lookups failed: ConnectTimeout" in caplog.text and "erddap" not in caplog.text and "2024" not in caplog.messages[0]
+    assert "satellite lookups failed (mur): ConnectTimeout" in caplog.text and "erddap" not in caplog.text and "2024" not in caplog.messages[0]
 
 
 def replace(client, dataset, samples):  # noqa: F811
@@ -148,7 +161,7 @@ def test_replacing_files_keeps_temperatures_only_where_place_and_day_are_the_sam
     assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 2
     asked = len(server.asked)
     new = replace(client, dataset, SAMPLES.replace(b"38.3,141.5", b"38.4,141.5", 1) + b"A9,Bay,2024-07-05,38.3,141.5\n")
-    assert new["version"] == 2 and new["satellite"] == {"total": 3, "done": 1, "found": 1, "later": 0}
+    assert new["version"] == 2 and new["satellite"] == {"source": "mur", "total": 3, "done": 1, "found": 1, "later": 0}
     assert len(server.asked) == asked  # replacing files never asks NOAA by itself
     # A page still showing the old files doesn't send the new places either.
     stale = post(client, "satellite", {"id": dataset, "on": True, "version": 1}).json()["dataset"]
@@ -158,14 +171,63 @@ def test_replacing_files_keeps_temperatures_only_where_place_and_day_are_the_sam
         assert connection.exec_driver_sql("SELECT DISTINCT version FROM user_dataset_file").scalars().all() == [2]
 
 
+# Two places in one table: OCEAN would read the first by its usual names, the person says it is the second.
+PLACES = [["code", "spot", "when", "lat", "lon", "north", "east"],
+          ["A1", "Bay", "2024-06-01 01:00", "10", "20", "38.3", "141.5"], ["A2", "Bay", "2024-07-01 12:00", "10", "20", "38.35", "141.5"]]
+CHOSEN = {"sample_id": "code", "site": "spot", "collected_at": "when", "lat": "north", "lon": "east"}
+FISH = [["sample_id", "taxon", "reads"], ["A1", "Mugil cephalus", 5]]
+
+
+@pytest.mark.parametrize("excel", [False, True])
+def test_the_columns_and_sheets_a_person_chose_decide_what_is_looked_up(named, server, excel):  # noqa: F811
+    """Also when the files are replaced: only samples whose chosen place and day stay the same keep their temperature."""
+    client, _ = named  # noqa: F811
+    old = [PLACES[0], *[[*row[:5], "50", "60"] for row in PLACES[1:]]]  # last year's sheet, never to be sent
+    if excel:
+        samples = detections = workbook({"rows": old, "name": "2023"}, {"rows": PLACES, "name": "2024"}, {"rows": FISH, "name": "Fish"})
+        columns = {"samples": {SHEET: "2024", **CHOSEN}, "detections": {SHEET: "Fish"}}
+    else:
+        samples, detections = ("".join(",".join(map(str, row)) + "\n" for row in rows).encode() for rows in (PLACES, FISH))
+        columns = {"samples": CHOSEN}
+    dataset = post(client, "create", {"name": "Bay", "kind": "edna"}).json()["dataset"]["id"]
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}})
+    upload(client, dataset, "samples", samples)
+    upload(client, dataset, "detections", detections)
+    checked = post(client, "update", {"id": dataset, "columns": columns}).json()["dataset"]
+    assert checked["report"]["ok"], checked["report"]["problems"]
+    assert post(client, "update", {"id": dataset, "status": "ready", "token": checked["token"]}).status_code == 200 and server.asked == []
+
+    # The chosen place, and the UTC day of the chosen time (01:00 in Tokyo is the day before).
+    assert look(client, dataset).json()["dataset"]["satellite"] == {"source": "mur", "total": 2, "done": 2, "found": 2, "later": 0}
+    first, second = "[(2024-05-31T09:00:00Z)][(38.24):(38.36)][(141.44):(141.56)]", "[(2024-07-01T09:00:00Z)][(38.29):(38.41)][(141.44):(141.56)]"
+    assert sorted(server.asked) == ["analysed_sst" + first, "analysed_sst" + second]
+    key = post(client, "sites").json()["sites"][0]["key"]
+    assert [row["date"] for row in post(client, "site", {"id": dataset, "key": key}).json()["temperature"]] == ["2024-05-31", "2024-07-01"]
+
+    # The same file, now read from its other columns: every place is new, and nothing is sent until asked.
+    upload_new(client, dataset, "samples", samples)
+    post(client, "replace", {"id": dataset, "action": "check", "time_zone": "Asia/Tokyo", "columns": {"samples": {"lat": "lat", "lon": "lon"}}})
+    used = post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+    assert used["version"] == 2 and used["satellite"] == {"source": "mur", "total": 2, "done": 0, "found": 0, "later": 0} and len(server.asked) == 2
+    look(client, dataset)
+    assert len(server.asked) == 4 and all("[(9.94):(10.06)][(19.94):(20.06)]" in asked for asked in server.asked[2:])
+
+    # The same file and the same choices: what is known stays.
+    upload_new(client, dataset, "samples", samples)
+    same = post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+    assert same["version"] == 3 and same["satellite"]["done"] == 2
+    look(client, dataset)
+    assert len(server.asked) == 4
+
+
 def test_values_for_files_replaced_during_a_lookup_are_not_kept(client, server, monkeypatch):  # noqa: F811
     client, engine = client
     dataset = ready(client)
     real = satellite.look_up
 
-    def meanwhile(wanted, known):
+    def meanwhile(wanted, known, source):
         replace(client, dataset, SAMPLES.replace(b"38.3,141.5", b"38.4,141.5"))
-        return real(wanted, known)
+        return real(wanted, known, source)
     monkeypatch.setattr(satellite, "look_up", meanwhile)
     answer = look(client, dataset).json()["dataset"]
     assert answer["version"] == 2 and answer["satellite"]["done"] == 0
@@ -179,8 +241,8 @@ def test_stopping_during_a_lookup_keeps_nothing(client, server, monkeypatch, cha
     dataset = ready(client)
     real = satellite.look_up
 
-    def meanwhile(wanted, known):
-        result = real(wanted, known)
+    def meanwhile(wanted, known, source):
+        result = real(wanted, known, source)
         if change == "remove":
             look(client, dataset, on=False)
         else:
@@ -198,10 +260,82 @@ def test_days_without_values(server):
     server.status = 404
     found, answered = satellite.look_up(wanted, {})
     assert answered and found == {"old": [None, None], "new": "later", "gap": [None, None]} and len(server.asked) == 2
-    assert satellite.progress(wanted, found) == {"total": 3, "done": 3, "later": 1, "found": 0}
+    assert satellite.progress(wanted, found) == {"source": "mur", "total": 3, "done": 3, "later": 1, "found": 0}
     server.status = 200  # a few days on: only the one that was too new is asked again
     again, _ = satellite.look_up(wanted, found)
     assert list(again) == ["new"] and satellite.temperatures(satellite.dumps({**found, **again})) == {"new": 17.457}
+
+
+def test_a_server_that_lost_the_product_is_not_a_day_without_values(server):
+    server.status, server.text = 404, "Currently unknown datasetID=jplMURSST41"
+    assert satellite.look_up({"a": (38.3, 141.5, DAY)}, {}) == ({}, False)
+
+
+def test_each_source_is_asked_and_read_on_its_own_grid(server):
+    place = (38.30421, 141.49876)
+    read = lambda source: satellite.nearest(satellite.fetch(*satellite._asked(*place, DAY), source), *place, source)  # noqa: E731
+    assert read("blended") == [16.5, 3.97] and read("oisst") == [17.25, 13.53]
+    assert server.asked == ["analysed_sst[(2024-06-01T12:00:00Z)][(38.240):(38.360)][(141.440):(141.560)]",
+                            "sst[(2024-06-01T12:00:00Z)][(0.0)][(38.045):(38.555)][(141.245):(141.755)]"]
+    satellite.fetch(-90, 180, DAY, "oisst")  # never outside the grid
+    assert server.asked[-1].endswith("[(-89.875):(-89.745)][(179.745):(179.875)]")
+    # OISST begins in 1981, and its final values come late.
+    today = datetime.now(timezone.utc).date()
+    old, late = (38.3, 141.5, date(1990, 5, 1)), (38.3, 141.5, today - timedelta(days=30))
+    assert satellite.look_up({"a": old}, {})[0] == {"a": [None, None]}
+    assert satellite.look_up({"a": old}, {}, "oisst")[0]["a"][0] == 17.25
+    server.status = 404
+    assert satellite.look_up({"a": late}, {}, "oisst")[0] == {"a": "later"}
+
+
+def test_another_source_takes_the_place_of_the_first_only_once_it_answers(named, server, monkeypatch):  # noqa: F811
+    client, _ = named  # noqa: F811
+    dataset = ready(client)
+    key = post(client, "sites").json()["sites"][0]["key"]
+    seen = lambda: (lambda page: (page["sst_source"], [row["sst_c"] for row in page["temperature"]]))(post(client, "site", {"id": dataset, "key": key}).json())  # noqa: E731
+    assert seen() == (None, [])
+    look(client, dataset)
+    assert seen() == ("mur", [17.46, 17.46])
+    server.down = ("blended",)
+    assert look(client, dataset, source="blended").json()["error"]["code"] == "satellite_unavailable" and seen() == ("mur", [17.46, 17.46])
+    server.down, asked = (), len(server.asked)
+    monkeypatch.setattr(satellite, "BATCH", 1)
+    assert look(client, dataset, source="blended").json()["dataset"]["satellite"] == {"source": "blended", "total": 2, "done": 1, "found": 1, "later": 0}
+    assert seen() == ("blended", [16.5])  # never values of both
+    assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 2 and seen() == ("blended", [16.5, 16.5])  # without a source: the one used
+    assert len(server.asked) == asked + 2
+    assert look(client, dataset, source="somewhere").status_code == 422
+    # Replaced files keep the source, and so do changed details.
+    assert replace(client, dataset, SAMPLES)["satellite"] == {"source": "blended", "total": 2, "done": 2, "found": 2, "later": 0}
+    look(client, dataset, on=False)
+    assert seen() == (None, [])
+
+
+def test_a_source_chosen_in_another_tab_during_a_lookup_wins(client, server, monkeypatch):  # noqa: F811
+    client, _ = client
+    dataset = ready(client)
+    real = satellite.look_up
+    look(client, dataset)
+
+    def meanwhile(wanted, known, source):
+        monkeypatch.setattr(satellite, "look_up", real)
+        look(client, dataset, source="oisst")
+        return real(wanted, known, source)
+    monkeypatch.setattr(satellite, "look_up", meanwhile)
+    assert look(client, dataset, source="blended").json()["dataset"]["satellite"]["source"] == "oisst"
+
+
+def test_temperatures_from_before_there_was_a_choice_are_murs(client, server):  # noqa: F811
+    client, engine = client
+    dataset = ready(client)
+    look(client, dataset)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("UPDATE user_dataset SET details_json = replace(details_json, '\"source\":\"mur\",', '')")
+        assert "mur" not in connection.exec_driver_sql("SELECT details_json FROM user_dataset").scalar()
+    assert post(client, "get", {"id": dataset}).json()["dataset"]["satellite"]["source"] == "mur"
+    asked = len(server.asked)
+    look(client, dataset, source="mur")
+    assert len(server.asked) == asked  # not looked up anew
 
 
 def test_samples_at_one_place_and_day_share_a_lookup(server):

@@ -10,7 +10,7 @@ import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, num
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
 import { MyTaxon, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
 import type { Locale } from "./model";
-import { datasetUrl, jump, utcDays, type MyDataClient } from "./my-data";
+import { datasetUrl, jump, satelliteSource, utcDays, type MyDataClient } from "./my-data";
 import "./catalogue-home.css";
 import "./edna.css";
 
@@ -125,6 +125,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
   const months = monthRange(page.samples_by_month);
   const taxa = page.taxa_found.filter((t) => matches(`${t.name} ${t.family ?? ""}`, query));
   const layers = useMemo(() => siteLayers([page], locale), [page, locale]);
+  const sst = satelliteSource(page.sst_source);
   return <>
     <header className="cd-heading"><span className="ch-tag ch-edna"><span className="ch-dot ch-edna" aria-hidden="true" />{page.own ? say(locale, "My data", "マイデータ") : say(locale, "eDNA sampling site", "環境DNAの採水地点")}{page.codes.length ? ` · ${page.codes.join(", ")}` : ""}</span>
       <h1>{page.name}</h1></header>
@@ -146,8 +147,9 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
         : <p className="ch-caption">{say(locale, "No coordinates were recorded for this site.", "この地点の座標は記録されていません。")}</p>}</section>
     </div>
     <section className="ch-panel"><h2>{say(locale, "Water temperature", "水温")}</h2>
-      <TemperatureChart points={page.temperature.map((p) => ({ date: p.date, water: p.water_temp_c, sst: p.sst_c }))} locale={locale} title={say(locale, `Temperature at ${page.name} on each sampling day`, `${page.name}の各採水日の水温`)} />
-      {page.own && <p className="ch-caption">{page.temperature.some((p) => p.sst_c != null) ? say(locale, "Satellite temperature is from the nearest sea cell within about 5 km, and can differ from the water at your sampling spot, especially in bays and rivers.", "衛星海面水温は約5 km以内で最も近い海の値です。特に湾や河川では、採水場所の水温と異なることがあります。")
+      <TemperatureChart points={page.temperature.map((p) => ({ date: p.date, water: p.water_temp_c, sst: p.sst_c }))} locale={locale} title={say(locale, `Temperature at ${page.name} on each sampling day`, `${page.name}の各採水日の水温`)}
+        sstLabel={page.own && page.sst_source ? say(locale, `Satellite sea-surface temperature (${sst.name}) for that day`, `その日の衛星海面水温（${sst.name}）`) : undefined} />
+      {page.own && <p className="ch-caption">{page.temperature.some((p) => p.sst_c != null) ? say(locale, `Satellite temperature is from the nearest sea cell within about ${sst.reach} km, and can differ from the water at your sampling spot, especially in bays and rivers.`, `衛星海面水温は約${sst.reach} km以内で最も近い海の値です。特に湾や河川では、採水場所の水温と異なることがあります。`)
         : <>{say(locale, "Satellite temperature can be looked up on the page of ", "衛星海面水温はデータセットのページで取得できます：")}{link(jump, datasetUrl(page.own.dataset), page.own.name)}{say(locale, ".", "")}</>}</p>}</section>
     <section className="ch-panel"><h2>{say(locale, "Taxa detected here", "この地点で検出された分類群")}</h2>
       {page.own && <p className="ep-note">{say(locale, "Names without a link don't match OCEAN's.", "リンクのない種名は、OCEANの種名と一致していません。")}</p>}

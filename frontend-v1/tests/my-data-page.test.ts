@@ -103,3 +103,13 @@ test("the list mentions space and drafts only when they matter", () => {
   assert.match(usage(state(16, 2_000, "ready")), />16 of 20 datasets, [^.]+ of 50\.0 MB used\.</);
   assert.match(usage(state(2, 45 * 1024 * 1024, "draft"), "ja"), /容量 .*下書きは7日間/);
 });
+
+test("the satellite source is chosen from a list and named with the result", () => {
+  const show = (satellite: unknown, locale: "en" | "ja" = "en") => render(page.SatelliteUse, { data: { id: "a", version: 1, satellite }, locale, client: {}, lost() {}, onChange() {} });
+  const first = show(null);
+  assert.match(first, /<option value="mur" selected="">MUR \(about 1 km, from June 2002\)/); assert.match(first, /NOAA Geo-Polar Blended/); assert.match(first, /NOAA OISST/);
+  const done = show({ source: "oisst", total: 3, done: 3, found: 1, later: 1 });
+  assert.match(done, /1 of 3 samples with coordinates, from NOAA OISST\./); assert.match(done, /about 25 km, or no data for that day/); assert.match(done, /value="oisst" selected/);
+  assert.match(show({ source: "blended", total: 3, done: 3, found: 3, later: 0 }, "ja"), /NOAA Geo-Polar Blended）/);
+  assert.match(show({ total: 3, done: 3, found: 3, later: 0 }), /from MUR\./); // looked up before there was a choice
+});
