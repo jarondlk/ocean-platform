@@ -1,10 +1,11 @@
 /** People administration for the v1 beta: the API client and the pure helpers behind the admin page. */
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
+import { fileSize } from "./my-data.ts";
 
 export type Role = "viewer" | "researcher" | "admin";
 export type AccountType = "research" | "commercial" | "internal";
-export type Person = { id: string; email: string; display_name: string | null; role: Role; account_type: AccountType; status: "active" | "suspended"; created_at: string | null; last_login_at: string | null };
+export type Person = { id: string; email: string; display_name: string | null; role: Role; account_type: AccountType; status: "active" | "suspended"; created_at: string | null; last_login_at: string | null; own_data?: { datasets: number; bytes: number } };
 export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
 export type Invitation = { id: string; email: string; role: Role; account_type: AccountType; status: InvitationStatus; expires_at: string | null; accepted_at: string | null; created_at: string | null };
 export type People = { users: Person[]; invitations: Invitation[]; self_id: string };
@@ -28,7 +29,8 @@ const optStr = (v: unknown) => v === null || typeof v === "string";
 
 function person(v: any): v is Person {
   return v && str(v.id) && str(v.email) && optStr(v.display_name) && ROLE_SET.has(v.role) && TYPES.has(v.account_type)
-    && (v.status === "active" || v.status === "suspended") && optStr(v.created_at) && optStr(v.last_login_at);
+    && (v.status === "active" || v.status === "suspended") && optStr(v.created_at) && optStr(v.last_login_at)
+    && (v.own_data === undefined || Number.isFinite(v.own_data?.datasets) && Number.isFinite(v.own_data?.bytes));
 }
 function invitation(v: any): v is Invitation {
   return v && str(v.id) && str(v.email) && ROLE_SET.has(v.role) && TYPES.has(v.account_type) && INVITE_STATES.has(v.status)
@@ -69,6 +71,12 @@ const t = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 
 export function roleName(role: Role, locale: Locale): string {
   return { viewer: t(locale, "Viewer", "閲覧者"), researcher: t(locale, "Researcher", "研究者"), admin: t(locale, "Administrator", "管理者") }[role];
+}
+
+/** How much a person keeps in My data; nothing for someone who keeps none. */
+export function ownDataText(person: Person, locale: Locale): string {
+  const own = person.own_data;
+  return own?.datasets ? t(locale, `My data: ${own.datasets} ${own.datasets === 1 ? "dataset" : "datasets"}, ${fileSize(own.bytes)}`, `マイデータ：${own.datasets}件、${fileSize(own.bytes)}`) : "";
 }
 
 export function looksLikeEmail(value: string): boolean {

@@ -68,7 +68,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from api import edna_routes
@@ -244,6 +244,16 @@ def _files(session, user_id, dataset_id=None):
     return session.execute(query.order_by(UserDatasetFile.role.desc())).all()
 
 
+def _also_in(session, row, files) -> list[dict]:
+    """The person's other datasets that hold one of these files, byte for byte: an upload repeated by mistake."""
+    current = {f.sha256: f.role for f in files}
+    found = session.execute(select(UserDataset.dataset_id, UserDataset.name, UserDatasetFile.sha256).select_from(UserDatasetFile).join(UserDataset, and_(
+        UserDataset.user_id == UserDatasetFile.user_id, UserDataset.dataset_id == UserDatasetFile.dataset_id, UserDataset.version == UserDatasetFile.version))
+        .where(UserDatasetFile.user_id == row.user_id, UserDatasetFile.dataset_id != row.dataset_id, UserDatasetFile.role != SATELLITE,
+               UserDatasetFile.sha256.in_(current)).order_by(UserDataset.created_at)).all() if current else []
+    return [{"role": current[sha], "id": dataset, "name": name} for dataset, name, sha in dict.fromkeys(tuple(each) for each in found)]
+
+
 def _site_key(row: UserDataset, site: str) -> str:
     return hashlib.sha256(f"{row.dataset_id}:{site}".encode()).hexdigest()[:16]
 
@@ -352,7 +362,7 @@ def _answer(session, row, user_id):
         checked = waiting.pop("checked")
         waiting = {"files": waiting["files"], "token": waiting["token"], "time_zone": waiting["time_zone"], "report": {k: checked[k] for k in ("ok", "problems", "summary", "columns", "sheets")}, "columns_chosen": _columns_chosen(waiting["columns"]),
                    "sites": _sites(checked["sites"], checked["places"])}
-    return {"dataset": {**_view(row, files), "replacement": waiting}}
+    return {"dataset": {**_view(row, files), "replacement": waiting, "also_in": _also_in(session, row, files)}}
 
 
 def _with_units(units, change) -> dict:

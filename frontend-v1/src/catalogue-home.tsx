@@ -9,6 +9,8 @@ import { FAMILIES, distinctNames, datasetUrl, familyName, formatPeriod, groupSum
 import { CatalogueEntry } from "./edna-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { sourceRecordUrl, type SourceRegister } from "./source-register";
+import { MyDatasets } from "./my-data-page";
+import type { MyDataClient } from "./my-data";
 import type { Locale } from "./model";
 import "./catalogue-home.css";
 
@@ -71,7 +73,7 @@ export function mapLayers(summary: CatalogueSummary, datasets: SummaryDataset[],
   };
 }
 
-export function CatalogueHome({ client, locale, go }: { client: CatalogueClient; locale: Locale; go: (url: string) => void }) {
+export function CatalogueHome({ client, mine, locale, go }: { client: CatalogueClient; mine?: MyDataClient; locale: Locale; go: (url: string) => void }) {
   const state = useCatalogueSummary(client);
   const register = useRegister(client);
   const [family, setFamily] = useState<Family | "all">("all");
@@ -82,7 +84,7 @@ export function CatalogueHome({ client, locale, go }: { client: CatalogueClient;
       <div><h1>{say(locale, "Context Catalog", "コンテキストカタログ")}</h1></div>
       <a className="text-button ch-advanced" href="/?view=catalogue&tree=1" onClick={(event) => { event.preventDefault(); go("/?view=catalogue&tree=1"); }}><FolderTree size={15} />{say(locale, "Advanced: browse the raw catalogue tree", "詳細：カタログのツリーを閲覧")}</a>
     </header>
-    {state.status === "ready" ? <Overview summary={state.summary} register={register} locale={locale} go={go} family={family} setFamily={setFamily} query={query} setQuery={setQuery} project={project} setProject={setProject} />
+    {state.status === "ready" ? <Overview summary={state.summary} mine={mine} register={register} locale={locale} go={go} family={family} setFamily={setFamily} query={query} setQuery={setQuery} project={project} setProject={setProject} />
       : state.status === "error" ? <div className="ch-notice ch-notice-error" role="alert"><div><strong>{say(locale, "The catalogue overview couldn't be loaded", "カタログの概要を読み込めませんでした")}</strong>
         <p>{say(locale, "Try again in a moment. Meanwhile you can browse the catalogue tree.", "少し待ってから再試行してください。その間もカタログのツリーは閲覧できます。")}</p>
         <p className="ch-error-code">{say(locale, "Error code", "エラーコード")}: <code>{state.code}</code></p></div>
@@ -93,8 +95,8 @@ export function CatalogueHome({ client, locale, go }: { client: CatalogueClient;
   </section>;
 }
 
-function Overview({ summary, register, locale, go, family, setFamily, query, setQuery, project, setProject }: {
-  summary: CatalogueSummary; register: SourceRegister | null; locale: Locale; go: (url: string) => void;
+function Overview({ summary, mine, register, locale, go, family, setFamily, query, setQuery, project, setProject }: {
+  summary: CatalogueSummary; mine?: MyDataClient; register: SourceRegister | null; locale: Locale; go: (url: string) => void;
   family: Family | "all"; setFamily: (f: Family | "all") => void; query: string; setQuery: (q: string) => void; project: string | null; setProject: (p: string | null) => void;
 }) {
   const all = summary.datasets;
@@ -141,6 +143,7 @@ function Overview({ summary, register, locale, go, family, setFamily, query, set
       {project && <p className="ch-active">{say(locale, "Project", "プロジェクト")}: <strong>{project}</strong> <button className="text-button" onClick={() => setProject(null)}><X size={13} />{say(locale, "Show all", "すべて表示")}</button></p>}
       {!groups.length ? <div className="ch-notice"><strong>{say(locale, "No datasets match", "一致するデータセットはありません")}</strong>{filtered && <button className="text-button" onClick={() => { setFamily("all"); setProject(null); setQuery(""); }}>{say(locale, "Clear filters", "絞り込みを解除")}</button>}</div>
         : groups.map((group) => <FamilyBlock key={group.family} group={group} locale={locale} go={go} open={filtered} />)}
+      {!filtered && <MyDatasets mine={mine} locale={locale} />}
     </section>
 
     {chatOnly.length > 0 && <aside className="ch-footnote"><Info size={16} aria-hidden="true" /><div><strong>{say(locale, "Also used by Ask OCEAN, but not in this catalogue", "Ask OCEANが使うがこのカタログにないデータ")}</strong>

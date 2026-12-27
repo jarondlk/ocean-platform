@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAdminClient, describeEvent, failureText, formatWhen, invitationMessage, looksLikeEmail, openInvitations, parsePeople, siteUrl, sortPeople, type Invitation, type Person } from "../src/people-admin-model.ts";
+import { createAdminClient, describeEvent, failureText, formatWhen, invitationMessage, looksLikeEmail, openInvitations, ownDataText, parsePeople, siteUrl, sortPeople, type Invitation, type Person } from "../src/people-admin-model.ts";
 
 const person = (id: string, email: string, extra: Partial<Person> = {}): Person => ({ id, email, display_name: null, role: "researcher", account_type: "internal", status: "active", created_at: null, last_login_at: null, ...extra });
 const invite: Invitation = { id: "i1", email: "guest@example.com", role: "viewer", account_type: "internal", status: "pending", expires_at: "2026-12-17T03:00:00+00:00", accepted_at: null, created_at: null };
@@ -11,6 +11,14 @@ test("the people list parses and refuses anything malformed", () => {
   assert.equal(parsePeople({ ...value, users: [{ ...person("u1", "a"), role: "owner" }] }), null);
   assert.equal(parsePeople({ ...value, invitations: [{ ...invite, status: "lost" }] }), null);
   assert.equal(parsePeople({ ...value, self_id: 1 }), null);
+});
+
+test("the space a person uses for their own data is shown, if any", () => {
+  const own = (datasets: number, bytes: number) => person("u", "a@x.jp", { own_data: { datasets, bytes } });
+  assert.equal(ownDataText(own(2, 1536 * 1024), "en"), "My data: 2 datasets, 1.5 MB"); assert.equal(ownDataText(own(1, 2048), "ja"), "マイデータ：1件、2 KB");
+  for (const none of [person("u", "a@x.jp"), own(0, 0)]) assert.equal(ownDataText(none, "en"), "");
+  assert.ok(parsePeople({ users: [own(1, 5)], invitations: [], self_id: "u" }));
+  assert.equal(parsePeople({ users: [{ ...own(1, 5), own_data: { datasets: "1" } }], invitations: [], self_id: "u" }), null);
 });
 
 test("the client posts JSON to fixed paths and reports the API's error code", async () => {
