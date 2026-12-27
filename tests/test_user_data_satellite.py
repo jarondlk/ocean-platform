@@ -10,8 +10,10 @@ import pytest
 import requests
 
 from api import user_data_routes, user_data_satellite as satellite
+from api.user_data_layouts import SHEET
 from assistant import fetch_sst
-from tests.test_user_data import DETECTIONS, OTHER, SAMPLES, client, draft, independent, named, post, ready, upload  # noqa: F401  (fixtures)
+from tests.test_user_data import DETECTIONS, OTHER, SAMPLES, client, draft, independent, named, post, ready, upload, upload_new  # noqa: F401  (fixtures)
+from tests.excel_files import workbook
 
 DAY = date(2024, 6, 1)
 HEADER = "time,latitude,longitude,analysed_sst\nUTC,degrees_north,degrees_east,degree_C\n"
@@ -156,6 +158,55 @@ def test_replacing_files_keeps_temperatures_only_where_place_and_day_are_the_sam
     assert look(client, dataset).json()["dataset"]["satellite"]["done"] == 3
     with engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT DISTINCT version FROM user_dataset_file").scalars().all() == [2]
+
+
+# Two places in one table: OCEAN would read the first by its usual names, the person says it is the second.
+PLACES = [["code", "spot", "when", "lat", "lon", "north", "east"],
+          ["A1", "Bay", "2024-06-01 01:00", "10", "20", "38.3", "141.5"], ["A2", "Bay", "2024-07-01 12:00", "10", "20", "38.35", "141.5"]]
+CHOSEN = {"sample_id": "code", "site": "spot", "collected_at": "when", "lat": "north", "lon": "east"}
+FISH = [["sample_id", "taxon", "reads"], ["A1", "Mugil cephalus", 5]]
+
+
+@pytest.mark.parametrize("excel", [False, True])
+def test_the_columns_and_sheets_a_person_chose_decide_what_is_looked_up(named, server, excel):  # noqa: F811
+    """Also when the files are replaced: only samples whose chosen place and day stay the same keep their temperature."""
+    client, _ = named  # noqa: F811
+    old = [PLACES[0], *[[*row[:5], "50", "60"] for row in PLACES[1:]]]  # last year's sheet, never to be sent
+    if excel:
+        samples = detections = workbook({"rows": old, "name": "2023"}, {"rows": PLACES, "name": "2024"}, {"rows": FISH, "name": "Fish"})
+        columns = {"samples": {SHEET: "2024", **CHOSEN}, "detections": {SHEET: "Fish"}}
+    else:
+        samples, detections = ("".join(",".join(map(str, row)) + "\n" for row in rows).encode() for rows in (PLACES, FISH))
+        columns = {"samples": CHOSEN}
+    dataset = post(client, "create", {"name": "Bay", "kind": "edna"}).json()["dataset"]["id"]
+    post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}})
+    upload(client, dataset, "samples", samples)
+    upload(client, dataset, "detections", detections)
+    checked = post(client, "update", {"id": dataset, "columns": columns}).json()["dataset"]
+    assert checked["report"]["ok"], checked["report"]["problems"]
+    assert post(client, "update", {"id": dataset, "status": "ready", "token": checked["token"]}).status_code == 200 and server.asked == []
+
+    # The chosen place, and the UTC day of the chosen time (01:00 in Tokyo is the day before).
+    assert look(client, dataset).json()["dataset"]["satellite"] == {"total": 2, "done": 2, "found": 2, "later": 0}
+    first, second = "[(2024-05-31T09:00:00Z)][(38.24):(38.36)][(141.44):(141.56)]", "[(2024-07-01T09:00:00Z)][(38.29):(38.41)][(141.44):(141.56)]"
+    assert sorted(server.asked) == ["analysed_sst" + first, "analysed_sst" + second]
+    key = post(client, "sites").json()["sites"][0]["key"]
+    assert [row["date"] for row in post(client, "site", {"id": dataset, "key": key}).json()["temperature"]] == ["2024-05-31", "2024-07-01"]
+
+    # The same file, now read from its other columns: every place is new, and nothing is sent until asked.
+    upload_new(client, dataset, "samples", samples)
+    post(client, "replace", {"id": dataset, "action": "check", "time_zone": "Asia/Tokyo", "columns": {"samples": {"lat": "lat", "lon": "lon"}}})
+    used = post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+    assert used["version"] == 2 and used["satellite"] == {"total": 2, "done": 0, "found": 0, "later": 0} and len(server.asked) == 2
+    look(client, dataset)
+    assert len(server.asked) == 4 and all("[(9.94):(10.06)][(19.94):(20.06)]" in asked for asked in server.asked[2:])
+
+    # The same file and the same choices: what is known stays.
+    upload_new(client, dataset, "samples", samples)
+    same = post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+    assert same["version"] == 3 and same["satellite"]["done"] == 2
+    look(client, dataset)
+    assert len(server.asked) == 4
 
 
 def test_values_for_files_replaced_during_a_lookup_are_not_kept(client, server, monkeypatch):  # noqa: F811
