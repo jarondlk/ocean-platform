@@ -251,7 +251,7 @@ asked first now, the other when it doesn't answer; one that failed is asked last
 *More servers for OISST (live since 2026-12-27, generation 134).* NOAA's archive and its Atlantic laboratory hold the same version (v02r01). They are asked when the first one doesn't
 answer or lacks the day, which also fills 578 days, such as 23 to 31 December 2023. Read with OCEAN's own code, the servers gave the same cells and values for 28 of 30 places and days from 1985 to 2026; for the other two the first server answered 503.
 
-*A second server for MUR (2026-12-27, not deployed yet).* NASA's VEDA service (titiler-cmr) reads NASA's own files and needs no account, so the earlier note that MUR had no
+*A second server for MUR (live since 2026-12-27, generation 135).* NASA's VEDA service (titiler-cmr) reads NASA's own files and needs no account, so the earlier note that MUR had no
 such copy was wrong. It gives the same grid cells as numbers in kelvin; the file is named by its day, so no other day can come back. It also has 20 and 21 February 2021, which NOAA's server
 lacks. Compared on 2026-12-27: every cell equal for 52 places and days around the world and at Onagawa for some 300 days spread over 2002 to 2026, except in two periods that NASA made
 anew: 1 July to 3 August 2020 and 24 to 28 February 2023 (up to 1.3 °C apart; NOAA's archive has NASA's newer value for the one day checked). NASA isn't asked for those 39 days,
@@ -421,8 +421,17 @@ temperatures, Ask OCEAN can give their mean and range, compare detections in the
 - *Kept apart* from the water temperature recorded in the file, and from other datasets.
 - *What is sent to Google's model* now includes these temperatures; the page's text under "Ask OCEAN" says so. No database change, and nothing in the way of going back.
 
-**5. Later, by demand.** ANEMONE's own download
-format, sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
+**An ANEMONE folder (2026-12-27, not deployed yet).** ANEMONE's public database keeps one folder for each water sample. "Choose folder"
+on an eDNA dataset takes any of its folders, from one sample to a whole project. The page sends only `sample.tsv`,
+`community_qc3nn_target.tsv` (also packed as `.xz`) and `README.txt`; the sequence files, which make up most of a download, stay on the computer.
+The service turns them into the two tables of the template by the rules used for OCEAN's own ANEMONE samples (`assistant/build_data.py`; a test
+compares the two): site from the sample's name, times in UTC, controls by name or README, the most exact named rank, variants of one
+species added up. Reads that match no named group are kept in the table and left out with a warning. The two tables are what is stored, checked and downloadable.
+One folder gives at most about 7 MB of packed files, 5,000 samples and 64 MB unpacked. 1,500 invented samples with 60 species each took 0.6 s to read and 50 MB of memory.
+Samples whose folder has no species file count as samples without fish, and the page says how many. Tested with invented files in ANEMONE's recorded
+layout only: no real folder has been tried yet.
+
+**5. Later, by demand.** Sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
 
 ## Main risks

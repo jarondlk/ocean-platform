@@ -50,7 +50,7 @@ export type ColumnChoices = Partial<Record<Role, Record<string, string | null>>>
 export type Report = { ok: boolean; problems: Problem[]; summary: Summary; columns?: Partial<Record<Role, FileColumns>>; sheets?: Partial<Record<Role, FileSheets>> };
 export type Replacement = { token?: string; columns_chosen?: Role[]; files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
-export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
+export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "anemone_unreadable" | "anemone_too_large" | "anemone_no_samples" | "anemone_no_species" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -60,7 +60,7 @@ export const say = (locale: Locale, en: string, ja: string) => locale === "en" ?
 /** The same rule as for OCEAN's own data. */
 export const utcDays = (locale: Locale) => say(locale, "Days and months are counted in UTC, as for OCEAN's data. A sample taken in Japan before 9:00 in the morning counts on the day before.", "日付と月は、OCEANのデータと同じくUTC（協定世界時）で数えます。日本で朝9時より前に採水した試料は、前日として数えられます。");
 
-const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "too_many_lookups", "satellite_unavailable", "files_changed", "invalid_names"];
+const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "anemone_unreadable", "anemone_too_large", "anemone_no_samples", "anemone_no_species", "too_many_lookups", "satellite_unavailable", "files_changed", "invalid_names"];
 /** The page offers none of these actions in that state, so another tab changed it. */
 const ELSEWHERE = ["not_a_draft", "still_a_draft"];
 async function call<T>(fetcher: Fetcher, name: string, body: object, read: (value: any) => T | undefined): Promise<Result<T>> {
@@ -76,12 +76,37 @@ async function call<T>(fetcher: Fetcher, name: string, body: object, read: (valu
 }
 const dataset = (value: any): Dataset | undefined => value.dataset && typeof value.dataset.id === "string" && Array.isArray(value.dataset.report?.problems) && Array.isArray(value.dataset.files) ? value.dataset : undefined;
 
+/** What was read from an ANEMONE folder. `without_file`: samples whose folder has no list of species. */
+export type Folder = { samples: number; without_file: number };
+const MAX_FOLDER = 7 * 1024 * 1024; // of the files sent; they are encoded twice on the way
+/** The few small files OCEAN reads from a chosen ANEMONE folder, in one piece. The sequence files beside them stay on the computer. */
+export async function anemoneBundle(files: readonly File[], read: (file: File) => Promise<string>): Promise<Result<string>> {
+  const wanted = files.filter(file => /^(sample\.tsv(\.xz)?|community_qc3nn_target\.tsv(\.xz)?|README\.txt)$/.test(file.name));
+  if (!wanted.some(file => file.name.startsWith("sample."))) return { ok: false, reason: "anemone_no_samples" };
+  if (!wanted.some(file => file.name.startsWith("community_"))) return { ok: false, reason: "anemone_no_species" };
+  if (wanted.reduce((sum, file) => sum + file.size, 0) > MAX_FOLDER) return { ok: false, reason: "anemone_too_large" };
+  const bundle: Record<string, string> = {};
+  try {
+    for (let i = 0; i < wanted.length; i += 50) await Promise.all(wanted.slice(i, i + 50).map(async file => { bundle[file.webkitRelativePath || file.name] = await read(file); }));
+  } catch { return { ok: false, reason: "unavailable" }; }
+  // Folder names can be in Japanese, which btoa doesn't take.
+  const value = btoa(JSON.stringify(bundle).replace(/[^\x00-\x7f]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
+  return value.length * 3 / 4 > MAX_FILE ? { ok: false, reason: "anemone_too_large" } : { ok: true, value };
+}
+const count = (value: number) => value.toLocaleString("en");
+export const folderText = ({ samples, without_file }: Folder, locale: Locale) => say(locale, `${count(samples)} ${samples === 1 ? "sample was" : "samples were"} read from the ANEMONE folder.`, `ANEMONEのフォルダから${count(samples)}試料を読み取りました。`)
+  + (without_file ? " " + say(locale, `${count(without_file)} ${without_file === 1 ? "has" : "have"} no species file (community_qc3nn_target) and ${without_file === 1 ? "counts as a sample" : "count as samples"} where nothing was detected. If a download was incomplete, add the missing files and choose the folder again.`,
+    `${count(without_file)}試料には種のファイル（community_qc3nn_target）がなく、検出なしの試料として数えます。ダウンロードが途中だった場合は、不足のファイルを追加してフォルダを選び直してください。`) : "");
+
 export function createMyDataClient(fetcher: Fetcher) {
   return {
     list: () => call<Listing>(fetcher, "list", {}, v => Array.isArray(v.datasets) && v.usage && v.limits ? v : undefined),
     create: (name: string, kind: Kind = "edna") => call(fetcher, "create", { name, kind }, dataset),
     get: (id: string) => call(fetcher, "get", { id }, dataset),
     upload: (id: string, role: Role, filename: string, content: string, replace = false) => call(fetcher, "upload", { id, role, filename: filename.slice(0, 255), content, ...(replace ? { replace } : {}) }, dataset),
+    /** A folder of ANEMONE's (see `anemoneBundle`), which gives both files. */
+    folder: (id: string, content: string, replace = false) => call<{ dataset: Dataset; folder: Folder }>(fetcher, "upload", { id, role: "anemone", filename: "anemone", content, ...(replace ? { replace } : {}) },
+      v => { const row = dataset(v); return row && typeof v.folder?.samples === "number" ? { dataset: row, folder: v.folder } : undefined; }),
     /** Check the waiting files again with a time zone, put them in place of the saved ones, or drop them. */
     replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"], units?: Units, token?: string, columns?: ColumnChoices) => call(fetcher, "replace", { id, action, ...(action === "use" && token ? { token } : {}), ...(action === "check" ? { time_zone: time_zone ?? null, ...(units ? { units } : {}), ...(columns ? { columns } : {}) } : {}) }, dataset),
     update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean; units?: Units; columns?: ColumnChoices; token?: string }) => call(fetcher, "update", { id, ...change }, dataset),
@@ -243,6 +268,10 @@ export function failureText(reason: Failure, locale: Locale): string {
     too_many_datasets: ["You've reached the number of datasets you can keep. Delete one first.", "保存できるデータセット数の上限です。先に1つ削除してください。"],
     empty_file: ["This file is empty.", "ファイルが空です。"],
     has_problems: ["Fix the problems in the files first.", "先にファイルの問題を修正してください。"],
+    anemone_unreadable: ["A file in this folder couldn't be read. It may be cut off or changed. Download the folder again.", "フォルダ内のファイルを読み取れません。途中で切れているか、変更されている可能性があります。もう一度ダウンロードしてください。"],
+    anemone_too_large: ["This folder holds too many samples for one dataset. Choose a folder with fewer, such as one run.", "1つのデータセットには試料が多すぎます。1回のラン（RUN）など、より小さいフォルダを選んでください。"],
+    anemone_no_samples: ["No ANEMONE samples were found in this folder. Each sample's folder needs its sample.tsv.xz file.", "このフォルダにANEMONEの試料が見つかりません。試料ごとのフォルダにsample.tsv.xzが必要です。"],
+    anemone_no_species: ["This folder has no species files. Each sample's folder needs its community_qc3nn_target.tsv.xz file.", "このフォルダに種のファイルがありません。試料ごとのフォルダにcommunity_qc3nn_target.tsv.xzが必要です。"],
     too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
     satellite_unavailable: ["The satellite data server isn't answering right now, so the temperatures can't be looked up. This is on its side, and your dataset is fine. Anything already found is kept. Try another source, or the same one again in a few hours.", "現在、衛星データのサーバーから応答がなく、海面水温を取得できません。サーバー側の問題であり、データセットに問題はありません。取得済みの値は保存されています。別のデータ元を選ぶか、数時間後にもう一度お試しください。"],
     files_replaced: ["This dataset's files were replaced in another tab. Reload this page to see them.", "別のタブでファイルが差し替えられました。ページを再読み込みしてください。"],
