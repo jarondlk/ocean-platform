@@ -1,12 +1,14 @@
 """Satellite temperature for a person's own samples: only when asked, only place and day, one batch at a time."""
 import base64
 from datetime import date, datetime, timedelta, timezone
+import io
 import json
 import logging
 import re
 import time
 from urllib.parse import unquote
 
+import numpy as np
 import pytest
 import requests
 
@@ -20,15 +22,20 @@ DAY = date(2024, 6, 1)
 HEADER = "time,latitude,longitude,analysed_sst\nUTC,degrees_north,degrees_east,degree_C\n"
 
 
+NASA, VEDA = "https://openveda.cloud/api/titiler-cmr/xarray/bbox/", "openveda.cloud"
+
+
 class Server:
     """Stands in for NOAA's: no test reaches the network."""
 
     def __init__(self, monkeypatch):
         self.asked, self.hosts, self.status, self.value, self.day, self.down, self.text = [], [], 200, 17.4567, None, (), "Your query produced no matching results."
-        self.lacking = ()
+        self.lacking, self.picture, self.body = (), None, None
         monkeypatch.setattr(satellite.requests, "get", self.get)
 
     def get(self, url, **options):
+        if url.startswith(NASA):
+            return self.nasa(url)
         address, query = url.split("?")
         assert "[" not in query  # NOAA's archive refuses it
         url = unquote(url)
@@ -52,6 +59,25 @@ class Server:
             return answer
         day = self.day or url.split("[(")[1][:10]
         answer._content = (HEADER + f"{day}T09:00:00Z,38.3,141.5,NaN\n{day}T09:00:00Z,38.31,141.5,{self.value}\n{day}T09:00:00Z,38.34,141.5,9\n").encode()
+        return answer
+
+    def nasa(self, url):
+        """The cells of the grid as a picture, the northernmost row first."""
+        self.hosts.append(VEDA)
+        self.asked.append(url.removeprefix(NASA))
+        answer = requests.Response()
+        answer.status_code = 500 if VEDA in self.down or satellite.MUR in self.down else 204 if VEDA in self.lacking or self.status == 404 else self.status
+        west, south, east, north = map(float, url.removeprefix(NASA).split("/")[0].split(","))
+        wide, high = map(int, url.split("/")[-1].split(".npy")[0].split("x"))
+        assert round((east - west) * 100) == wide and round((north - south) * 100) == high
+        values = np.full((high, wide), np.nan)
+        for lat, lon, value in ((38.31, 141.5, float(self.value)), (38.34, 141.5, 9.0)):
+            row, column = round((north - lat) * 100 - 0.5), round((lon - west) * 100 - 0.5)
+            if 0 <= row < high and 0 <= column < wide:
+                values[row, column] = value + 273.15
+        stream = io.BytesIO()
+        np.save(stream, self.picture if self.picture is not None else np.stack([values, np.full((high, wide), 255.0)]))
+        answer._content = self.body or stream.getvalue()
         return answer
 
 
@@ -94,7 +120,7 @@ def test_the_choice_is_the_same_as_for_oceans_samples(monkeypatch):
 
 
 def test_another_days_temperature_is_never_used(server):
-    server.day = "2024-05-31"
+    server.day, server.lacking = "2024-05-31", (VEDA,)
     assert satellite.fetch(38.3, 141.5, DAY) == []
 
 
@@ -268,7 +294,7 @@ def test_days_without_values(server):
     wanted = {"old": (38.3, 141.5, date(2001, 5, 1)), "new": (38.3, 141.5, today - timedelta(days=1)), "gap": (38.3, 141.5, DAY)}
     server.status = 404
     found, answered = satellite.look_up(wanted, {})
-    assert answered and found == {"old": [None, None], "new": "later", "gap": [None, None]} and len(server.asked) == 2
+    assert answered and found == {"old": [None, None], "new": "later", "gap": [None, None]} and len(server.asked) == 4  # both servers, for two days
     assert satellite.progress(wanted, found) == {"source": "mur", "total": 3, "done": 3, "later": 1, "found": 0}
     server.status = 200  # a few days on: only the one that was too new is asked again
     again, _ = satellite.look_up(wanted, found)
@@ -334,10 +360,10 @@ def test_the_other_oisst_servers_fill_a_missing_day_and_an_outage(server, caplog
     server.lacking = (MAIN, ARCHIVE, ATLANTIC)
     assert ask() == [] and server.hosts[2:] == [MAIN, ARCHIVE, ATLANTIC]
     assert ask(date(2026, 6, 8)) == [] and server.hosts[5:] == [MAIN, ARCHIVE]
-    # The first one lacks the day and the others are down: there is an answer, and nothing to wait for.
+    # The first one lacks the day and the others are down: they may have it, so it isn't noted as a day without values.
     server.lacking, server.down = (MAIN,), (ARCHIVE, ATLANTIC)
-    assert ask() == []
-    assert caplog.messages == ["satellite server 2 of oisst failed: status 500", "satellite server 3 of oisst failed: status 500"]
+    assert satellite.look_up({"a": (38.3, 141.5, DAY)}, {}, "oisst") == ({}, False)
+    assert caplog.messages[:2] == ["satellite server 2 of oisst failed: status 500", "satellite server 3 of oisst failed: status 500"]
     satellite._silent.clear()
     server.lacking, server.down = (), (MAIN, ARCHIVE)
     assert ask() == first
@@ -350,6 +376,71 @@ def test_another_day_is_no_answer_for_the_one_asked(server, monkeypatch):
     assert satellite._fetch(satellite.SOURCES["mur"].servers[0], 38.3, 141.5, DAY, "mur") == [(38.34, 141.5, 9.0)]
     server.day = "2024-05-31"  # another day than the one asked for
     assert satellite._fetch(satellite.SOURCES["mur"].servers[0], 38.3, 141.5, DAY, "mur") is None
+
+
+def test_nasa_steps_in_for_mur_with_the_same_cells(server, caplog):
+    wanted = {"a": (38.30421, 141.49876, DAY)}
+    first = satellite.look_up(wanted, {})
+    cells = satellite.fetch(38.3, 141.5, DAY)
+    assert first == ({"a": [17.457, 0.65]}, True) and server.hosts == [MAIN, MAIN]
+    server.down = (MAIN,)
+    del server.asked[:]
+    assert satellite.look_up(wanted, {}) == first and server.hosts[2:] == [MAIN, VEDA]
+    assert server.asked[-1] == ("141.435,38.235,141.565,38.365/13x13.npy?collection_concept_id=C1996881146-POCLOUD"
+                                "&granule_ur=20240601090000-JPL-L4_GHRSST-SSTfnd-MUR-GLOB-v02.0-fv04.1&variables=analysed_sst")
+    assert sorted(satellite.fetch(38.3, 141.5, DAY)) == sorted((a, b, round(v, 3)) for a, b, v in cells)
+    assert server.hosts[4:] == [VEDA]  # NOAA's isn't waited for again
+    assert caplog.messages == ["satellite server 1 of mur failed: status 500"]
+    server.down = (MAIN, VEDA)
+    assert satellite.look_up(wanted, {}) == ({}, False)
+
+
+def test_nasa_fills_a_day_and_never_reads_past_the_grid(server):
+    server.lacking = (MAIN,)
+    assert satellite.fetch(38.3, 141.5, DAY) and server.hosts == [MAIN, VEDA] and not satellite._silent
+    satellite.fetch(90, 180, DAY)
+    assert server.asked[-1].startswith("179.935,89.935,179.995,89.995/6x6.npy?")
+    satellite.fetch(-90, -180, DAY)
+    assert server.asked[-1].startswith("-179.995,-89.995,-179.935,-89.935/6x6.npy?")
+    server.lacking = (MAIN, VEDA)
+    assert satellite.fetch(38.3, 141.5, DAY) == []
+
+
+@pytest.mark.parametrize("broken", ["shape", "celsius", "text", "cut off", "pickle"])
+def test_an_unexpected_answer_from_nasa_is_a_failure_not_a_value(server, broken):
+    server.down = (MAIN,)
+    whole = np.stack([np.full((13, 13), 290.0), np.full((13, 13), 255.0)])
+    if broken == "shape":
+        server.picture = whole[:, :12]
+    elif broken == "celsius":
+        server.picture = whole - 273.15
+    elif broken == "text":
+        server.body = b"<html>sorry</html>"
+    else:
+        stream = io.BytesIO()
+        np.save(stream, whole if broken == "cut off" else np.array([{}], dtype=object), allow_pickle=True)
+        server.body = stream.getvalue()[:300 if broken == "cut off" else None]
+    assert satellite.look_up({"a": (38.3, 141.5, DAY)}, {}) == ({}, False)
+
+
+@pytest.mark.parametrize("day, asked", [("2020-06-30", True), ("2020-07-01", False), ("2020-08-03", False), ("2020-08-04", True), ("2023-02-26", False)])
+def test_nasa_is_not_asked_for_days_it_made_anew(server, day, asked):
+    server.down = (MAIN,)
+    found, answered = satellite.look_up({"a": (38.3, 141.5, date.fromisoformat(day))}, {})
+    assert (bool(found), answered) == (asked, asked) and server.hosts == [MAIN, VEDA][:1 + asked]
+
+
+def test_masked_cells_of_nasa_are_not_sea(server):
+    server.down = (MAIN,)
+    server.picture = np.stack([np.full((13, 13), 290.0), np.zeros((13, 13))])
+    assert satellite.fetch(38.3, 141.5, DAY) == []
+
+
+def test_while_a_server_is_down_only_a_new_day_counts_as_answered(server):
+    today = datetime.now(timezone.utc).date()
+    server.lacking, server.down = (VEDA,), (MAIN,)
+    for days, expected in ((3, ({"a": "later"}, True)), (40, ({}, False))):
+        assert satellite.look_up({"a": (38.3, 141.5, today - timedelta(days=days))}, {}) == expected
 
 
 def test_places_west_of_greenwich_on_a_grid_from_0_to_360(server):

@@ -36,7 +36,7 @@ Another sheet is another table: the columns and units chosen for the one before 
 Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
 
 Satellite temperature is looked up only when the person asks for it, as that sends places and days to
-NOAA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
+NOAA or NASA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
 beside the files, under a role no one can upload or download, and go when the person removes them. All are from
 the one source the person chose. With another "source" the old values stay until the new source has answered.
 
@@ -816,13 +816,13 @@ async def look_up_satellite(request: Request):
                 if _source(json.loads(row.details_json)[SATELLITE]) != (replaced or source):
                     return _answer(session, row, user_id)  # another source was chosen in another tab
                 if replaced and not answered:
-                    return _error(503, "satellite_unavailable", "NOAA's server did not answer")
+                    return _error(503, "satellite_unavailable", "The satellite servers did not answer")
                 stored = None if replaced else session.get(UserDatasetFile, (user_id, dataset_id, version, SATELLITE))
                 values = {**(json.loads(gzip.decompress(stored.content_gzip)) if stored else {}), **found}
                 if found:
                     _keep_satellite(session, user_id, dataset_id, version, values)
                     _set_satellite(row, satellite.progress(wanted, values, source))
                 elif not answered:
-                    return _error(503, "satellite_unavailable", "NOAA's server did not answer")
+                    return _error(503, "satellite_unavailable", "The satellite servers did not answer")
                 return _answer(session, row, user_id)
     return await _handle(request, Satellite, work)

@@ -240,7 +240,7 @@ account, and are asked with the same rounded place and day:
 
 | Source | Grid | Days | Server |
 |---|---|---|---|
-| MUR SST v4.1 (default, as for OCEAN's samples) | about 1 km | from June 2002 | `coastwatch.pfeg.noaa.gov` |
+| MUR SST v4.1 (default, as for OCEAN's samples) | about 1 km | from June 2002 | `coastwatch.pfeg.noaa.gov`, then NASA's `openveda.cloud` |
 | NOAA Geo-Polar Blended, night only | about 5 km | from September 2002; 34 days missing | `oceanwatch.pifsc.noaa.gov`, then `coastwatch.noaa.gov` |
 | NOAA OISST v2.1, final | about 25 km | from September 1981; 619 days missing, most in 1993 to 1998 | `coastwatch.pfeg.noaa.gov`, then `www.ncei.noaa.gov` (from 2020) and `erddap.aoml.noaa.gov` (to November 2024) |
 
@@ -248,14 +248,21 @@ account, and are asked with the same rounded place and day:
 server has the same product (the same id and version, equal to the last digit in 336 cells on 6 days from 2005 to 2026), 24 more days of it, and answered in 1 to 3 seconds. It is
 asked first now, the other when it doesn't answer; one that failed is asked last for ten minutes.
 
-*More servers for OISST (2026-12-27, not deployed yet).* NOAA's archive and its Atlantic laboratory hold the same version (v02r01). They are asked when the first one doesn't
-answer or lacks the day, which also fills 578 days, such as 23 to 31 December 2023. Read with OCEAN's own code, the servers gave the same cells and values for 28 of 30 places and days from 1985 to 2026; for the other two the first server answered 503. *MUR still has one server:* `upwell.pfeg.noaa.gov` only sends requests on to the same
-one, NOAA's East Coast copy doesn't reach Japan, and NASA's own service needs an account.
+*More servers for OISST (live since 2026-12-27, generation 134).* NOAA's archive and its Atlantic laboratory hold the same version (v02r01). They are asked when the first one doesn't
+answer or lacks the day, which also fills 578 days, such as 23 to 31 December 2023. Read with OCEAN's own code, the servers gave the same cells and values for 28 of 30 places and days from 1985 to 2026; for the other two the first server answered 503.
+
+*A second server for MUR (2026-12-27, not deployed yet).* NASA's VEDA service (titiler-cmr) reads NASA's own files and needs no account, so the earlier note that MUR had no
+such copy was wrong. It gives the same grid cells as numbers in kelvin; the file is named by its day, so no other day can come back. It also has 20 and 21 February 2021, which NOAA's server
+lacks. Compared on 2026-12-27: every cell equal for 52 places and days around the world and at Onagawa for some 300 days spread over 2002 to 2026, except in two periods that NASA made
+anew: 1 July to 3 August 2020 and 24 to 28 February 2023 (up to 1.3 °C apart; NOAA's archive has NASA's newer value for the one day checked). NASA isn't asked for those 39 days,
+so a dataset never mixes the two and stays comparable with OCEAN's samples. The service is made for NASA's own maps and promises no uptime, so it stays second.
+
+*A day counts as without values only when every server that may have it has answered.* Until then, an older day missing on one server is left open while another is down, and can be looked up later.
 
 One dataset never mixes sources: near the coast they differ (Onagawa, 2024-06-01: 17.3, 16.4 and 17.1 °C). Another source
 replaces the values only once it has answered, so an outage loses nothing. Nothing switches by itself. OISST takes the
 nearest sea cell within 0.25 degree, the others within 0.055; its final values come two to three weeks late. The server
-stays in between because NOAA's servers don't let other sites' pages read them. Left out: Open-Meteo (from 2022, free
+stays in between because most of these servers don't let other sites' pages read them. Left out: Open-Meteo (from 2022, free
 only for non-commercial use), sources that need an account, and addresses people enter themselves, whose units and days
 OCEAN couldn't check. The source is kept beside the progress in the dataset's details; values without one are MUR's. An
 API from before this choice would go on with MUR in a dataset started with another source.
