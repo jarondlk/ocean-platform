@@ -95,6 +95,14 @@ test("a sheet can be chosen only when a workbook has several", () => {
   assert.equal(draw(undefined), ""); assert.equal(draw({}), "");
 });
 
+test("a folder is offered beside the two files, and what was read is told", () => {
+  const row = (replaces: boolean, locale = "en") => render(page.FolderRow, { locale, working: false, disabled: false, replaces, onChange() {} });
+  assert.match(row(false), /type="file"[^>]*webkitdirectory|webkitdirectory[^>]*type="file"/); assert.doesNotMatch(row(false), /replaces/);
+  assert.match(row(true), /replaces the ones above/); assert.match(row(true, "ja"), /配列ファイルは送信されません/);
+  assert.equal(myData.folderText({ samples: 1, without_file: 0 }, "en"), "1 sample was read from the ANEMONE folder.");
+  assert.match(myData.folderText({ samples: 1200, without_file: 2 }, "en"), /^1,200 samples were read .* 2 have no species file/); assert.match(myData.folderText({ samples: 3, without_file: 1 }, "ja"), /1試料には種のファイル/);
+});
+
 test("the list mentions space and drafts only when they matter", () => {
   const state = (datasets: number, bytes: number, ...status: string[]) => ({ usage: { datasets, bytes }, limits: { datasets: 20, bytes: 50 * 1024 * 1024, draft_days: 7 }, datasets: status.map(s => ({ status: s })) });
   const usage = (value: object, locale = "en") => render(page.Usage, { state: value, locale });

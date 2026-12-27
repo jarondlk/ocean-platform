@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, listUrl, ownSource, placeFrom, problemText, TEMPLATES, type NameRow, type Problem } from "../src/my-data.ts";
+import { acceptAll, addUrl, anemoneBundle, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, listUrl, ownSource, placeFrom, problemText, TEMPLATES, type Failure, type NameRow, type Problem } from "../src/my-data.ts";
 
 const id = "0123456789abcdef0123456789abcdef";
 const dataset = { id, name: "Bay", kind: "edna", status: "draft", version: 1, created: "", updated: "", summary: {}, bytes: 0, details: {}, report: { ok: false, problems: [], summary: {} }, files: [] };
@@ -23,6 +23,25 @@ test("every code the check can report has its own words in both languages", () =
   assert.match(problemText({ code: "far_from_site", level: "warning", file: "profiles", count: 2, examples: [] }, "en"), /station's other casts/);
   assert.match(problemText({ code: "read_as", level: "note", file: "profiles", column: "DO", to: "oxygen", count: 1, examples: [] }, "ja"), /溶存酸素として/);
   assert.match(problemText({ code: "new_code", level: "error", file: "samples", count: 1, examples: [] }, "en"), /needs a look/);
+});
+
+test("only the files OCEAN reads leave the computer, with their folders", async () => {
+  const file = (path: string, size = 10) => ({ name: path.split("/").at(-1), webkitRelativePath: path, size }) as unknown as File;
+  const read: string[] = [], reader = async (f: File) => { read.push(f.name); return "QUJD"; };
+  const good = [file("2024松島/s1/sample.tsv.xz"), file("2024松島/s1/community_qc3nn_target.tsv.xz")];
+  const bundle = await anemoneBundle([...good, file("2024松島/s1/s1.forward.fastq.xz", 9e9), file("2024松島/s1/community_qc_target.tsv.xz"), file("2024松島/s1/README.txt")], reader);
+  assert.ok(bundle.ok); assert.deepEqual(read.sort(), ["README.txt", "community_qc3nn_target.tsv.xz", "sample.tsv.xz"]);
+  assert.deepEqual(JSON.parse(atob(bundle.value)), { "2024松島/s1/sample.tsv.xz": "QUJD", "2024松島/s1/community_qc3nn_target.tsv.xz": "QUJD", "2024松島/s1/README.txt": "QUJD" });
+  const refused = async (files: File[], how = reader) => { const result = await anemoneBundle(files, how); return result.ok || result.reason; };
+  assert.equal(await refused([file("a/fish.csv")]), "anemone_no_samples"); assert.equal(await refused(good.slice(0, 1)), "anemone_no_species");
+  assert.equal(await refused([...good, file("b/sample.tsv.xz", 8 * 1024 * 1024)]), "anemone_too_large"); assert.equal(await refused(good, async () => "A".repeat(6e6)), "anemone_too_large");
+  assert.equal(await refused(good, async () => { throw new Error("gone"); }), "unavailable");
+});
+
+test("every way a folder can fail has its own words", () => {
+  const source = readFileSync(new URL("../../api/user_data_anemone.py", import.meta.url), "utf8"), codes = new Set([...source.matchAll(/Unreadable\("([a-z_]+)"/g)].map(m => m[1]));
+  assert.equal(codes.size, 4);
+  for (const code of codes) for (const locale of ["en", "ja"] as const) assert.match(failureText(code as Failure, locale), /folder|フォルダ|1つのデータセット/, code);
 });
 
 test("problems count rows and point at examples", () => {

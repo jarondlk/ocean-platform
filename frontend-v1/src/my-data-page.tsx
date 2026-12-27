@@ -1,11 +1,11 @@
 "use client";
 /** My data: the person's own datasets. The list, adding one (template, files, check, details, save) and managing one. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, Download, FileUp, FolderUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
-import { acceptAll, addUrl, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
-  type CheckedSite, type ColumnChoices, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Replacement, type Report, type Role, type Satellite, SATELLITE_SOURCES, satelliteSource } from "./my-data";
+import { acceptAll, addUrl, anemoneBundle, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, folderText, jump, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
+  type CheckedSite, type ColumnChoices, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Folder, type Replacement, type Report, type Role, type Satellite, SATELLITE_SOURCES, satelliteSource } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import { CastPanel } from "./my-data-casts";
 import { aroundJapan, CatalogueMap } from "./catalogue-map";
@@ -143,6 +143,7 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
   const [data, setData] = useState<Dataset | null>(null), [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<{ at: string; reason: Failure } | null>(null);
   const [confirming, setConfirming] = useState(false), [name, setName] = useState<string | null>(null);
+  const [folder, setFolder] = useState<Folder | null>(null); // what the ANEMONE folder just chosen held
   const unsaved = useRef<Details | null>(null); // details typed but not saved yet; saving the dataset keeps them too
   const load = useCallback(async () => {
     setFailure(null);
@@ -164,10 +165,24 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
     if (!file) return;
     if (file.size > MAX_FILE) { setError({ at: role, reason: "too_large" }); return; }
     if (!file.size) { setError({ at: role, reason: "empty_file" }); return; }
+    setFolder(null);
     await run(role, async () => {
       let content: string;
       try { content = await readBase64(file); } catch { return { ok: false, reason: "unavailable" }; }
       return client.upload(id, role, file.name, content, data?.status !== "draft");
+    });
+  };
+  const chooseFolder = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...event.target.files ?? []]; event.target.value = "";
+    if (!files.length) return;
+    setFolder(null);
+    await run("folder", async () => {
+      const bundle = await anemoneBundle(files, readBase64);
+      if (!bundle.ok) return bundle;
+      const result = await client.folder(id, bundle.value, data?.status !== "draft");
+      if (!result.ok) return result;
+      setFolder(result.value.folder);
+      return { ok: true, value: result.value.dataset };
     });
   };
   const download = async (role: Role) => {
@@ -211,10 +226,12 @@ function One({ id, locale, client, go, lost, onAsk }: Props & { id: string }) {
             {file && <button type="button" className="text-button" disabled={!!busy} onClick={() => void download(role)}><Download size={14} aria-hidden="true" />{say(locale, "Download", "ダウンロード")}<span className="md-sr"> {roleName(role, locale)}</span></button>}
             {(draft || !data.replacement) && <FileButton label={busy === role ? say(locale, "Checking…", "確認中…") : file ? say(locale, "Replace file", "差し替え") : say(locale, "Choose file", "ファイルを選択")} hint={roleName(role, locale)} disabled={!!busy} onChange={choose(role)} />}
           </div>{failed(role)}</div>; })}
+      {!ctd && (draft || !data.replacement) && <FolderRow locale={locale} working={busy === "folder"} disabled={!!busy} replaces={data.files.length > 0} onChange={(event) => void chooseFolder(event)}>{failed("folder")}</FolderRow>}
+      {folder && !data.replacement && <p className="md-muted" role="status">{folderText(folder, locale)}</p>}
     </section>
-    {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone))} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, { [name]: unit }))}
+    {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} note={folder && folderText(folder, locale)} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone))} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, { [name]: unit }))}
       onColumns={(columns) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, undefined, undefined, columns))}
-      onUse={() => void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token))} onCancel={() => void run("replace", () => client.replace(id, "cancel"))} />}
+      onUse={() => { setFolder(null); void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token)); }} onCancel={() => { setFolder(null); void run("replace", () => client.replace(id, "cancel")); }} />}
     {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check" aria-live="polite"><h2 id="md-check">{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} locale={locale} />
       {!ctd && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
       {draft && <SheetChoice report={data.report} locale={locale} busy={!!busy} onColumns={(columns) => void run("columns", () => client.update(id, { columns }))} />}
@@ -319,14 +336,24 @@ function FileButton({ label, hint, disabled, onChange }: { label: string; hint: 
     <input ref={input} type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values,text/plain" hidden aria-hidden="true" tabIndex={-1} onChange={onChange} /></>;
 }
 
+/** Both files at once, from a folder downloaded from the ANEMONE database. */
+export function FolderRow({ locale, working, disabled, replaces, onChange, children }: { locale: Locale; working: boolean; disabled: boolean; replaces: boolean; onChange: (event: ChangeEvent<HTMLInputElement>) => void; children?: ReactNode }) {
+  const input = useRef<HTMLInputElement>(null);
+  return <div className="md-file"><div><strong>{say(locale, "Or an ANEMONE folder", "またはANEMONEのフォルダ")}</strong>
+    <small>{say(locale, `Gives both files${replaces ? " and replaces the ones above" : ""}. The sequence files in it aren't sent.`, `両方のファイルを作成します${replaces ? "（上のファイルは差し替えられます）" : ""}。配列ファイルは送信されません。`)}</small></div>
+    <div className="md-actions"><button type="button" className="button secondary" disabled={disabled} onClick={() => input.current?.click()}><FolderUp size={14} aria-hidden="true" />{working ? say(locale, "Reading…", "読み取り中…") : say(locale, "Choose folder", "フォルダを選択")}</button>
+      <input ref={input} type="file" multiple hidden aria-hidden="true" tabIndex={-1} onChange={onChange} {...{ webkitdirectory: "" }} /></div>{children}</div>;
+}
+
 /** New files for a saved dataset: checked beside the ones in use, which stay until the person says so. */
-export function NewFiles({ data, waiting, locale, busy, failed, choose, onZone, onUnit, onColumns, onUse, onCancel }: { data: Dataset; waiting: Replacement; locale: Locale; busy: string | null; failed: (at: string) => ReactNode;
-  choose: (role: Role) => (event: ChangeEvent<HTMLInputElement>) => void; onZone: (zone: Details["time_zone"]) => void; onUnit?: (name: string, unit: string | null) => void; onColumns?: (columns: ColumnChoices) => void; onUse: () => void; onCancel: () => void }) {
+export function NewFiles({ data, waiting, locale, busy, failed, choose, note, onZone, onUnit, onColumns, onUse, onCancel }: { data: Dataset; waiting: Replacement; locale: Locale; busy: string | null; failed: (at: string) => ReactNode;
+  choose: (role: Role) => (event: ChangeEvent<HTMLInputElement>) => void; note?: string | null; onZone: (zone: Details["time_zone"]) => void; onUnit?: (name: string, unit: string | null) => void; onColumns?: (columns: ColumnChoices) => void; onUse: () => void; onCancel: () => void }) {
   return <section className="md-panel md-new" aria-labelledby="md-new"><h2 id="md-new">{say(locale, "New files", "新しいファイル")}</h2>
     <p className="md-muted">{say(locale, "Not in use yet. Your saved files stay in use until you choose “Use the new files”. New files left waiting for 7 days are deleted.", "まだ使用されていません。「新しいファイルを使う」を選ぶまで、保存済みのファイルが使用されます。7日間使用しないと、新しいファイルは削除されます。")}</p>
     {ROLES[data.kind].map(role => { const file = waiting.files.find(f => f.role === role);
       return <div key={role} className="md-file"><div><strong>{roleName(role, locale)}</strong><small>{file ? `${file.filename} · ${fileSize(file.bytes)}` : say(locale, "Stays the same", "変更なし")}</small></div>
         <FileButton label={busy === role ? say(locale, "Checking…", "確認中…") : file ? say(locale, "Choose another", "別のファイルを選択") : say(locale, "Replace this too", "これも差し替え")} hint={roleName(role, locale)} disabled={!!busy} onChange={choose(role)} /></div>; })}
+    {note && <p className="md-muted" role="status">{note}</p>}
     <label className="md-field"><span>{zoneLabel(data.kind, locale)}</span>
       <select value={waiting.time_zone ?? ""} disabled={!!busy} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
         <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
