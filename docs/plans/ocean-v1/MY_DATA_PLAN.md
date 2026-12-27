@@ -435,7 +435,14 @@ limits, the largest with 824 samples. No complete real folder has been tried: AN
 **5. Later, by demand.** Sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
 
-**The last planned pieces (2026-12-28, not deployed yet).**
+**A CTD file without a station or cast column (not deployed yet).** OCEAN's own Onagawa source file was refused: its label, `2024-01-O-s1`, holds the station.
+
+- *No station column:* if every cast ID has a date at its start or end, the rest of it is offered as the station, with an example from the file.
+- *No cast column:* rows with the same station and day are offered as one cast. The offer says that two casts on one day would become one.
+- Nothing is done until the person chooses it. The choice is kept with their other column choices and can be undone. An ambiguous ID (`2024-01-18`, only a date) gives no offer.
+- With the choice, all 162 casts of the retained Onagawa file have the station, date and number of depths that OCEAN's own data has.
+
+**The last planned pieces (live since 2026-12-28, generation 138).**
 
 - *The same file twice:* a file that is also in another of the person's datasets, byte for byte, is pointed out beside it with a link. It never blocks saving.
 - *Context Catalog:* the overview ends with the person's datasets in use, marked "Added by you, not reviewed", each a click from its page. They are not in the

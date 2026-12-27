@@ -42,7 +42,7 @@ export type CheckedSite = { key?: string; site: string; samples: number; lat?: n
 export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; /** The files the person chose columns for. */ columns_chosen?: Role[]; report: Report; files: StoredFile[]; /** The person's other datasets that hold the same file. */ also_in?: { role: Role; id: string; name: string }[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 /** What the person can choose in one file: its column names, what OCEAN looks for, and which column is read as what. */
-export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string> };
+export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null } };
 /** The sheets of an Excel file with something in them, when there are several, and the one read. */
 export type FileSheets = { names: string[]; read: string | null };
 /** The person's choices, with the sheet under "sheet": "" for "not in this file", null for what OCEAN recognises by itself. */
@@ -200,6 +200,10 @@ export function problemText(problem: Problem, locale: Locale): string {
     too_many_columns: ["This file has too many columns: up to 60, or 3,000 when each sample or species has its own column.", "列が多すぎます。上限は60列、試料または種ごとに列がある表では3,000列です。"],
     missing_column: [`The column “${column}” is missing.`, `「${column}」列がありません。`],
     duplicate_column: [`The column “${column}” appears more than once.`, `「${column}」列が重複しています。`],
+    nothing_to_make: column === "station" ? [`${rows} whose cast ID has no date with a station beside it, so the station can't be taken from it.`, `キャストIDが「日付＋観測点」の形でないため、観測点を読み取れない行：${c}行`]
+      : [`${rows} without a station or a date, so the cast isn't clear.`, `観測点または日付がなく、観測を区別できない行：${c}行`],
+    made_column: column === "station" ? ["The station was taken from the cast ID, without its date.", "観測点は、キャストIDから日付を除いて読み取りました。"]
+      : ["Rows with the same station and day were read as one cast.", "観測点と日付が同じ行を1回の観測として読み取りました。"],
     chosen_column_gone: [`You chose “${column}” for “${field}”, but this file has no such column.`, `「${field}」に選んだ「${column}」列は、このファイルにありません。`],
     ignored_column: [`The column “${column}” isn't used.`, `「${column}」列は使用されません。`],
     extra_cells: [`${rows} with more cells than there are column names.`, `列名より多くのセルがある行：${c}行`],

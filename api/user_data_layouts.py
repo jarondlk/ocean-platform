@@ -60,6 +60,8 @@ RANKS = ("genus", "family", "order", "class")  # most exact first
 INTERNAL = {"time", "quantity_type", "variant", *RANKS}
 CHOICES = "columns"  # beside a dataset's files: {file: {template column: the person's own column name, or "" for none}}
 SHEET = "sheet"  # beside those template columns: the name of the Excel sheet to read, where a file has several
+# What a person can choose for a CTD table that lacks one of these columns, in place of a column's name. Offered, never done unasked.
+MADE = {"station": "=cast_id", "cast_id": "=station+date"}
 MAX_CHOICE = 200  # characters of a column name that can be chosen
 MAX_CHOICES_TEXT = 5_000  # of the names offered for one file
 # Usual extra columns of these tables, which need no remark.
@@ -268,6 +270,9 @@ def _chosen(header, file, report, choices) -> dict[str, int | None]:
     found = {}
     for target, name in (choices or {}).items():
         if target == SHEET:
+            continue
+        if name == MADE.get(target):
+            found[target] = None  # made from other columns: see _make
             continue
         if name and name not in header:
             report.add("chosen_column_gone", file, level="warning", column=name, to=target)
@@ -683,6 +688,56 @@ def _measured(name: str):
     return unknown
 
 
+_DAY = r"(?:19|20)\d\d(?:([-_./])(?:0?[1-9]|1[0-2])(?:\1(?:0[1-9]|[12]\d|3[01])(?!\d))?|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))"
+_DATED = re.compile(rf"{_DAY}[-_ ./]+(?P<after>.*[^\W_].*)|(?P<before>.*[^\W_].*?)[-_ ./]+{_DAY.replace(chr(92) + '1', chr(92) + '4')}")
+
+
+def station_in(cast: str) -> str:
+    """The station in a cast's name, which is the rest of it beside a date at its start or end: "2024-01-O-s1" gives "O-s1". "" if there is none."""
+    found = _DATED.fullmatch(cast)
+    if not found:
+        return ""
+    rest = (found["after"] or found["before"]).strip("-_ ./")
+    # After a year and month alone, a lone number may be the day; after a date, "09:30" is a time. Neither is a station.
+    day = re.fullmatch(r"\d{4}([-_./]?)\d{1,2}", cast[:found.start("after")].strip("-_ ./")) if found["after"] else None
+    return "" if day and re.match(r"\d{1,2}(?:[-_ ./]|$)", rest) or re.match(r"\d{1,2}[:時]", rest) else rest
+
+
+def _made(target: str, record: dict) -> str:
+    if target == "station":
+        return station_in(record["cast_id"])
+    day = re.split(r"[T ]\s*\d", record["date"])[0].strip()
+    return f"{record['station']} {day}" if record["station"] and day else ""
+
+
+def _make(table, columns, wanted, report) -> bool:
+    """Fill in the column the person chose to have made from others, or offer it where the file has none. False when that isn't possible for every row."""
+    file, good = "profiles", True
+    for target, needs in (("station", {"cast_id"}), ("cast_id", {"station", "date"})):
+        if target in columns or not needs <= columns.keys():
+            continue
+        shown = None
+        for line, record in table:
+            value = _made(target, record)
+            if not value and any(record[name] for name in needs):
+                if target not in wanted:
+                    shown = None
+                    break
+                good = False
+                report.add("nothing_to_make", file, column=target, row=line, value=" ".join(record[name] for name in sorted(needs, reverse=True)))
+            elif value and shown is None:
+                shown = [record["cast_id"] if target == "station" else ", ".join((record["station"], record["date"])), value]
+            if target in wanted:
+                record[target] = value
+        if target in wanted:
+            report.add("made_column", file, level="note", column=target)
+        if file in report.columns and (shown or target in wanted):
+            report.columns[file]["made"] = {"field": target, "value": MADE[target], "example": shown}
+            if target in wanted:
+                report.columns[file]["read"][target] = MADE[target]
+    return good
+
+
 def read_profiles(content: bytes, report, choices=None):
     """([(line, record)], {measurement: (column as written, unit its name states or None)}), or None."""
     file = "profiles"
@@ -728,7 +783,10 @@ def read_profiles(content: bytes, report, choices=None):
             unit = match[2] if match and match[2] in MEASUREMENTS[target] else "" if target == "ph" else None
             columns[target], stated[target] = at, (header[at], unit)
     _offer(header, columns, file, report)
-    missing = [name for name in REQUIRED[file] if name not in columns]
+    wanted = {target for target, value in MADE.items() if (choices or {}).get(target) == value}
+    if len(wanted) == len(MADE):  # neither can be made from the other
+        wanted = set()
+    missing = [name for name in REQUIRED[file] if name not in columns and name not in wanted]
     good = _usable(header, columns, file, report)
     for name in missing:
         report.add("missing_column", file, column=name)
@@ -745,7 +803,7 @@ def read_profiles(content: bytes, report, choices=None):
         return _stopped(error, file, report)
     if not table:
         return report.add("no_rows", file)
-    if missing or not good:
+    if not _make(table, columns, wanted, report) or missing or not good:
         return None
     for _, record in table:
         time = record.pop("time", "")
