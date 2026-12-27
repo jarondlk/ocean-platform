@@ -5,7 +5,9 @@ so reading any of them must give the same result (tests/test_user_data_layouts.p
 Run `python tests/fixtures/my_data_mock/make.py` after a change.
 """
 import csv
+from datetime import datetime, timedelta
 import io
+import lzma
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -100,3 +102,21 @@ write("9-long-variants", "detections.csv", [["Sample name", "ASV ID", "Species",
 write("8-mistakes", "samples.csv", [["sample", "station", "date", "time"]] + [
     [i.replace("MKNC1", "Blank1"), s, "%02d/%02d/%04d" % (d[2], d[1], d[0]) if i == "MK02" else iso(d), t] for i, s, d, t, *_ in SAMPLES if i != "MK06"])
 write("8-mistakes", "detections.csv", [["Species", *IDS[:6]]] + [[name(f), *("many" if n == 220 else n for n in f[6][:6])] for f in FISH])
+
+# The same survey as ANEMONE's public database gives it: a folder for each sample (tests/test_user_data_anemone.py).
+RANKS = (
+    "samplename,superkingdom,kingdom,subkingdom,superphylum,phylum,subphylum,superclass,class,subclass,infraclass,cohort,subcohort,superorder,"
+    "order,suborder,infraorder,parvorder,superfamily,family,subfamily,tribe,subtribe,genus,subgenus,section,subsection,series,species group,"
+    "species subgroup,species,subspecies,varietas,forma,forma specialis,strain,isolate,sequence,nreads,ncopiesperml").split(",")
+FOLDER = HERE / "10-anemone-folder" / "MOCK2024" / "MOCK2024RUN01"
+for k, (i, s, d, t, a, o, w, c) in enumerate(SAMPLES):
+    utc = datetime(*d, *map(int, t.split(":"))) - timedelta(hours=9)
+    named = f"{utc:%Y%m%dT%H%M}-MCK-{s}" + "-NC" * c
+    full = f"MOCK2024RUN01__{named}__MiFish"
+    facts = {"samp_name": named, "project_name": "ANEMONE MOCK DATA", "lat_lon": f"{a} {o}", "collection_date_utc": f"{utc:%Y-%m-%dT%H:%M:%SZ}", "temp": w}
+    found = [{"samplename": full, "class": f[0], "order": f[1], "family": f[2], "genus": f[3], "species": name(f) if f[4] else f"unidentified {f[3]}",
+              "sequence": "ACGT", "nreads": f[6][k], "ncopiesperml": 0} for f in FISH if f[6][k]]
+    (FOLDER / full).mkdir(parents=True, exist_ok=True)
+    for file, rows in (("sample", [["samplename", "key", "value"], *([full, key, value] for key, value in facts.items() if value is not None)]),
+                       ("community_qc3nn_target", [RANKS, *([row.get(column, "") for column in RANKS] for row in found)])):
+        (FOLDER / full / f"{file}.tsv.xz").write_bytes(lzma.compress("".join("\t".join(map(str, row)) + "\n" for row in rows).encode()))

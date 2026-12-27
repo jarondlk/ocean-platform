@@ -1,5 +1,6 @@
 """The same survey in different layouts is read the same way, and what is unclear is never guessed."""
 import json
+import lzma
 from pathlib import Path
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from api.user_data_checks import check
 from api.user_data_sites import site_page
 
 MOCK = Path(__file__).parent / "fixtures" / "my_data_mock"
-LAYOUTS = sorted(p.name for p in MOCK.iterdir() if p.is_dir() and not p.name.startswith("8"))
+LAYOUTS = sorted(p.name for p in MOCK.iterdir() if p.is_dir() and not p.name.startswith(("8", "10")))  # 10 is a folder tree: test_user_data_anemone.py
 SAMPLES = b"sample_id,site,collected_at\nA1,Bay,2024-06-01\nA2,Bay,2024-06-02\n"
 
 
@@ -66,6 +67,8 @@ def test_the_mock_files_are_what_the_script_writes(tmp_path):
     copy = tmp_path / "make.py"
     copy.write_text((MOCK / "make.py").read_text(encoding="utf-8"), encoding="utf-8")
     subprocess.run([sys.executable, str(copy)], check=True)
+    for file in MOCK.rglob("*.xz"):  # packed bytes can differ between versions of the library
+        assert lzma.decompress((tmp_path / file.relative_to(MOCK)).read_bytes()) == lzma.decompress(file.read_bytes()), file
     for file in MOCK.glob("*/*sv"):
         assert (tmp_path / file.relative_to(MOCK)).read_bytes() == file.read_bytes(), file
 

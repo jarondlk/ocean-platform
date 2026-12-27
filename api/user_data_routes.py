@@ -72,6 +72,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from api import edna_routes
+from api import user_data_anemone as anemone
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
@@ -173,7 +174,8 @@ class Taxon(_Strict):
     name: str = Field(min_length=1, max_length=160)
 
 
-class Upload(FileId):
+class Upload(DatasetId):
+    role: Literal["samples", "detections", "profiles", "anemone"]  # "anemone": a folder of ANEMONE's, which gives the first two
     filename: str = Field(max_length=255)
     content: str = Field(min_length=1, max_length=MAX_UPLOAD_BODY)
     replace: bool = False
@@ -459,29 +461,40 @@ async def upload_file(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
-        if body.role not in KINDS[row.kind]:
+        if body.role not in KINDS[row.kind] and not (body.role == "anemone" and row.kind == "edna"):
             return _error(422, "invalid_request", "This dataset has no such file")
         if body.replace == (row.status == "draft"):
             return _error(409, "not_a_draft", "A saved dataset's files can only be replaced")
+        folder = None
+        incoming = {body.role: (body.filename, content)}
+        if body.role == "anemone":
+            try:
+                samples, detections, folder = anemone.convert(content)
+            except anemone.Unreadable as problem:
+                return _error(422, problem.code, "The ANEMONE folder could not be read")
+            if max(len(samples), len(detections)) > MAX_FILE:
+                return _error(422, "anemone_too_large", "The ANEMONE folder is too large")
+            incoming = {"samples": ("anemone-samples.csv", samples), "detections": ("anemone-detections.csv", detections)}
         version = row.version + body.replace
         used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0))
                               .where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE))  # as in the space shown
-        stored = session.get(UserDatasetFile, (user_id, body.id, version, body.role))
-        # The file it takes the place of will be gone, so it doesn't count twice.
-        leaving = [stored, session.get(UserDatasetFile, (user_id, body.id, row.version, body.role))] if body.replace else [stored]
-        if used - sum(file.size_bytes for file in leaving if file) + len(content) > MAX_TOTAL:
+        # The files they take the place of will be gone, so those don't count twice.
+        leaving = [session.get(UserDatasetFile, (user_id, body.id, at, role)) for role in incoming for at in {version, row.version}]
+        if used - sum(file.size_bytes for file in leaving if file) + sum(len(part) for _, part in incoming.values()) > MAX_TOTAL:
             return _error(409, "storage_full", "There is no space left for this file")
-        if stored is None:
-            stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=version, role=body.role)
-            session.add(stored)
         now = datetime.now(timezone.utc)
-        stored.filename, stored.size_bytes, stored.uploaded_at = body.filename, len(content), now
-        stored.sha256, stored.content_gzip = hashlib.sha256(content).hexdigest(), gzip.compress(content, 6, mtime=0)
+        for role, (filename, part) in incoming.items():
+            stored = session.get(UserDatasetFile, (user_id, body.id, version, role))
+            if stored is None:
+                stored = UserDatasetFile(user_id=user_id, dataset_id=body.id, version=version, role=role)
+                session.add(stored)
+            stored.filename, stored.size_bytes, stored.uploaded_at = filename, len(part), now
+            stored.sha256, stored.content_gzip = hashlib.sha256(part).hexdigest(), gzip.compress(part, 6, mtime=0)
         if not body.replace:
             row.updated_at = now
             session.flush()
             _recheck(session, row, _contents(session, row))
-        return _answer(session, row, user_id)
+        return {**_answer(session, row, user_id), **({"folder": folder} if folder else {})}
     return await _handle(request, Upload, work)
 
 
