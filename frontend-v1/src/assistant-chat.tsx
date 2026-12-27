@@ -2,10 +2,10 @@
 import { sourceRecordUrl } from "./source-register";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, ArrowUp, ChevronDown, ChevronRight, PanelLeft, Pencil, Plus, RotateCcw, Square, Trash2 } from "lucide-react";
-import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, keepBoth, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
+import { archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, isRefused, keepBoth, loadStore, markSynced, mergeServer, pendingUploads, renameChat, saveStore, setMessages as setChatMessages, sorted, type Chat, type ChatStore } from "./chat-store";
 import { deleteSaved, getChat, listChats, saveChat } from "./chat-sync";
 import { Markdown } from "./markdown";
-import { parseFigures, type AnswerFigure } from "./answer-figures";
+import { keepFigures, laterFigures, parseFigures, type StoredFigure } from "./answer-figures";
 import { AnswerFigures } from "./answer-figures-view";
 import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
 import { datasetUrl, jump, listUrl, ownSource, type MyDataClient } from "./my-data";
@@ -14,7 +14,7 @@ import "./assistant-chat.css";
 
 type Tool = { name: string; args?: Record<string, unknown> };
 type Source = { name: string; url: string | null; id?: string };
-export type ChatMessage = { role: "user" | "assistant"; text: string; tools?: Tool[]; sources?: Source[]; figures?: AnswerFigure[]; status?: "streaming" | "done" | "error" };
+export type ChatMessage = { role: "user" | "assistant"; text: string; tools?: Tool[]; sources?: Source[]; figures?: StoredFigure[]; status?: "streaming" | "done" | "error" };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 const PATH = "/research/assistant/chat";
@@ -150,6 +150,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
   const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
+  const [refused, setRefused] = useState<Record<string, number>>({});  // chats the account won't take, which must not hold up the others
   const latest = useRef(store), uploading = useRef(false), refreshing = useRef(false), lastRefresh = useRef(0), fetching = useRef<string | null>(null);
   latest.current = store;
   // Name for this browser's copy of a chat that was also changed on another device.
@@ -179,7 +180,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
   // Send changes to the account shortly after they happen; one upload at a time.
   useEffect(() => {
     if (!loaded || !fetcher || sync === "loading" || sync === "offline" || uploading.current || refreshing.current) return;
-    if (!store.deleted?.length && !pendingUploads(store).some(c => c.id !== busy)) return;
+    if (!store.deleted?.length && !pendingUploads(store, refused).some(c => c.id !== busy)) return;
     const timer = window.setTimeout(async () => {
       if (refreshing.current) return;
       uploading.current = true;
@@ -189,14 +190,13 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
           if (!result.ok) { if (result.reason === "access") onAccessLost?.(); else setSync("offline"); return; }
           setStore(current => confirmDeleted(current, [id]));
         }
-        for (const chat of pendingUploads(latest.current)) {
+        for (const chat of pendingUploads(latest.current, refused)) {
           if (chat.id === busy) continue;
           const result = await saveChat(fetcher, chat);
           if (!result.ok) {
             if (result.reason === "access") { onAccessLost?.(); return; }
             if (result.reason === "too_many") { setSync("full"); return; }
-            // Too long for the account: keep it in this browser only rather than retrying forever.
-            if (result.reason === "too_large") { setStore(current => markSynced(current, chat.id, chat.updated)); continue; }
+            if (result.reason === "refused") { setRefused(current => ({ ...current, [chat.id]: chat.updated })); continue; }
             setSync("offline"); return;
           }
           if (result.saved) setStore(current => markSynced(current, chat.id, chat.updated, result.chat?.version));
@@ -211,7 +211,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
       } finally { uploading.current = false; setPass(value => value + 1); } // picks up changes made meanwhile
     }, SYNC_DELAY);
     return () => window.clearTimeout(timer);
-  }, [store, loaded, fetcher, sync, busy, pass]);
+  }, [store, loaded, fetcher, sync, busy, pass, refused]);
   // While offline or full, try again now and then.
   useEffect(() => {
     if (!fetcher || (sync !== "offline" && sync !== "full")) return;
@@ -226,6 +226,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
     return () => { current = false; };
   }, [mine]);
 
+  const stuck = store.chats.filter(c => isRefused(c, refused)).length;
   const active = store.chats.find(c => c.id === store.activeId) ?? null;
   // A chat saved on another device is fetched when opened.
   useEffect(() => {
@@ -274,7 +275,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
         if (event.type === "estimate") setEstimate(parseEstimate(event, Date.now()));
         else if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
         else if (event.type === "text") update(chatId, last => ({ ...last, text: last.text + String(event.delta) }));
-        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], figures: parseFigures(event.figures), status: "done" }));
+        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], figures: keepFigures(event.figures), status: "done" }));
         else if (event.type === "error") throw new Error("stream");
       }
       update(chatId, last => endReply(last, locale));
@@ -316,6 +317,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
         offline: say(locale, "Saved in this browser for now; your account will update when the connection returns.", "現在はこのブラウザに保存しています。接続が戻るとアカウントに保存されます。"),
         full: say(locale, "Your account holds the most chats it can. Delete some to save new ones.", "アカウントに保存できるチャット数の上限です。新しいチャットを保存するには削除してください。"),
       }[sync]}</p>
+      {sync === "saved" && !!stuck && <p className="chat-list-note" role="status">{say(locale, `${stuck === 1 ? "1 chat" : `${stuck} chats`} couldn't be saved to your account and ${stuck === 1 ? "stays" : "stay"} in this browser only.`, `${stuck}件のチャットはアカウントに保存できず、このブラウザにのみ残っています。`)}</p>}
     </aside>
     {listOpen && <button type="button" className="chat-list-backdrop" aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
     <section className="assistant" aria-labelledby="assistant-title">
@@ -342,7 +344,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
           </details>}
           <ReplyText message={message} locale={locale} waiting={<Thinking locale={locale} estimate={busy === store.activeId && index === messages.length - 1 ? estimate : null} />}>
             {index === messages.length - 1 && messages[index - 1]?.role === "user" && !busy && !active?.archived && !LIMIT_REACHED.includes(message.text as never) && <button type="button" className="button secondary" onClick={() => retry(index)}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Try again", "もう一度試す")}</button>}</ReplyText>
-          {message.status !== "error" && <AnswerFigures figures={parseFigures(message.figures)} locale={locale} />}
+          {message.status !== "error" && <AnswerFigures figures={parseFigures(message.figures)} later={laterFigures(message.figures)} locale={locale} />}
           {!!message.sources?.length && <AnswerSources sources={message.sources} locale={locale} />}
         </article>)}
       <div ref={end} />

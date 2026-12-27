@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, isSynced, keepBoth, loadStore, markSynced, MAX_CHATS, mergeServer,
+  archiveChat, confirmDeleted, createChat, deleteChat, emptyStore, fillChat, isRefused, isSynced, keepBoth, loadStore, markSynced, MAX_CHATS, mergeServer,
   pendingUploads, renameChat, saveStore, setMessages, sorted, storeKey, titleFrom,
   type ChatStore, type KeyValueStorage, type StoredMessage,
 } from "../src/chat-store.ts";
@@ -15,6 +15,17 @@ function memory(initial: Record<string, string> = {}, limit = Infinity): KeyValu
   };
 }
 const ask = (text: string, answer = "an answer"): StoredMessage[] => [{ role: "user", text }, { role: "assistant", text: answer, status: "done" }];
+
+test("a chat the account won't take stays here and doesn't hold up the others", () => {
+  let [store, first] = createChat(emptyStore(), 1); store = setMessages(store, first.id, ask("One"), 5);
+  let second; [store, second] = createChat(store, 6); store = setMessages(store, second.id, ask("Two"), 7);
+  const refused = { [first.id]: 5 };
+  assert.deepEqual(pendingUploads(store, refused).map(c => c.id), [second.id]);
+  const after = mergeServer(store, []); // the account doesn't list it, but it wasn't deleted elsewhere
+  assert.ok(after.chats.some(c => c.id === first.id && c.messages.length === 2 && isRefused(c, refused)));
+  const changed = setMessages(store, first.id, ask("One, shorter"), 9); // a change is tried again
+  assert.deepEqual(pendingUploads(changed, refused).map(c => c.id).sort(), [first.id, second.id].sort());
+});
 
 test("chats are created, named from the first question, renamed, archived, restored and deleted", () => {
   let [store, chat] = createChat(emptyStore(), 1000);

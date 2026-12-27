@@ -80,10 +80,13 @@ function Figure({ figure, locale, own = false }: { figure: AnswerFigure | Compar
     points={figure.points.map((p) => ({ date: periodDate(p.period), water: null, sst: p.mean_c }))} />;
 }
 
-export function AnswerFigures({ figures, locale }: { figures: AnswerFigure[]; locale: Locale }) {
-  if (!figures.length) return null;
+export function AnswerFigures({ figures, later = 0, locale }: { figures: AnswerFigure[]; later?: number; locale: Locale }) {
+  const missing = later > 0 && <p className="assistant-figure-note">{say(locale, `This answer has ${later === 1 ? "a chart" : `${later} charts`} that this version of OCEAN can't show. ${later === 1 ? "It stays" : "They stay"} in the chat.`,
+    `この回答には、このバージョンのOCEANでは表示できない図が${later}点あります。図はチャットに残ります。`)}</p>;
+  if (!figures.length) return missing || null;
   return <section className="assistant-figures" aria-label={say(locale, "Charts from the data used", "使ったデータの図")}>
     {figures.map((figure, i) => <div key={i} className="assistant-figure"><Figure figure={figure} locale={locale} /></div>)}
     <p className="assistant-figure-note">{say(locale, "Drawn directly from the data the answer looked up, not written by the AI model.", "図は回答が参照したデータから直接描いたもので、AIモデルが書いたものではありません。")}</p>
+    {missing}
   </section>;
 }

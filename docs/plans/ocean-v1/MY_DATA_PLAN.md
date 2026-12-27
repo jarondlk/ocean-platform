@@ -421,15 +421,16 @@ temperatures, Ask OCEAN can give their mean and range, compare detections in the
 - *Kept apart* from the water temperature recorded in the file, and from other datasets.
 - *What is sent to Google's model* now includes these temperatures; the page's text under "Ask OCEAN" says so. No database change, and nothing in the way of going back.
 
-**An ANEMONE folder (2026-12-27, not deployed yet).** ANEMONE's public database keeps one folder for each water sample. "Choose folder"
+**An ANEMONE folder (live since 2026-12-27, generation 136).** ANEMONE's public database keeps one folder for each water sample. "Choose folder"
 on an eDNA dataset takes any of its folders, from one sample to a whole project. The page sends only `sample.tsv`,
 `community_qc3nn_target.tsv` (also packed as `.xz`) and `README.txt`; the sequence files, which make up most of a download, stay on the computer.
 The service turns them into the two tables of the template by the rules used for OCEAN's own ANEMONE samples (`assistant/build_data.py`; a test
 compares the two): site from the sample's name, times in UTC, controls by name or README, the most exact named rank, variants of one
 species added up. Reads that match no named group are kept in the table and left out with a warning. The two tables are what is stored, checked and downloadable.
 One folder gives at most about 7 MB of packed files, 5,000 samples and 64 MB unpacked. 1,500 invented samples with 60 species each took 0.6 s to read and 50 MB of memory.
-Samples whose folder has no species file count as samples without fish, and the page says how many. Tested with invented files in ANEMONE's recorded
-layout only: no real folder has been tried yet.
+Samples whose folder has no species file count as samples without fish, and the page says how many. Tested with invented folders in ANEMONE's recorded
+layout, and with the one real species file in `tests/fixtures/anemone`: the same 41 groups and reads as in OCEAN's own data. By the retained file lists each of the 10 projects fits the
+limits, the largest with 824 samples. No complete real folder has been tried: ANEMONE's downloads need a password.
 
 **5. Later, by demand.** Sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
 collection with review.
