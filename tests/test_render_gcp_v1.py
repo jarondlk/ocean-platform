@@ -214,7 +214,8 @@ def test_renderer_never_uses_network_commands_or_ambient_legacy_config(tmp_path,
     assert renderer.main(["--config", str(FIXTURE), "--check"]) == 0
 
 
-@pytest.mark.parametrize("raw", ['{"version":1,"version":2}', '{"secret":NaN}', '[]', 'null', '{', '"' + 'x' * renderer.MAX_BYTES + '"'])
+@pytest.mark.parametrize("raw", ['{"version":1,"version":2}', '{"secret":NaN}', '[]', 'null', '{', '"' + 'x' * renderer.MAX_BYTES + '"'],
+    ids=["duplicate-key", "nan", "not-an-object", "null", "cut-off", "too-large"])
 def test_bounded_unambiguous_inputs_and_safe_errors(tmp_path, capsys, raw):
     path = tmp_path / "bad.json"
     path.write_text(raw)
