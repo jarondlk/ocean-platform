@@ -3,7 +3,7 @@
 The owner always comes from the verified sign-in. A dataset takes part only while it is ready and its
 owner has switched chat on; both are checked again when its files are read, so switching it off or
 deleting it takes effect at once. Files are read only if the assistant looks something up in them.
-Sent to the model: the dataset's name, the described method, and the rows a lookup returns. Not sent:
+Sent to the model: the dataset's name, the described method, and the rows a lookup returns, with satellite temperatures if they were looked up. Not sent:
 who collected the data, the notes, and file names. CTD values are sent in the unit the person's file
 states or the person chose, never converted.
 """
@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from api import user_data_routes as datasets
+from api import user_data_satellite as satellite
 from api.user_data_casts import cast_list
 from api.user_data_checks import _number, measured
 from api.user_data_layouts import NO_VALUE, reading
@@ -27,16 +28,18 @@ def _switched_on(row) -> bool:
     return row.kind in ("edna", "ctd") and row.status == "ready" and json.loads(row.details_json).get("chat") is True
 
 
-def frames(files: dict[str, bytes], zone: str | None, names) -> Frames:
+def frames(files: dict[str, bytes], zone: str | None, names, sst_source: str | None = None) -> Frames:
     """`names`: a dictionary, or a `Lookup`: name as written -> OCEAN's row for it. Negative controls are left out, as on the pages."""
     read = _read(files, zone)
     if read is None:
         raise Unavailable
     water, detections = read
+    # Without a source nothing was looked up, or it was removed.
+    warmth = satellite.found(files.get(datasets.SATELLITE)) if sst_source else {}
     samples = [{"sample_id": i, "project": record.get("project", ""), "site": site or "", "site_code": "", "collected_utc": time,
                 **{k: _number(record.get(k, "")) for k in ("lat", "lon")},
                 **{k: measured(record, k) for k in ("water_temp_c", "salinity")},
-                "is_control": False, "source_url": None, "sst_c": None, "distance_km": None}
+                "is_control": False, "source_url": None, **dict(zip(("sst_c", "distance_km"), warmth.get(i, (None, None))))}
                for i, (site, time, record) in water.items()]
     rows = []
     for record in detections:
@@ -46,7 +49,7 @@ def frames(files: dict[str, bytes], zone: str | None, names) -> Frames:
                      "family": (known["family"] or "") if known else "", "genus": name.split()[0] if rank in ("species", "genus") else "",
                      "species": name if rank == "species" else "", "reads": _number(record["reads"]), "copies_per_ml": None,
                      "not_matched": known is None})
-    return Frames(samples, rows)
+    return Frames(samples, rows, sst_source)
 
 
 def casts(files: dict[str, bytes], zone: str | None, measurements: list[dict]) -> Casts:
@@ -68,8 +71,12 @@ def switched_on(session_factory, user_id) -> list[OwnDataset]:
     with session_factory() as session:
         rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready")
                                .order_by(UserDataset.name, UserDataset.dataset_id)).all()
-        return [OwnDataset(row.dataset_id, row.name, json.loads(row.details_json).get("method", ""),
-                           _loader(session_factory, user_id, row.dataset_id), row.kind) for row in rows if _switched_on(row)]
+        found = []
+        for row in filter(_switched_on, rows):
+            details = json.loads(row.details_json)
+            found.append(OwnDataset(row.dataset_id, row.name, details.get("method", ""), _loader(session_factory, user_id, row.dataset_id), row.kind,
+                                    bool((details.get(datasets.SATELLITE) or {}).get("found"))))
+        return found
 
 
 def _loader(session_factory, user_id, dataset_id):
@@ -84,11 +91,12 @@ def _loader(session_factory, user_id, dataset_id):
                 known = datasets.known_names() if kind == "edna" else None
                 if kind == "edna" and known is None:
                     raise Unavailable
-                contents, zone = datasets._contents(session, row), json.loads(row.details_json).get("time_zone")
+                contents, details = datasets._contents(session, row), json.loads(row.details_json)
+                zone = details.get("time_zone")
         except SQLAlchemyError:
             # Its text quotes the query and the account's id, and what is raised here can reach the model.
             raise Unavailable from None
         if kind == "ctd":
             return casts(contents, zone, report["summary"].get("measurements", []))
-        return frames(contents, zone, known.lookup(report.get("answers", {})))
+        return frames(contents, zone, known.lookup(report.get("answers", {})), datasets._source(details.get(datasets.SATELLITE)))
     return load

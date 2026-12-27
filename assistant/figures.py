@@ -249,6 +249,9 @@ def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
         return _own_map(samples, {site: {"samples": int(n)} for site, n in samples.site.value_counts().items()}, None)
     if name == "my_samples":
         return _own_places(dataset, args, row)
+    if name == "compare_my_samples_by_sst" and row.get("matched_as"):
+        split = _sst_split(row)
+        return split and {"figure": split}
     if name == "compare_my_site":
         return _own_compare(row)
     return None

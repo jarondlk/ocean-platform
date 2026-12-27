@@ -8,6 +8,8 @@ it are counted by hand from the rows below.
 """
 from __future__ import annotations
 
+import json
+
 from assistant.places import AREAS
 from evaluation.system.questions import Data, Question, _number, _pair
 
@@ -37,6 +39,8 @@ MK06,Acanthopagrus schlegelii,77
 MK03,Takifugu,61
 MK04,Takifugu,150
 """
+# Invented too, and different from what the file records: {sample: [°C, km to the cell]}, as from NOAA's blended product.
+SATELLITE = {"MK01": [15.1, 1.2], "MK02": [16.4, 1.2], "MK03": [19.0, 1.2], "MK04": [15.5, 2.0], "MK05": [16.9, 2.0], "MK06": [19.6, 2.0]}
 # Not steadily colder with depth, one empty salinity cell and one impossible one, and oxygen in a unit OCEAN doesn't use.
 PROFILES = b"""cast_id,station,date,lat,lon,depth_m,temperature_c,salinity_psu,DO (mL/L)
 A1,Mock Pier,2024-06-01,38.3,141.5,0,18.0,33.0,5.1
@@ -76,8 +80,8 @@ def _survey(ocean):
     rows = ocean.data.detections.drop_duplicates("taxon").set_index("taxon")
     known = {name: {"name": name, "rank": rows.at[name, "rank"], "family": rows.at[name, "family"]}
              for name in ("Engraulis japonicus", "Mugil cephalus", "Acanthopagrus schlegelii", "Takifugu") if name in rows.index}
-    files = {"samples": SAMPLES, "detections": DETECTIONS}
-    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known))
+    files = {"samples": SAMPLES, "detections": DETECTIONS, "satellite": json.dumps(SATELLITE).encode()}
+    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known, "blended"), satellite=True)
 
 
 def own_questions(data: Data, own: str = "edna") -> list[Question]:
@@ -144,6 +148,13 @@ def survey_questions(data: Data) -> list[Question]:
               [_number(0, "own samples with it")], counts),
         *_ask("temperature", "What water temperature did I record for my sample MK03?", "自分の試料MK03の水温は何度でしたか？",
               [_number(20.4, "water temperature")], (*listing, "my_sample_taxa")),
+        *_ask("satellite", "What was the mean satellite temperature at my own samples, and which satellite product is it from?",
+              "自分の試料の衛星海面水温の平均は何度で、どの衛星プロダクトの値ですか？",
+              [_number(17.08, "mean satellite °C", 0.05)], ("my_sst_summary",), ["Blended"]),
+        # Split at the median, 16.65 °C: in all three cooler samples, and in one of the three warmer ones.
+        *_ask("warmer", "By satellite temperature, was Engraulis japonicus detected more often in my warmer or my cooler samples? Give the number of samples in each group.",
+              "衛星海面水温で分けると、Engraulis japonicusは自分の試料のうち高水温側と低水温側のどちらで多く検出されましたか？それぞれの試料数も示してください。",
+              [_number(3, "cooler samples with it"), _number(1, "warmer samples with it")], ("compare_my_samples_by_sst",)),
         *_ask("compare", "Compare how often Mugil cephalus was detected in my own samples and in OCEAN's samples from Miyagi.",
               "Mugil cephalusの検出頻度を、自分の試料とOCEANの宮城の試料で比べてください。",
               [_number(2, "own samples with it"), _number(6, "own samples"), _number(hits, "OCEAN's samples with it"),
