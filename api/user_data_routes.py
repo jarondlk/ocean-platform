@@ -76,7 +76,7 @@ from api import user_data_anemone as anemone
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
-from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable
+from api.user_data_layouts import CHOICES, MADE, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
@@ -539,7 +539,7 @@ def _use(session, row, waiting):
     # A choice of a sheet or column the new file doesn't have was pointed out in the check, and has no use from here on.
     listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items()}
     sheets = {file: sheets["names"] for file, sheets in waiting["checked"]["sheets"].items()}
-    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else not name or file not in listed or name in listed[file])}
+    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else not name or name == MADE.get(target) or file not in listed or name in listed[file])}
                for file, chosen in waiting["columns"].items()}
     if choices := {file: chosen for file, chosen in choices.items() if chosen}:
         details[CHOICES] = choices
