@@ -211,3 +211,18 @@ def test_a_made_column_is_kept_with_the_dataset(client):  # noqa: F811
     assert answer["columns_chosen"] == ["profiles"] and answer["report"]["columns"]["profiles"]["read"]["station"] == "=cast_id"
     back = change(client, dataset, {"profiles": {"station": None}}).json()["dataset"]
     assert not back["columns_chosen"] and "missing_column" in codes(back["report"])
+
+
+@pytest.mark.parametrize("content, chosen, station", [(LABELLED, {"station": "=cast_id"}, "O-s1"), (UNCAST, {"cast_id": "=station+date"}, "Bay")])
+def test_a_made_column_stays_when_the_file_is_replaced(client, content, chosen, station):  # noqa: F811
+    client, *_ = client
+    dataset = post(client, "create", {"name": "Casts", "kind": "ctd"}).json()["dataset"]["id"]
+    upload(client, dataset, "profiles", content)
+    change(client, dataset, {"profiles": chosen})
+    draft = post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}}).json()["dataset"]
+    assert post(client, "update", {"id": dataset, "status": "ready", "token": draft["token"]}).json()["dataset"]["status"] == "ready"
+    waiting = upload_new(client, dataset, "profiles", content.replace(b",13\n", b",14\n").replace(b",20\n", b",21\n")).json()["dataset"]["replacement"]
+    assert waiting["report"]["ok"]
+    used = post(client, "replace", {"id": dataset, "action": "use", "token": waiting["token"]}).json()["dataset"]
+    assert used["columns_chosen"] == ["profiles"] and used["report"]["ok"]
+    assert post(client, "casts", {"id": dataset}).json()["casts"][0]["station"] == station
