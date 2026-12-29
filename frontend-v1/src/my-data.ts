@@ -196,6 +196,8 @@ export function problemText(problem: Problem, locale: Locale): string {
     read_as_midday: [`${rows} without a time of day, read as midday.`, `時刻がないため正午として読み取った行：${c}行`],
     midnight_dates: [`${rows} with a date at 00:00 and no other time, read as a date without a time.`, `日付の時刻が00:00のみのため、時刻なしの日付として読み取った行：${c}行`],
     two_times: [`${rows} where the date holds one time and the time column another. The date's time is used.`, `日付に含まれる時刻と時刻の列が異なる行：${c}行。日付の時刻を使用します。`],
+    time_unread: [`${rows} with a time that couldn't be read, so only the date is used. Write times as 14:30.`, `時刻を読み取れず、日付のみを使用する行：${c}行。時刻は「14:30」の形式で入力してください。`],
+    no_depth: [`${rows} with 9999 as depth, a marker for missing data. ${count === 1 ? "It is" : "They are"} left out.`, `水深が欠測値（9999）のため、使用しない行：${c}行`],
     sites_not_listed: [`There are too many sites to list them all: ${n(count, "1 is", "# are")} left out of the site lists and the map. Their samples still count.`, `地点が多すぎるため、地点の一覧と地図に含まれない地点：${c}地点。試料は集計に含まれます。`],
     no_rows: ["This file has no rows below its column names.", "列名の下にデータの行がありません。"],
     too_many_rows: ["This file has more than 300,000 rows. Split it into smaller datasets.", "30万行を超えています。複数のデータセットに分けてください。"],

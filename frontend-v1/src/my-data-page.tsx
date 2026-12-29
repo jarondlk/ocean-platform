@@ -163,7 +163,7 @@ function One({ id, locale, client, go, lost, tell, onAsk }: Props & { id: string
   /** Run one change at a time; `at` says which part of the page shows a failure. `focus`: where to go on if the control used is no longer there. */
   const run = async (at: string, work: () => ReturnType<MyDataClient["get"]>, done?: { focus?: string; news?: (data: Dataset) => string }) => {
     if (busy) return false;
-    setBusy(at); setError(null);
+    setBusy(at); setError(null); tell("");
     const result = await work();
     setBusy(null);
     if (result.ok) { if (done?.focus) refocus(done.focus); setData(result.value); if (done?.news) tell(done.news(result.value)); return true; }

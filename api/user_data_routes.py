@@ -343,8 +343,27 @@ def _current(session, row):
     """Check again a dataset saved before the files were read as they are now."""
     if json.loads(row.report_json).get("rules") != RULES:
         session.refresh(row, with_for_update=True)  # another tab may be changing it, or have checked it by now
-    if json.loads(row.report_json).get("rules") != RULES:
-        _recheck(session, row, _contents(session, row))
+    if (before := json.loads(row.report_json).get("rules", 0)) != RULES:
+        contents = _contents(session, row)
+        _recheck(session, row, contents)
+        if before < 9:
+            _forget_moved(session, row, contents)
+
+
+def _forget_moved(session, row, contents):
+    """Leave out the satellite temperatures of samples that are now read as taken on another day. They can be looked up again."""
+    details = json.loads(row.details_json)
+    if not (looked_up := details.get(SATELLITE)):
+        return
+    known, moved = json.loads(contents.get(SATELLITE, b"{}")), satellite.moved(contents, details.get("time_zone"))
+    kept = {i: value for i, value in known.items() if i not in moved}
+    if len(kept) == len(known):
+        return
+    _keep_satellite(session, row.user_id, row.dataset_id, row.version, kept)
+    try:
+        _set_satellite(row, satellite.progress(satellite.places(contents, details.get("time_zone")), kept, _source(looked_up)))
+    except satellite.TooMany:
+        _set_satellite(row, None)
 
 
 def _replacement(session, row, files) -> dict | None:
