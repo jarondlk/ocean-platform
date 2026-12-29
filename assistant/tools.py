@@ -51,6 +51,8 @@ LIMITS = {
     "places": ["Named areas use approximate rectangles, not official boundaries."],
 }
 # A genus or family can be counted in two ways, which give different numbers.
+UNKNOWN_NAME = ("OCEAN's eDNA data has no taxon named '{}'. Its names are scientific ones (species, genus or family); a common name or another spelling isn't recognised. "
+                "This is not a zero: look the taxon up under its scientific name before saying anything about it.")
 INSIDE = "samples_with_taxon counts every detection inside this group, also those named to a species or genus in it."
 NOT_FURTHER = ("samples_where_not_identified_further counts only samples with a detection named exactly this, as the species pages and top_taxa do. "
                "A sample can be in both numbers.")
@@ -261,6 +263,10 @@ class Tools:
         det = det[self._taxon_mask(det, taxon)]
         return frame.assign(detected=frame.sample_id.isin(det.sample_id)), det
 
+    def _name_known(self, taxon) -> bool:
+        """Whether any detection in OCEAN counts for this name, wherever and whenever it was."""
+        return bool(self._taxon_mask(self.data.detections, taxon).any())
+
     @staticmethod
     def _matched(result, det):
         return _listed(result, "matched_as", sorted(det.taxon.unique().tolist()), 10, "the first 10 names by alphabet")
@@ -357,6 +363,8 @@ class Tools:
         if taxon:
             frame, det = self._detected(frame, taxon)
             result["taxon"] = taxon
+            if not self._name_known(taxon):
+                return {**result, "error": UNKNOWN_NAME.format(taxon)}
             self._matched(result, det)
             if group_by in ("year", "month", "season", "site"):
                 g = (frame.groupby(group_by).agg(samples=("detected", "size"), detected=("detected", "sum"))
@@ -401,6 +409,8 @@ class Tools:
         if len(frame) < 6:
             return {"notes": notes, "error": f"Only {len(frame)} samples with SST match; too few to compare.",
                     "limits": LIMITS["comparison"]}
+        if not self._name_known(taxon):
+            return {"notes": notes, "taxon": taxon, "error": UNKNOWN_NAME.format(taxon), "limits": LIMITS["edna"][:4]}
         frame, det = self._detected(frame, taxon)
         cut = float(threshold_c if threshold_c is not None else frame.sst_c.median())
         groups = []
