@@ -278,6 +278,9 @@ def read(files: dict, zone: str | None, units: dict | None, report=None) -> tupl
     if opened is None:
         return None
     header, rows = opened
+    if len(header) > MAX_COLUMNS:
+        _usable(header, {}, FILE, report)
+        return None
     columns, stated, unit = _find_columns(header, report, _chosen(header, FILE, report, choices))
     _offer(header, columns, FILE, report)
     written = " ".join(((choices or {}).get("site") or "").removeprefix("=").split()) if ((choices or {}).get("site") or "").startswith("=") else ""
