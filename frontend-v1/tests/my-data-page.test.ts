@@ -19,7 +19,8 @@ const maps: any[] = [];
 const { aroundJapan } = load("catalogue-map.tsx");
 const hooks = load("page-hooks.ts", { "./my-data": myData });
 const casts = load("my-data-casts.tsx", { "./my-data": myData, "./edna-model": ednaModel, "./page-hooks": hooks });
-const page = load("my-data-page.tsx", { "./my-data-casts": casts, "./page-hooks": hooks, "./my-data": myData, "./edna-model": ednaModel, "./catalogue-map": { aroundJapan, CatalogueMap: (props: any) => { maps.push(props); return null; } } });
+const loggers = load("my-data-loggers.tsx", { "./my-data": myData, "./edna-model": ednaModel, "./page-hooks": hooks, "./my-data-casts": casts });
+const page = load("my-data-page.tsx", { "./my-data-casts": casts, "./my-data-loggers": loggers, "./page-hooks": hooks, "./my-data": myData, "./edna-model": ednaModel, "./catalogue-map": { aroundJapan, CatalogueMap: (props: any) => { maps.push(props); return null; } } });
 const render = (component: any, props: object) => renderToStaticMarkup(React.createElement(component, props as any)).replaceAll("&quot;", '"');
 
 test("the check shows where each site is, and says which are not near Japan or have no place", () => {
@@ -72,7 +73,82 @@ test("the chat switch says what is sent for each type of dataset", () => {
   const ctd = draw("ctd", false, "en"), edna = draw("edna", false, "en");
   assert.match(ctd, /Allow in Ask OCEAN/); assert.match(ctd, /stations and cast names, dates, coordinates, depths, measurements with their units/); assert.match(ctd, /“Measured by” and your notes aren.*t sent/); assert.doesNotMatch(ctd, /species/);
   assert.match(edna, /species and read counts/); assert.doesNotMatch(edna, /casts?\b/);
+  const logger = draw("logger", false, "en");
+  assert.match(logger, /daily or monthly temperatures with the number of readings/); assert.match(logger, /only daily or monthly values are sent: mean, lowest and highest\. With one reading a day, these are your readings\. “Measured by” and your notes aren.*t sent/); assert.doesNotMatch(logger, /species|casts?\b/); assert.match(draw("logger", false, "ja"), /記録が1日1回の場合は、記録そのものと同じ値になります。「観測者・機関」とメモは送信されません/);
   assert.match(draw("ctd", true, "ja"), /使用をやめる/); assert.match(draw("ctd", false, "ja"), /測定値とその単位.*「観測者・機関」とメモは送信されません/);
+});
+
+const days = { date: ["2024-06-01", "2024-06-02", "2024-06-05"], readings: [24, 24, 3], mean: [16, 16.5, 17], min: [15, 15.5, 16.8], max: [17, 18, 17.2] };
+const logger = { key: "k", site: "Bay", logger: "L1", depths: [2, 2], readings: 51, interval: 3600, first: "2024-06-01", last: "2024-06-05", mean: 16.3, min: 15, max: 18 };
+
+test("a logger's days are drawn with their range, a missing day is a gap, and the numbers are in a table", () => {
+  const view = (locale: string, more = {}) => render(loggers.LoggerView, { data: { loggers: [logger], zone: "UTC+09:00", chosen: logger, days: 3, daily: days, ...more }, locale });
+  const en = view("en"), ja = view("ja");
+  assert.match(en, /aria-label="Daily water temperature at Bay · L1 · 2 m, 2024-06-01 to 2024-06-05: 15\.0 to 18\.0 °C"/); assert.match(ja, /日ごとの水温/);
+  assert.equal(en.match(/<polyline/g)?.length, 1); assert.equal(en.match(/<polygon/g)?.length, 1); assert.equal(en.match(/md-range-one/g)?.length, 1);
+  assert.match(en, /Days are counted in UTC\+09:00/); assert.match(en, /<details><summary>Numbers of each day/); assert.match(ja, /日ごとの数値/); assert.doesNotMatch(en, /days are shown/);
+  assert.match(view("en", { days: 5000 }), /The last 3 of 5,000 days are shown/);
+  // A logger that records every third day has no gaps for that.
+  assert.equal(render(loggers.DailyChart, { daily: days, name: "Bay", step: 5, locale: "en" }).match(/md-range-one/g), null);
+  assert.doesNotMatch(render(loggers.DailyChart, { daily: { date: ["2024-06-01"], readings: [1], mean: [16], min: [16], max: [16] }, name: "Bay", locale: "en" }), /NaN/);
+});
+
+test("the site of a file without one is asked for, and stays a choice", () => {
+  const report = (read: object) => ({ ok: false, problems: [], summary: {}, columns: { temperatures: { names: ["time", "temp", "place"], fields: ["site", "time"], read, made: { field: "site", value: "=Mock Bay", example: null } } } });
+  const ask = (read: object, locale = "en") => render(loggers.SiteName, { report: report(read), locale, busy: false, onColumns() {} });
+  assert.match(ask({}), /Site name for the whole file/); assert.match(ask({}), /aria-invalid="true"/); assert.match(ask({}, "ja"), /ファイル全体の地点名/);
+  assert.match(ask({ site: "=Mock Bay" }), /value="Mock Bay"/); assert.equal(ask({ site: "place" }), "");
+  assert.equal(render(loggers.SiteName, { report: { ok: false, problems: [], summary: {} }, locale: "en", busy: false, onColumns() {} }), "");
+  const table = render(page.ColumnTable, { report: report({ site: "=Mock Bay" }), locale: "en", busy: false, onColumns() {} });
+  assert.match(table, /<option value="=Mock Bay" selected="">Whole file: Mock Bay/); assert.match(table, /Date and time<small> \(time\)/);
+});
+
+test("a logger check counts loggers and readings, and says in which time zone days are counted", () => {
+  const report = { ok: true, problems: [], summary: { readings: 1536, sites: 2, loggers: 2, with_coordinates: 2, first: "2024-06-01", last: "2024-07-02", interval: [600, 3600], zone: "UTC+09:00", mean: 17.8, min: 14, max: 21 } };
+  const en = render(page.Check, { report, locale: "en" }), ja = render(page.Check, { report, locale: "ja" });
+  assert.match(en, /Loggers<\/dt><dd>2/); assert.match(en, /10 min – 1 h/); assert.match(en, /14 – 21 °C/); assert.match(en, /Days are counted in UTC\+09:00/); assert.match(ja, /10分 – 1時間/); assert.match(ja, /ロガー<\/dt><dd>2/);
+  assert.deepEqual([1, 90, 86400, 172800].map(s => loggers.every(s, "en")), ["1 s", "90 s", "1 day", "2 days"]);
+});
+
+test("notes that change what the numbers mean are seen without opening anything", () => {
+  const note = (code: string, to?: string) => ({ code, level: "note", file: "temperatures", count: 1, examples: [], ...(to ? { to } : {}) });
+  const report = { ok: true, summary: {}, problems: [note("dates_read_as", "day/month/year"), note("converted_fahrenheit"), note("zone_from_name", "UTC"), note("site_for_all", "Bay")] };
+  const [open, closed] = render(page.Check, { report, locale: "en" }).split("<details");
+  assert.match(open, /Dates were read as day\/month\/year\. Check the first and last date/); assert.match(open, /converted from °F to °C/); assert.match(open, /time zone the column name states: UTC/);
+  assert.doesNotMatch(closed, /converted|Dates were|time zone/); assert.match(closed, /site you named: Bay/);
+  const ja = render(page.Check, { report: { ...report, problems: [note("dates_read_as", "month/day/year, day/month/year"), note("converted_fahrenheit")] }, locale: "ja" });
+  assert.match(ja, /月\/日\/年と日\/月\/年/); assert.match(ja, /°Fから°Cに換算/); assert.doesNotMatch(ja, /<details/);
+});
+
+test("with several temperature columns the choice of one is open", () => {
+  const report = { ok: false, summary: {}, problems: [{ code: "which_temperature", level: "error", file: "temperatures", count: 2, to: "“Air”, “Water”", examples: [] }], columns: { temperatures: { names: ["time", "Air", "Water"], fields: ["time", "temperature"], read: { time: "time" } } } };
+  assert.match(render(page.Check, { report, locale: "en" }), /2 temperature columns: “Air”, “Water”\. Choose the one with the water temperature/);
+  const table = render(page.ColumnTable, { report, locale: "en", busy: false, onColumns() {} });
+  assert.match(table, /<details[^>]* open=""/); assert.match(table, /class="is-open"><option value="" selected="">Choose a column/);
+});
+
+test("the order of dates is asked for where the file leaves it open", () => {
+  const orders = { options: ["month/day/year", "day/month/year"], read: null as string | null }, columns = { names: ["time"], fields: ["time"], read: { time: "time" }, orders };
+  const report = { ok: false, summary: {}, problems: [{ code: "date_order", level: "error", file: "temperatures", count: 1, examples: [] }], columns: { temperatures: columns } };
+  const show = (locale: string, read: string | null) => render(loggers.DateOrder, { report: { ...report, columns: { temperatures: { ...columns, orders: { ...orders, read } } } }, locale, busy: false, onColumns() {} });
+  assert.match(render(page.Check, { report, locale: "en" }), /Choose the order below/);
+  assert.match(show("en", null), /aria-invalid="true".*Choose an order.*month\/day\/year.*day\/month\/year/); assert.match(show("ja", null), /ファイルの日付の順序.*月\/日\/年/);
+  assert.match(show("en", "day/month/year"), /<option value="day\/month\/year" selected="">/); assert.doesNotMatch(show("en", "day/month/year"), /Choose an order|is-open/);
+  assert.equal(render(loggers.DateOrder, { report: { ...report, columns: { temperatures: { ...columns, orders: undefined } } }, locale: "en", busy: false, onColumns() {} }), "");
+});
+
+test("depths taken as one logger are said openly", () => {
+  const report = { ok: true, summary: {}, problems: [{ code: "depths_joined", level: "note", file: "temperatures", count: 1, examples: [{ row: 2, value: "Bay, 1–4 m" }] }] };
+  const html = render(page.Check, { report, locale: "en" }); assert.match(html, /taken as one logger.*Bay, 1–4 m/); assert.doesNotMatch(html, /<details/);
+  assert.match(render(page.Check, { report, locale: "ja" }), /1台のロガーのものとしました/);
+});
+
+test("°F can be chosen for a logger, and a day with few readings is marked", () => {
+  const rows = [{ name: "temperature", column: "temp", unit: "°F", values: 3, stated: false, options: ["°C", "°F"] }], unit = render(page.UnitTable, { rows, locale: "en", busy: false, onUnit() {} });
+  assert.match(unit, /<option value="°F" selected="">/); assert.match(unit, /Values in °F are converted to °C/); assert.doesNotMatch(unit, /never converted/);
+  assert.match(render(page.UnitTable, { rows: [{ ...rows[0], unit: "°C", options: ["°C"] }], locale: "en", busy: false, onUnit() {} }), /never converted/);
+  const view = render(loggers.LoggerView, { data: { loggers: [logger], zone: "UTC", chosen: logger, days: 3, daily: days }, locale: "en" });
+  assert.equal(view.match(/class="is-part"/g)?.length, 1); assert.match(view, /1 day has fewer than half of the usual readings/);
 });
 
 test("columns can be chosen: open while one is missing, with every column of the file to pick from", () => {

@@ -50,6 +50,8 @@
 .md-problems li { display: flex; gap: 10px; min-width: 0; }
 .md-problems li.is-error svg { color: var(--danger); }
 .md-problems li.is-warning svg { color: var(--warning); }
+.md-problems li.is-note svg { color: var(--muted); }
+.md-open-notes { margin-top: 12px; }
 .md-problems li > div { min-width: 0; }
 .md-problems p { margin: 0; font-size: 13px; line-height: 1.55; }
 .md-problems strong { font-weight: 550; margin-right: 4px; }
@@ -132,4 +134,15 @@
 .md-profile circle { fill: var(--blue-ink); }
 .md-profile .md-at { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .md-profile .md-at-dot { stroke: var(--surface); stroke-width: 2; }
+.md-daily { max-width: 860px; }
+.md-daily circle.is-part { fill: var(--surface); stroke: var(--blue-ink); }
+.md-daily .md-range { fill: var(--blue-ink); fill-opacity: .18; }
+.md-daily .md-range-one { stroke: var(--blue-ink); stroke-opacity: .35; stroke-width: 2; }
+.md-daily polyline { stroke-width: 1.5; }
+.md-daily-keys i { display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; background: var(--blue-ink); }
+.md-daily-keys .md-key-mean { height: 2px; }
+.md-daily-keys .md-key-range { height: 10px; margin-left: 14px; opacity: .3; }
+.md-site-name { display: flex; align-items: flex-end; gap: 10px 12px; flex-wrap: wrap; }
+.md-site-name .md-field { flex: 0 1 320px; }
+.md-site-name p { flex: 1 0 100%; margin: 0; }
 .md-link { padding: 0; border: 0; background: none; color: var(--blue-ink); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }

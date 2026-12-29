@@ -64,3 +64,25 @@ def test_hidden_columns_listed_many_times_count_once():
     columns = "<cols>" + '<col min="4" max="16384" hidden="1"/>' * 60_000 + "</cols>"
     sheet = excel.open_sheet(workbook({"rows": [["sample_id", "site", "collected_at", "salinity"], ["A1", "Bay", "2024-06-01", 33]], "columns": columns}))
     assert len(list(sheet.rows)) == 2 and len(sheet.hidden_columns) == 1
+
+
+LOGGED = "site,time,temperature_c,depth_m,lat,lon\n"
+
+
+@pytest.mark.parametrize("row", [
+    lambda i: f"S,2021-{1 + i % 12:02d}-{1 + i % 28:02d} {i % 24:02d}:{i % 60:02d}:{i % 59:02d},{10 + i % 9},{i / 7:.4f},{35 + i * 1e-6:.6f},139",  # another depth and place in every row
+    lambda i: f"S{i % 200},2021-01-{1 + i % 28:02d} {i % 24:02d}:{i % 60:02d},{10 + i % 9},{i % 4000},,",  # as many loggers as are allowed, in no order
+    lambda i: f"S,{1 + i % 12:02d}/{1 + i // 12 % 28:02d}/{i // 400 % 100:02d} 10:00,x,,,",  # nothing can be read
+])
+def test_a_long_logger_file_is_checked_in_time(row):
+    text = LOGGED + "\n".join(map(row, range(300_000)))
+    if len(text) > 25_000_000:
+        raise AssertionError("not a file that could be sent")
+    report = check("logger", {"temperatures": text.encode()}, "UTC")
+    assert len(json.dumps(report)) < 200_000
+
+
+def test_more_loggers_or_rows_than_allowed_are_refused():
+    many = check("logger", {"temperatures": (LOGGED + "".join(f"S{i},2021-01-01 10:00,15,,,\n" for i in range(300_000))).encode()}, "UTC")
+    assert "too_many_loggers" in codes(many)
+    assert "too_many_rows" in codes(check("logger", {"temperatures": (LOGGED + "S,2021-01-01 10:00,15,,,\n" * 300_001).encode()}, "UTC"))

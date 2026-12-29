@@ -49,7 +49,7 @@ def broken(content):
 
 # ---- the same as CSV ----
 
-@pytest.mark.parametrize("folder", sorted(p.name for p in MOCK.iterdir() if p.is_dir() and any(p.glob("*.?sv"))))
+@pytest.mark.parametrize("folder", sorted(p.name for p in MOCK.iterdir() if p.is_dir() and any(p.glob("*.?sv")) and not p.name.startswith("11")))  # 11 is loggers
 def test_every_layout_gives_the_same_report_and_rows_as_its_text_file(folder):
     """Samples; detections as long, wide, one column per rank, lineage, matrix and variants; Japanese; and a file full of mistakes."""
     plain, books = {}, {}

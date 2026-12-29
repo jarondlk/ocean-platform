@@ -83,3 +83,14 @@ test("links in running text are marked by more than their place, and small windo
   for (const place of [".md", ".runtime-account-details", ".ep-limits", ".release-meta", ".ep-note", ".md-also", ".ch-footnote"]) assert.ok(rule.split(", ").includes(place), place);
   assert.match(css("assistant-chat.css"), /@media \(max-height: 560px\) \{\s+\.assistant \{ overflow-y: auto; \}/);
 });
+
+test("a person's loggers are shown on their own site, with the reason and the days sampled", () => {
+  const { OwnLoggers } = load("edna-own"), day = { date: "2024-06-01", readings: 24, mean: 16, min: 15.4, max: 16.6 };
+  const one = { dataset: "a".repeat(32), dataset_name: "Loggers", site: "Bay", logger: "L1", depths: [2, 2], by: "name", km: 0.02, days: [day] };
+  const page = { own: true, temperature: [{ date: "2024-06-01", water_temp_c: 16.2 }], loggers: [one, { ...one, site: "Pier", by: "distance", km: 0.56, days: [] }], loggers_not_shown: 1 };
+  const en = render(OwnLoggers, { page, locale: "en" }), ja = render(OwnLoggers, { page, locale: "ja" });
+  assert.match(en, /same site name, less than 0\.1 km away/); assert.match(en, /0\.6 km from this site/); assert.match(en, /16\.0<\/td><td class="num">15\.4 – 16\.6<\/td><td class="num">24<\/td><td class="num">16\.2/);
+  assert.match(en, /Days are counted in UTC here/); assert.match(en, /no readings on your sampling days/); assert.match(en, /More of your loggers/);
+  assert.match(ja, /この地点の自分の水温ロガー/); assert.match(ja, /地点名が同じ・距離0\.1 km未満/); assert.match(ja, /採水日の記録はありません/);
+  for (const none of [{ ...page, own: undefined }, { ...page, loggers: [] }, { own: true, temperature: [] }]) assert.equal(render(OwnLoggers, { page: none, locale: "en" }), "");
+});
