@@ -14,6 +14,7 @@ import json
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from api import user_data_layouts as layouts
 from api import user_data_routes as datasets
 from api import user_data_satellite as satellite
 from api.user_data_casts import cast_list
@@ -63,7 +64,9 @@ def casts(files: dict[str, bytes], zone: str | None, measurements: list[dict]) -
 
     def read(name):
         cells = [record.get(name, "") for record in records]
-        return [reading(cell, name, units[name]) for cell in cells], [cell.strip().casefold() in NO_VALUE for cell in cells]
+        values = [reading(cell, name, units[name]) for cell in cells]
+        # A left-out 99999 or -999 is a mark for no value, not a number the sea can't have.
+        return values, [value is None and (cell.strip().casefold() in NO_VALUE or bool(layouts.NO_READING.fullmatch(cell.strip()))) for value, cell in zip(values, cells)]
     return Casts(found, [(record["cast_id"], _number(record["depth_m"])) for record in records], units, read)
 
 
