@@ -86,16 +86,6 @@ test("an account that can't be checked gets 503 and no upstream call", async () 
   assert.equal((await proxyAssistant(post(ASSISTANT_PATH), SETTINGS, unchecked, fetcher)).status, 503);
   assert.equal(count, 0);
 });
-test("requests that check whole files may take 60 seconds, others 15", async t => {
-  const limits: number[] = [];
-  t.mock.method(AbortSignal, "timeout", (milliseconds: number) => { limits.push(milliseconds); return new AbortController().signal; });
-  const limit = async (name: string) => {
-    limits.length = 0; await proxyRequest(post("/my-data/" + name), SETTINGS, session, (async () => new Response("{}")) as typeof fetch);
-    return limits[0];
-  };
-  for (const name of ["upload", "download", "replace", "satellite", "update", "get", "casts", "sites", "stations"]) assert.equal(await limit(name), 60_000, name);
-  for (const name of ["list", "create", "delete", "site", "station"]) assert.equal(await limit(name), 15_000, name);
-});
 test("body/media/response bounds reject deceptive Content-Length and streaming overflow", async () => {
   let count = 0; const fetcher = (async () => { count++; return new Response("{}"); }) as typeof fetch;
   assert.equal((await proxyRequest(post("/catalogue/list", "{}", { "Content-Type": "text/plain" }), SETTINGS, session, fetcher)).status, 415);

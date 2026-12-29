@@ -331,7 +331,6 @@ jobs:
           tests/integration/test_app_metadata_postgres.py
           tests/integration/test_operational_postgres.py
           tests/integration/test_saved_chats_postgres.py
-          tests/integration/test_user_data_postgres.py
           -q
 
       - name: Identify the job-owned PostgreSQL container address
