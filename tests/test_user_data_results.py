@@ -182,8 +182,10 @@ def test_opening_and_changing_datasets_have_their_own_limit():
     assert {policy_for_request("POST", "/my-data/" + name).scope for name in ("get", "update", "replace")} == {"my_data_checks"}
 
 
-def test_a_failed_start_says_which_step_and_kind_but_no_values(monkeypatch, caplog):
+def test_a_failed_start_says_which_step_and_kind_but_no_values(monkeypatch):
     monkeypatch.setenv("OCEAN_V1_HOST_CONFIG", "/nowhere/settingSentinel.json")
-    with caplog.at_level(logging.ERROR, logger="uvicorn.error"), pytest.raises(v1_host.HostConfigurationError):
+    lines = []  # not caplog: other tests set up logging of their own
+    monkeypatch.setattr(logging.getLogger("uvicorn.error"), "error", lambda text, *values: lines.append(text % values))
+    with pytest.raises(v1_host.HostConfigurationError):
         v1_host.create_from_environment()
-    assert "settings failed (ValueError)" in caplog.text and "settingSentinel" not in caplog.text
+    assert lines == ["OCEAN could not start: settings failed (ValueError)"]
