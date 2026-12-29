@@ -16,6 +16,7 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
+from threading import Lock
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
@@ -55,6 +56,9 @@ async def _body(request: Request, model):
         return None
 
 
+_LOADING = Lock()  # so that they are read once
+
+
 @lru_cache(maxsize=2)
 def _pages(folder: str):
     from assistant.edna_pages import EdnaPages
@@ -66,7 +70,8 @@ def pages():
     folder = os.environ.get(DATA_ENV)
     if not folder or not (Path(folder) / "edna_samples.parquet").is_file():
         return None
-    return _pages(folder)
+    with _LOADING:
+        return _pages(folder)
 
 
 @lru_cache(maxsize=1)
@@ -81,7 +86,7 @@ async def _read(request: Request, model, compute):
     body = await _body(request, model)
     if body is None:
         return _error(422, "invalid_request", "Unexpected request fields")
-    source = pages()
+    source = await run_in_threadpool(pages)  # the first time it reads the tables
     if source is None:
         return _error(503, "edna_unavailable", "eDNA pages are unavailable")
     try:

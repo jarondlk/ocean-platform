@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -13,9 +14,8 @@ import config
 from tests.integration.test_saved_chats_postgres import account, pytestmark  # noqa: F401  (fixture and skip rule)
 
 
-def test_routes_and_account_removal(account):  # noqa: F811
+def service(factory, identity):
     from api import user_data_routes
-    engine, factory, identity, _ = account
     app = FastAPI()
     app.state.chat_session_factory = factory
 
@@ -24,7 +24,12 @@ def test_routes_and_account_removal(account):  # noqa: F811
         request.state.current_user = SimpleNamespace(id=identity)
         return await call_next(request)
     app.include_router(user_data_routes.router)
-    with TestClient(app) as client:
+    return TestClient(app)
+
+
+def test_routes_and_account_removal(account):  # noqa: F811
+    engine, factory, identity, _ = account
+    with service(factory, identity) as client:
         def post(name, body):
             return client.post("/my-data/" + name, json=body)
         dataset = post("create", {"name": "湾", "kind": "edna"}).json()["dataset"]["id"]
@@ -44,6 +49,35 @@ def test_routes_and_account_removal(account):  # noqa: F811
     with engine.connect() as connection:
         for table in ("user_dataset", "user_dataset_file"):
             assert connection.scalar(text(f"SELECT count(*) FROM {table} WHERE user_id = :id"), {"id": identity}) == 0
+
+
+def test_a_draft_being_changed_in_another_tab_is_not_cleared_away(account):  # noqa: F811
+    _, factory, identity, _ = account
+    with service(factory, identity) as client:
+        old, changing = (client.post("/my-data/create", json={"name": name, "kind": "edna"}).json()["dataset"]["id"] for name in ("Old", "Changing"))
+        with factory.begin() as session:
+            session.execute(text("UPDATE user_dataset SET updated_at = now() - interval '8 days' WHERE user_id = :id"), {"id": identity})
+        with factory.begin() as tab:
+            tab.execute(text("SELECT 1 FROM user_dataset WHERE user_id = :id AND dataset_id = :dataset FOR UPDATE"), {"id": identity, "dataset": changing})
+            assert [d["id"] for d in client.post("/my-data/list", json={}).json()["datasets"]] == [changing]
+            tab.execute(text("UPDATE user_dataset SET updated_at = now() WHERE dataset_id = :dataset"), {"dataset": changing})
+        assert [d["id"] for d in client.post("/my-data/list", json={}).json()["datasets"]] == [changing] and old != changing
+
+
+def test_checking_again_waits_for_a_change_in_another_tab(account):  # noqa: F811
+    _, factory, identity, _ = account
+    with service(factory, identity) as client, ThreadPoolExecutor(1) as pool:
+        dataset = client.post("/my-data/create", json={"name": "Bay", "kind": "edna"}).json()["dataset"]["id"]
+        with factory.begin() as session:
+            session.execute(text("UPDATE user_dataset SET report_json = replace(report_json, '\"rules\": ', '\"rules\": -') WHERE dataset_id = :dataset"), {"dataset": dataset})
+            before = session.scalar(text("SELECT report_json FROM user_dataset WHERE dataset_id = :dataset"), {"dataset": dataset})
+        assert '"rules": -' in before
+        with factory.begin() as tab:
+            tab.execute(text("UPDATE user_dataset SET report_json = replace(report_json, '\"rules\": -', '\"rules\": '), name = 'Cape' WHERE dataset_id = :dataset"), {"dataset": dataset})
+            opened = pool.submit(client.post, "/my-data/get", json={"id": dataset})
+            with pytest.raises(TimeoutError):
+                opened.result(timeout=1)
+        assert opened.result(timeout=20).json()["dataset"]["name"] == "Cape"
 
 
 @pytest.mark.parametrize("table", ["user_dataset", "user_dataset_file"])

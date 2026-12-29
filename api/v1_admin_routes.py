@@ -121,6 +121,8 @@ def update_user(session, actor, body: UpdateUser) -> dict:
         raise AdminError(422, "invalid_request", "Nothing to change")
     if body.id == actor.id and ((body.role not in (None, "admin")) or body.status == "suspended"):
         raise AdminError(409, "self_change_denied", "You cannot remove your own administrator access")
+    # One change at a time, so that two together can't leave OCEAN without an administrator.
+    session.scalars(select(AppUser).where(AppUser.role == "admin").order_by(AppUser.id).with_for_update()).all()
     user = session.get(AppUser, body.id)
     if user is None:
         raise AdminError(404, "not_found", "Account not found")

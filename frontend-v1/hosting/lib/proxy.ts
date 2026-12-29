@@ -7,7 +7,9 @@ const MAX_CHAT_SAVE_BODY = 900_000, CHAT_SAVE_PATH = "/research/assistant/chats/
 // A person's own file is sent as base64 in JSON: 10 MB of file is about 13.4 MB here, and comes back the same size.
 const MAX_FILE_BODY = 13_985_109, FILE_DEADLINE = 60_000, FILE_UPLOAD_PATH = "/my-data/upload", FILE_DOWNLOAD_PATH = "/my-data/download";
 // One batch of satellite temperatures waits for NOAA's server.
-const SATELLITE_PATH = "/my-data/satellite", REPLACE_PATH = "/my-data/replace"; // replacing checks both files, which takes seconds for large ones
+const SATELLITE_PATH = "/my-data/satellite", REPLACE_PATH = "/my-data/replace";
+// These may read or check the person's files again, which takes seconds for large ones.
+const SLOW_PATHS = new Set([FILE_UPLOAD_PATH, FILE_DOWNLOAD_PATH, SATELLITE_PATH, REPLACE_PATH, "/my-data/get", "/my-data/update", "/my-data/sites", "/my-data/site", "/my-data/taxon", "/my-data/casts", "/my-data/stations", "/my-data/station", "/my-data/station-cast"]);
 // Catalogue reads and the account's saved chats. The data assistant streams
 // through its own route (research/assistant/chat); old research paths are no
 // longer forwarded.
@@ -69,7 +71,7 @@ export async function proxyRequest(request: Request, settings: HostSettings,
   const maximum = url.pathname === FILE_DOWNLOAD_PATH ? MAX_FILE_BODY : MAX_RESPONSE;
   try {
     const upstream = await fetcher(settings.apiOrigin + url.pathname, {
-      method: request.method, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(file || url.pathname === SATELLITE_PATH || url.pathname === REPLACE_PATH ? FILE_DEADLINE : 15000),
+      method: request.method, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(SLOW_PATHS.has(url.pathname) ? FILE_DEADLINE : 15000),
       headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}),
         Authorization: "Bearer " + await mintInternalToken(identity, settings) },
       ...(body ? { body: body as BodyInit } : {}),
