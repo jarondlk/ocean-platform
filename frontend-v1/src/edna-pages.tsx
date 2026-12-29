@@ -126,7 +126,7 @@ export function EdnaSite({ client, mine, locale, go, id, onAsk }: { client: Cata
   </section>;
 }
 
-function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Locale; go: Go; onAsk?: (q: string) => void }) {
+export function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Locale; go: Go; onAsk?: (q: string) => void }) {
   const [query, setQuery] = useState("");
   const months = monthRange(page.samples_by_month);
   const taxa = page.taxa_found.filter((t) => matches(`${t.name} ${t.family ?? ""}`, query));
@@ -142,7 +142,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
       <div><dt>{say(locale, "Project", "プロジェクト")}</dt><dd>{page.projects.join(", ") || "—"}</dd></div>
     </dl>
     {page.own && <OwnSource dataset={page.own.dataset} name={page.own.name} method={page.own.method} collectedBy={page.own.collectedBy} unmatched={page.own.unmatched} locale={locale} />}
-    {page.own && <p className="ch-caption">{utcDays(locale)}</p>}
+    <p className="ch-caption">{utcDays(locale, !!page.own)}</p>
     <div className="ep-actions">{link(go, compareUrl("sites", page.id), <><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare with another site", "別の地点と比較")}</>, "button secondary")}
       {onAsk && !page.own && <button className="button secondary" onClick={() => onAsk(say(locale, `What fish were detected at ${page.name}, and how did that change over time?`, `${page.name}で検出された魚と、その時間的な変化を教えてください。`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this site", "この地点についてOCEANに質問")}</button>}</div>
     <div className="ch-visuals">
@@ -211,7 +211,7 @@ export function EdnaTaxon({ client, mine, locale, go, name, onAsk }: { client: C
   </section>;
 }
 
-function TaxonView({ page, mine, locale, go, onAsk }: { page: EdnaTaxonPage; mine?: MyDataClient; locale: Locale; go: Go; onAsk?: (q: string) => void }) {
+export function TaxonView({ page, mine, locale, go, onAsk }: { page: EdnaTaxonPage; mine?: MyDataClient; locale: Locale; go: Go; onAsk?: (q: string) => void }) {
   const own = useOwn(mine);
   const [all, setAll] = useState(false), refocus = useRefocus(), limit = all ? page.sites_detected.length : LIST_LIMIT;
   const found = useLoad(own.shown ? own.taxon(page.name) : undefined, `own:${page.name}:${own.shown}`);
@@ -222,7 +222,7 @@ function TaxonView({ page, mine, locale, go, onAsk }: { page: EdnaTaxonPage; min
   return <>
     <header className="cd-heading"><span className="ch-tag ch-edna"><span className="ch-dot ch-edna" aria-hidden="true" />{rankLabel(page.rank, locale)}{lineage ? ` · ${lineage}` : ""}</span>
       <h1 className="ep-sci">{page.name}</h1></header>
-    {page.rank !== "species" && <p className="cd-warning">{say(locale, `Identified to ${rankLabel(page.rank, "en").toLowerCase()} only: these detections could be one of several species.`, `${rankLabel(page.rank, "ja")}までの同定です。複数の種のいずれかである可能性があります。`)}</p>}
+    {page.rank !== "species" && <p className="cd-warning">{say(locale, `Identified to ${rankLabel(page.rank, "en").toLowerCase()} only: these detections could be one of several species. Detections identified further, for example to a species, are counted under that name and not here.`, `${rankLabel(page.rank, "ja")}までの同定です。複数の種のいずれかである可能性があります。種などさらに詳しく同定された検出は、その名前で数え、ここには含めていません。`)}</p>}
     <dl className="cd-facts">
       <div><dt>{say(locale, "Samples with it", "検出試料")}</dt><dd>{number(page.samples_detected, locale)} / {number(page.samples_total, locale)} ({percent(page.share, locale)})</dd></div>
       <div><dt>{say(locale, "Sites", "地点")}</dt><dd>{number(page.sites, locale)}</dd></div>
@@ -230,6 +230,7 @@ function TaxonView({ page, mine, locale, go, onAsk }: { page: EdnaTaxonPage; min
       <div><dt>{say(locale, "Last detected", "最終検出")}</dt><dd>{formatDay(page.last, locale)}</dd></div>
     </dl>
     <p className="ep-note">{say(locale, "A detection means DNA was found, not how many fish were there.", "検出はDNAが見つかったことを示し、魚の数ではありません。")}</p>
+    <p className="ch-caption">{utcDays(locale, false)}</p>
     <div className="ep-actions">{link(go, compareUrl("taxa", page.name), <><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare with another taxon", "別の分類群と比較")}</>, "button secondary")}
       {onAsk && <button className="button secondary" onClick={() => onAsk(say(locale, `Where and when was ${page.name} detected, and how has that changed?`, `${page.name}はいつどこで検出され、どのように変化しましたか？`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this taxon", "この分類群についてOCEANに質問")}</button>}</div>
     <OwnSwitch own={own} locale={locale} label={say(locale, "Also show my data", "自分のデータも表示")} />

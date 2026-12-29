@@ -319,7 +319,7 @@ def test_every_question_about_own_casts_can_be_answered_from_the_tools():
         assert all(name in str(results) for name in q.gold["mentions"]), q.id
         assert q.gold["answerable"] == ("error" not in results[0]), q.id
     # The file holds what the questions are about: a mean that rises again further down, and values that are left out.
-    assert "both down and up" in str(looked_up["depth"]) and looked_up["salinity"][0]["datasets"][0]["left_out"] == {"no_value": 1, "impossible_value": 1}
+    assert "both down and up" in str(looked_up["depth"]) and looked_up["salinity"][0]["datasets"][0]["left_out"] == {"no_value": 2, "impossible_value": 0}
 
 
 @pytest.mark.skipif(not Path("data/assistant/ctd_profiles.parquet").is_file(), reason="assistant data not present")

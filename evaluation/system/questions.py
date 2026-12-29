@@ -104,7 +104,7 @@ def inventory(data: Data) -> list[Question]:
          "eDNA試料の緯度経度の組み合わせは何通りありますか？",
          [_number(coords[["lat", "lon"]].drop_duplicates().shape[0], "distinct coordinates")], ("overview",)),
         ("taxa", "How many different taxa have been detected in the eDNA data?",
-         "eDNAデータで検出された分類群は何種類ありますか？", [_number(data.detections.taxon.nunique(), "taxa")], ("overview",)),
+         "eDNAデータで検出された分類群は何種類ありますか？", [_number(data.detections[data.detections.sample_id.isin(s.sample_id)].taxon.nunique(), "taxa")], ("overview",)),
         ("ctd-casts", "How many CTD casts are in OCEAN in total?", "OCEANにはCTDキャストが全部で何回分ありますか？",
          [_number(len(data.casts), "CTD casts")], ("overview", "ctd_profiles")),
         ("span", "In which years were the first and last eDNA samples collected?",
@@ -211,7 +211,7 @@ def ctd(data: Data) -> list[Question]:
 
 
 def sample_taxa(data: Data) -> list[Question]:
-    counts = data.detections.groupby("sample_id").size()
+    counts = data.detections.groupby("sample_id").taxon.nunique()
     chosen = data.samples[data.samples.sample_id.isin(counts.index)].sort_values("sample_id").iloc[::700].head(5)
     out = []
     for i, row in enumerate(chosen.itertuples()):
