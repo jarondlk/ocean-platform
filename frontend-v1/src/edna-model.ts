@@ -67,7 +67,7 @@ export function parseReleases(raw: unknown): DataRelease[] {
 /** A person's own sites as rings for the map of the site list. Those without coordinates are only in the list. */
 export function ownSitePlaces(rows: readonly { dataset: string; dataset_name: string; key: string; site: string; samples: number; lat?: number | null; lon?: number | null }[], locale: Locale) {
   return rows.filter((s) => s.lat != null && s.lon != null).map((s) => ({ lat: s.lat!, lon: s.lon!, family: "edna_metabarcoding" as const, own: true, key: mySiteId(s.dataset, s.key),
-    label: say(locale, `${s.site} (my data, ${s.dataset_name}): ${s.samples} ${s.samples === 1 ? "sample" : "samples"}`, `${s.site}（マイデータ、${s.dataset_name}）：${s.samples} サンプル`) }));
+    label: say(locale, `${s.site} (my data, ${s.dataset_name}): ${s.samples} ${s.samples === 1 ? "sample" : "samples"}`, `${s.site}（マイデータ、${s.dataset_name}）：${s.samples} 試料`) }));
 }
 
 export const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
@@ -94,6 +94,15 @@ export function span(first: string | null, last: string | null, locale: Locale):
   if (!first || !last) return "—";
   return first === last ? formatDay(first, locale) : `${formatDay(first, locale)} – ${formatDay(last, locale)}`;
 }
+/** What to write at the ends of a time axis: days within one month, months within about two years, otherwise years. One label for one time. */
+export function axisEnds(first: number, last: number, locale: Locale): string[] {
+  const [a, b] = [first, last].map((t) => new Date(t).toISOString().slice(0, 10));
+  if (a === b) return [formatDay(a, locale)];
+  if (a.slice(0, 7) === b.slice(0, 7)) return [formatDay(a, locale), formatDay(b, locale)];
+  return last - first < 731 * 864e5 ? [formatMonth(a.slice(0, 7), locale), formatMonth(b.slice(0, 7), locale)] : [a.slice(0, 4), b.slice(0, 4)];
+}
+/** Decimals to show: seawater densities in g/cm³ differ only from the third one on. */
+export const decimals = (unit: string | null | undefined, usual = 3) => unit === "g/cm³" ? 6 : usual;
 export function rankLabel(rank: string, locale: Locale): string {
   const names: Record<string, [string, string]> = { species: ["Species", "種"], genus: ["Genus", "属"], family: ["Family", "科"], order: ["Order", "目"], class: ["Class", "綱"] };
   const [en, ja] = names[rank] ?? [rank, rank];

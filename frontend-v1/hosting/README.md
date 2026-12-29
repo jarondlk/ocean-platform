@@ -66,7 +66,8 @@ Cloud ingress/direct-URL/DNS/TLS behavior is a separate actual-provider gate.
 
 The API must resolve the token's Google subject against explicitly enrolled
 independent beta users on every request. Host `/me` checks reject missing,
-suspended, mismatched or malformed identities. This host does not copy users,
+suspended, mismatched or malformed identities. When the check can't be made, the
+session is kept but names nobody, and requests get 503. This host does not copy users,
 accept invites automatically, assign roles or trust browser session roles.
 
 ## Security and acceptance boundaries

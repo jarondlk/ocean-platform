@@ -10,6 +10,10 @@ import { EdnaCompare } from "./edna-compare-page";
 import { CtdStation, CtdStations } from "./ctd-pages";
 import type { MyDataClient } from "./my-data";
 import { EdnaSite, EdnaSites, EdnaTaxa, EdnaTaxon } from "./edna-pages";
+import { usePageFocus, usePageTitle } from "./page-hooks";
+
+/** What stays the same while only a choice within the page changes. */
+export const pageOf = (mode: CatalogueMode) => [mode.kind, "id" in mode ? mode.id : "name" in mode ? mode.name : "of" in mode ? mode.of : ""].join(":");
 
 export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (question: string) => void; mine?: MyDataClient }) {
   const client = useMemo(() => props.client ?? createCatalogueClient(), [props.client]);
@@ -29,6 +33,8 @@ export function ContextCatalog(props: CatalogueBrowserProps & { onAsk?: (questio
   }, []);
   /** A choice within one page: a new address, but the page stays where it is. */
   const stay = useCallback((url: string) => { window.history.pushState(null, "", url); setMode(catalogueMode(new URL(url, window.location.href).search)); }, []);
+  usePageFocus(mode && pageOf(mode));
+  usePageTitle(anchor, props.locale === "en" ? "Context Catalog" : "コンテキストカタログ", mode !== null);
   if (mode === null) return null;
   const { onAsk: _onAsk, mine, ...browserProps } = props;
   return <div ref={anchor} style={{ display: "contents" }}>{mode.kind === "home" ? <CatalogueHome client={client} mine={mine} locale={props.locale} go={go} />

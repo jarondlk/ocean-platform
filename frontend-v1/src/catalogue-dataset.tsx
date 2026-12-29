@@ -7,6 +7,7 @@ import { collectionLabel, reviewLabel, reviewState } from "./review";
 import { datasetName, familyName, formatPeriod, formatPoint, recordSummary, technicalUrl, type CatalogueSummary, type SummaryDataset } from "./catalogue-summary";
 import { CatalogueMap } from "./catalogue-map";
 import { mapLayers, useCatalogueSummary } from "./catalogue-home";
+import { Numbers } from "./edna-charts";
 import { ProvenanceCard } from "./provenance-card";
 import { CtdEntry } from "./ctd-pages";
 import type { Locale } from "./model";
@@ -46,7 +47,7 @@ function DatasetPage({ summary, dataset, client, locale, go, back }: { summary: 
       {dataset.runs?.length ? <p className="cd-subtitle">{dataset.title[locale]}{dataset.runs.length > 3 ? ` · ${say(locale, "runs", "実行")}: ${dataset.runs.join(", ")}` : ""}</p> : null}
     </header>
     {review !== "approved" && <p className="cd-warning">{reviewLabel(review, locale)}{say(locale, ". ", "。")}{dataset.family === "edna_metabarcoding"
-      ? say(locale, "This is an inventory of which samples exist. Read counts are sequencing signals, not fish numbers, and controls are included in the raw tables.", "どのサンプルがあるかを示す目録です。リード数はシーケンスの信号で魚の数ではありません。生のテーブルには対照も含まれます。")
+      ? say(locale, "This is an inventory of which samples exist. Read counts are sequencing signals, not fish numbers, and controls are included in the raw tables.", "どの試料があるかを示す目録です。リード数はシーケンスの信号で魚の数ではありません。生のテーブルには対照も含まれます。")
       : say(locale, "Treat this as beta data: check the limits under “Where it came from” before relying on it.", "ベータデータとして扱い、利用前に「出典」の制約を確認してください。")}</p>}
     <dl className="cd-facts">
       <div><dt>{say(locale, "When", "時期")}</dt><dd>{formatPeriod(dataset.period, locale)}</dd></div>
@@ -77,12 +78,13 @@ export function MonthBars({ dataset, locale }: { dataset: SummaryDataset; locale
   const months: string[] = [];
   for (let [y, m] = first.split("-").map(Number); `${y}-${String(m).padStart(2, "0")}` <= last; m === 12 ? (y++, m = 1) : m++) months.push(`${y}-${String(m).padStart(2, "0")}`);
   const peak = Math.max(...counts.values());
-  const unit = dataset.family === "ctd" ? say(locale, "casts", "キャスト") : dataset.family === "metagenome" ? say(locale, "libraries", "ライブラリ") : say(locale, "samples", "サンプル");
+  const unit = dataset.family === "ctd" ? say(locale, "casts", "キャスト") : dataset.family === "metagenome" ? say(locale, "libraries", "ライブラリ") : say(locale, "samples", "試料");
   return <figure className="cd-bars">
     <div className="cd-bars-plot" role="img" aria-label={say(locale, `${unit} per month, ${formatPoint(first, locale)} to ${formatPoint(last, locale)}; most in one month: ${peak}`, `${formatPoint(first, locale)}から${formatPoint(last, locale)}までの月ごとの${unit}数。最大 ${peak}`)}>
       <span className="cd-peak">{peak}</span>
       {months.map((month) => { const c = counts.get(month) ?? 0; return <span key={month} className={`cd-bar ch-${FAMILY_CLASS[dataset.family]}`} title={`${formatPoint(month, locale)}: ${c} ${unit}`} style={{ height: c ? `${Math.max(3, (c / peak) * 100)}%` : 0 }} />; })}
     </div>
     <figcaption><span>{formatPoint(first, locale)}</span><span>{say(locale, `${unit} per month`, `月ごとの${unit}数`)}</span><span>{formatPoint(last, locale)}</span></figcaption>
+    <Numbers title={say(locale, `${unit} per month`, `月ごとの${unit}数`)} locale={locale} head={[say(locale, "Month", "月"), unit]} rows={dataset.months.map(([month, count]) => [formatPoint(month, locale), String(count)])} />
   </figure>;
 }

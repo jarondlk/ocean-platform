@@ -17,8 +17,9 @@ function load(file: string, deps: Record<string, unknown> = {}) {
 }
 const maps: any[] = [];
 const { aroundJapan } = load("catalogue-map.tsx");
-const casts = load("my-data-casts.tsx", { "./my-data": myData });
-const page = load("my-data-page.tsx", { "./my-data-casts": casts, "./my-data": myData, "./edna-model": ednaModel, "./catalogue-map": { aroundJapan, CatalogueMap: (props: any) => { maps.push(props); return null; } } });
+const hooks = load("page-hooks.ts", { "./my-data": myData });
+const casts = load("my-data-casts.tsx", { "./my-data": myData, "./edna-model": ednaModel, "./page-hooks": hooks });
+const page = load("my-data-page.tsx", { "./my-data-casts": casts, "./page-hooks": hooks, "./my-data": myData, "./edna-model": ednaModel, "./catalogue-map": { aroundJapan, CatalogueMap: (props: any) => { maps.push(props); return null; } } });
 const render = (component: any, props: object) => renderToStaticMarkup(React.createElement(component, props as any)).replaceAll("&quot;", '"');
 
 test("the check shows where each site is, and says which are not near Japan or have no place", () => {

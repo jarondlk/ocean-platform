@@ -9,8 +9,8 @@ import { jwtVerify } from "jose";
 import { ACCOUNT, ENV, IDENTITY, SETTINGS } from "../tests/fixtures.ts";
 import { SESSION_COOKIE } from "../lib/auth-config.ts";
 
-test("built Next host performs guarded login, encrypted session, private proxy, revocation and logout over actual HTTP", { timeout: 45000 }, async () => {
-  let active = true, meCalls = 0, runtimeCalls = 0, submissionCalls = 0;
+test("built Next host performs guarded login, encrypted session, private proxy, revocation and logout over actual HTTP", { timeout: 90000 }, async () => {
+  let account: "active" | "suspended" | "unchecked" = "active", meCalls = 0, runtimeCalls = 0, submissionCalls = 0;
   const backend = createServer(async (req, res) => {
     try {
       assert.equal(req.headers.host, "127.0.0.1:8000");
@@ -20,7 +20,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
       });
       assert.equal(payload.sub, IDENTITY.subject); assert.equal(payload.role, undefined);
       res.setHeader("Content-Type", "application/json");
-      if (req.url === "/me") { meCalls++; res.statusCode = active ? 200 : 403; res.end(JSON.stringify(active ? ACCOUNT : { detail: "Suspended" })); }
+      if (req.url === "/me") { meCalls++; res.statusCode = { active: 200, suspended: 403, unchecked: 503 }[account]; res.end(JSON.stringify(account === "active" ? ACCOUNT : { detail: "Fixture" })); }
       else if (req.url === "/v1/runtime") { runtimeCalls++; res.end(JSON.stringify({ fixture: "actual-private-http-boundary-only" })); }
       else if (req.url === "/catalogue/list") {
         submissionCalls++;
@@ -43,7 +43,9 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
   const child = spawn(process.execPath, [new URL("../.next/standalone/hosting/server.js", import.meta.url).pathname], {
     cwd: new URL("..", import.meta.url), env: { ...process.env, ...ENV, NEXT_TELEMETRY_DISABLED: "1",
       HOSTNAME: "127.0.0.1", PORT: String(port),
-      NODE_OPTIONS: `--require ${new URL("./provider-fixture.cjs", import.meta.url).pathname}` }, stdio: ["ignore", "pipe", "pipe"],
+      // The live service starts with the same adapter.
+      K_SERVICE: "ocean-v1-beta-serving",
+      NODE_OPTIONS: `--require ${new URL("./provider-fixture.cjs", import.meta.url).pathname} --require ${new URL("../../../deploy/gcp/beta/serving-frontend/forwarded-adapter.cjs", import.meta.url).pathname}` }, stdio: ["ignore", "pipe", "pipe"],
   });
   const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Owned Next host did not become ready")), 20000);
@@ -78,6 +80,13 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
       if (init.body) outgoing.write(String(init.body)); outgoing.end();
     });
   };
+  /** Sends part of a body and never the rest; answers with the status and how long it took. */
+  const unfinished = (path: string, headers: Record<string, string>) => new Promise<{ status?: number; seconds: number }>((resolve, reject) => {
+    const started = Date.now();
+    const outgoing = httpRequest(local + path, { method: "POST", agent: false, headers: { Host: "beta.oceaninfobio.com", Origin: SETTINGS.origin, "Content-Length": "1000", ...headers } },
+      incoming => { incoming.resume(); resolve({ status: incoming.statusCode, seconds: (Date.now() - started) / 1000 }); });
+    outgoing.on("error", reject); outgoing.write("x");
+  });
   try {
     await ready;
     const deniedHost = await call("/login", { headers: { host: "evil.invalid" } }); assert.equal(deniedHost.status, 403);
@@ -142,8 +151,32 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     const loggedOut = await call("/", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": logoutAction.contentType }, body: logoutAction.body });
     assert.equal(loggedOut.status, 303); assert.equal(new URL(loggedOut.headers.get("location")!, SETTINGS.origin).pathname, "/login");
     assert(loggedOut.headers.getSetCookie().some(c => c.startsWith(SESSION_COOKIE + "=") && /Max-Age=0/i.test(c)));
-    active = false;
-    const revoked = await call("/v1/runtime", { headers: sessionHeaders }); assert.equal(revoked.status, 401); assert.equal(runtimeCalls, 1);
+    account = "unchecked";
+    const session = await call("/api/auth/session", { headers: sessionHeaders });
+    assert.equal((await session.json()).v1Identity, undefined);
+    assert(session.headers.getSetCookie().every(c => !/Max-Age=0/i.test(c)));
+    for (const [path, init] of [["/v1/runtime", {}], ["/catalogue/list", { method: "POST", body: "{}" }]] as const) {
+      const unchecked = await call(path, { ...init, headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" } });
+      assert.equal(unchecked.status, 503); assert.equal((await unchecked.json()).error.code, "account_check_unavailable");
+    }
+    assert.equal(runtimeCalls, 1); assert.equal(submissionCalls, 1);
+    assert.equal((await call("/", { headers: sessionHeaders })).status, 200);
+    assert.match(await (await call("/login?error=Unavailable&lang=ja")).text(), /OCEANは一時的に利用できません/);
+    assert.equal((await call("/no-such-page", { headers: sessionHeaders })).status, 404);
+    const missing = await call("/no/such/page", { headers: sessionHeaders }); assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /Page not found/);
+    account = "active";
+    assert.equal((await call("/v1/runtime", { headers: sessionHeaders })).status, 200); assert.equal(runtimeCalls, 2);
+
+    const early = await unfinished("/my-data/upload", { "Content-Type": "application/json" });
+    assert.equal(early.status, 401); assert(early.seconds < 2);
+    assert.equal((await unfinished("/login", { "Content-Type": loginAction.contentType, "Content-Length": "65537" })).status, 413);
+    const late = await unfinished("/login", { "Content-Type": loginAction.contentType });
+    assert.equal(late.status, 408); assert(late.seconds > 9 && late.seconds < 15);
+    assert.equal((await call("/login")).status, 200);
+
+    account = "suspended";
+    const revoked = await call("/v1/runtime", { headers: sessionHeaders }); assert.equal(revoked.status, 401); assert.equal(runtimeCalls, 2);
     const revokedSubmission = await call("/catalogue/list", { method: "POST", headers: { ...sessionHeaders, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "{}" });
     assert.equal(revokedSubmission.status, 401);
     assert.equal(submissionCalls, 1);

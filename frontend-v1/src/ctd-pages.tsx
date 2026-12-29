@@ -8,9 +8,10 @@ import { Beside, castLabel, openOwnCast, openOwnStation, OwnStationList, OwnStat
 import { areaName, depthRange, measureLabel, measureName, neighbours, reading, stationsUrl, stationUrl, type CtdCast, type CtdStationPage, type CtdStationRow } from "./ctd-model";
 import { formatDay, number, parseMySite, say, span } from "./edna-model";
 import { OwnSwitch } from "./edna-own";
-import { Back, Limits, link, Status, useLoad, type Go } from "./edna-pages";
+import { Back, Limits, link, Status, useLoad, Wide, type Go } from "./edna-pages";
 import type { Locale } from "./model";
 import type { MyDataClient } from "./my-data";
+import { off } from "./page-hooks";
 import { ProvenanceCard } from "./provenance-card";
 import "./catalogue-home.css";
 import "./edna.css";
@@ -48,9 +49,9 @@ export function CtdStations({ client, mine, locale, go }: { client: CatalogueCli
       {own.shown && <OwnStationList rows={own.stations} locale={locale} go={go} />}
       {own.shown && <h2 className="ep-group">{say(locale, "OCEAN's stations", "OCEANの観測点")}</h2>}
       {areas.map(([area, rows]) => <section key={area} className="ch-panel"><h2>{areaName(area, locale)}</h2>
-        <div className="ep-table-wrap"><table className="ep-table"><caption className="sr-only">{say(locale, `CTD stations in ${area}`, `${areaName(area, locale)}のCTD観測点`)}</caption>
+        <Wide label={say(locale, `CTD stations in ${area}`, `${areaName(area, locale)}のCTD観測点`)}><table className="ep-table">
           <thead><tr><th scope="col">{say(locale, "Station", "観測点")}</th><th scope="col" className="num">{say(locale, "Casts", "キャスト")}</th><th scope="col">{say(locale, "First and last cast", "最初と最後のキャスト")}</th><th scope="col" className="num">{say(locale, "Depths", "深度")}</th><th scope="col">{say(locale, "Measured", "測定項目")}</th></tr></thead>
-          <tbody>{rows.map((s) => <tr key={s.id}><td>{link(go, stationUrl(s.id), s.station)}</td><td className="num">{number(s.casts, locale)}</td><td>{span(s.first, s.last, locale)}</td><td className="num">{depthRange(s.depth_min, s.depth_max, locale)}</td><td><Measured row={s} locale={locale} /></td></tr>)}</tbody></table></div></section>)}
+          <tbody>{rows.map((s) => <tr key={s.id}><td>{link(go, stationUrl(s.id), s.station)}</td><td className="num">{number(s.casts, locale)}</td><td>{span(s.first, s.last, locale)}</td><td className="num">{depthRange(s.depth_min, s.depth_max, locale)}</td><td><Measured row={s} locale={locale} /></td></tr>)}</tbody></table></Wide></section>)}
       <Source client={client} page={state.value} locale={locale} />
     </>}
   </section>;
@@ -106,15 +107,15 @@ function StationView({ page, title, client, mine, own, locale, go, stay, cast, m
       <div className="ctd-controls"><label>{say(locale, "Cast", "キャスト")}<select value={castId} onChange={(e) => pick(e.target.value)}>
         {!page.cast_list.some((c) => c.id === castId) && <option value={castId}>{say(locale, "Choose a cast", "キャストを選択")}</option>}
         {[...page.cast_list].reverse().map((c) => <option key={c.id} value={c.id}>{castLabel(c, locale)}</option>)}</select></label>
-        <button className="button secondary" disabled={!previous} onClick={() => previous && pick(previous)}><ChevronLeft size={15} aria-hidden="true" />{say(locale, "Earlier", "前へ")}</button>
-        <button className="button secondary" disabled={!next} onClick={() => next && pick(next)}>{say(locale, "Later", "次へ")}<ChevronRight size={15} aria-hidden="true" /></button></div>
+        <button className="button secondary" {...off(!previous)} onClick={() => previous && pick(previous)}><ChevronLeft size={15} aria-hidden="true" />{say(locale, "Earlier", "前へ")}</button>
+        <button className="button secondary" {...off(!next)} onClick={() => next && pick(next)}>{say(locale, "Later", "次へ")}<ChevronRight size={15} aria-hidden="true" /></button></div>
       <CastView state={castState} locale={locale} /></section>
     {!page.own && shown && <OwnSwitch own={own} locale={locale} label={say(locale, "Also show one of my stations", "自分の観測点も表示")} />}
     {!page.own && shown && own.shown && <Beside page={page} title={title} shown={shown} cast={castState} own={own} mine={mine} locale={locale} go={go} beside={beside} besideCast={besideCast} pick={(change) => stay(to(change))} />}
     <section className="ch-panel"><h2>{say(locale, "All casts", "すべてのキャスト")}</h2>
       {page.cast_list.length < page.casts && <p className="ep-more">{say(locale, `Only the latest ${number(page.cast_list.length, locale)} casts are on this page.`, `このページに表示しているのは、新しい順に${number(page.cast_list.length, locale)}キャストのみです。`)}</p>}
-      <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Date", "日付")}</th><th scope="col">{say(locale, "Cast label", "キャストのラベル")}</th><th scope="col" className="num">{say(locale, "Deepest reading", "最も深い測定")}</th><th scope="col" className="num">{say(locale, "Depth readings", "深度ごとの測定数")}</th></tr></thead>
-        <tbody>{[...page.cast_list].reverse().map((c) => <tr key={c.id} aria-current={c.id === castId ? "true" : undefined}><td>{link((url) => { stay(url); profiles.current?.scrollIntoView(); }, to({ cast: c.id }), formatDay(c.date, locale))}</td><td>{c.label ?? c.id}</td><td className="num">{reading(c.depth_max, locale)} m</td><td className="num">{number(c.readings, locale)}</td></tr>)}</tbody></table></div></section>
+      <Wide label={say(locale, "All casts", "すべてのキャスト")}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Date", "日付")}</th><th scope="col">{say(locale, "Cast label", "キャストのラベル")}</th><th scope="col" className="num">{say(locale, "Deepest reading", "最も深い測定")}</th><th scope="col" className="num">{say(locale, "Depth readings", "深度ごとの測定数")}</th></tr></thead>
+        <tbody>{[...page.cast_list].reverse().map((c) => <tr key={c.id} aria-current={c.id === castId ? "true" : undefined}><td>{link((url) => { stay(url); profiles.current?.scrollIntoView(); }, to({ cast: c.id }), formatDay(c.date, locale))}</td><td>{c.label ?? c.id}</td><td className="num">{reading(c.depth_max, locale)} m</td><td className="num">{number(c.readings, locale)}</td></tr>)}</tbody></table></Wide></section>
     {!page.own && <Source client={client} page={page} locale={locale} />}
   </>;
 }

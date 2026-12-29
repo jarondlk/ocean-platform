@@ -20,7 +20,7 @@
 .assistant-sources { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .assistant-sources a { color: var(--blue-ink); }
 .assistant-composer { position: sticky; bottom: 0; background: var(--canvas); border-top: 1px solid var(--line); padding: 12px 0 14px; display: grid; gap: 8px; }
-.assistant-composer textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 240px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; }
+.assistant-composer textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 240px; padding: 10px 12px; border: 1px solid var(--control-line); border-radius: var(--box-radius); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; }
 .assistant-actions { display: flex; justify-content: space-between; gap: 8px; }
 .assistant-actions .button { display: inline-flex; align-items: center; gap: 6px; }
 .assistant-note, .assistant-own { margin: 0; font-size: 11.5px; color: var(--muted); }
@@ -84,7 +84,8 @@
 @media (max-width: 860px) {
   .assistant-bar { display: flex; }
   .chat-list { position: absolute; inset: 0 auto 0 0; z-index: 20; width: min(300px, 86vw); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); transform: translateX(-105%); visibility: hidden; transition: transform 160ms ease, visibility 160ms; }
-  .assistant-shell.list-open .chat-list { transform: none; visibility: visible; }
+  /* Visible from the first moment, so that it can take focus. */
+  .assistant-shell.list-open .chat-list { transform: none; visibility: visible; transition: transform 160ms ease; }
   .chat-tools { opacity: 1; }
 }
 .chat-row.confirming .button.chat-delete { background: var(--danger); border-color: var(--danger); color: var(--canvas); }
@@ -103,7 +104,13 @@
 .assistant-ctd { max-width: 480px; }
 .assistant-ctd h3 { margin: 0; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
 .assistant-ctd-now { margin: 2px 0 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.assistant-ctd svg { touch-action: pan-y; } .assistant-ctd .ec-tick { font-size: 10.5px; }
+.assistant-ctd svg { touch-action: pan-y; }
 .assistant-ctd-range { stroke: var(--blue-ink); stroke-opacity: .28; }
 .assistant-ctd-line { fill: none; stroke: var(--blue-ink); stroke-width: 1.75; stroke-linejoin: round; }
 .assistant-ctd-dot { fill: var(--blue-ink); stroke: var(--canvas); stroke-width: 1; }
+/* Zoomed in, or a phone on its side: the page scrolls as one, so the answer isn't left with a few lines. */
+@media (max-height: 560px) {
+  .assistant { overflow-y: auto; }
+  .assistant-log { flex: none; overflow: visible; }
+  .assistant-composer { position: static; }
+}

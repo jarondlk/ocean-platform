@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jwtVerify } from "jose";
-import { boundedBytes, HostBodyTimeout, proxyPath, proxyRequest } from "../lib/proxy.ts";
+import { ASSISTANT_PATH, boundedBytes, HostBodyTimeout, proxyAssistant, proxyPath, proxyRequest } from "../lib/proxy.ts";
 import { SETTINGS, IDENTITY, request } from "./fixtures.ts";
 const session = async () => ({ v1Identity: IDENTITY });
 const post = (path: string, body = "{}", headers: Record<string, string> = {}) => request(path, { method: "POST", body, headers: { "Content-Type": "application/json", ...headers } });
@@ -82,6 +82,14 @@ test("authentication and exact-origin failures occur before any upstream call", 
   assert.equal((await proxyRequest(post("/catalogue/list"), SETTINGS, async () => null, fetcher)).status, 401);
   assert.equal((await proxyRequest(post("/catalogue/list"), SETTINGS, async () => { throw new Error(); }, fetcher)).status, 401);
   assert.equal((await proxyRequest(post("/catalogue/list", "{}", { Origin: "https://oceaninfobio.com" }), SETTINGS, session, fetcher)).status, 403);
+  assert.equal(count, 0);
+});
+test("an account that can't be checked gets 503 and no upstream call", async () => {
+  let count = 0; const fetcher = (async () => { count++; return new Response("{}"); }) as typeof fetch;
+  const unchecked = async () => ({ v1Unchecked: true, v1Identity: IDENTITY });
+  const response = await proxyRequest(post("/catalogue/list"), SETTINGS, unchecked, fetcher);
+  assert.equal(response.status, 503); assert.equal((await response.json()).error.code, "account_check_unavailable");
+  assert.equal((await proxyAssistant(post(ASSISTANT_PATH), SETTINGS, unchecked, fetcher)).status, 503);
   assert.equal(count, 0);
 });
 test("body/media/response bounds reject deceptive Content-Length and streaming overflow", async () => {

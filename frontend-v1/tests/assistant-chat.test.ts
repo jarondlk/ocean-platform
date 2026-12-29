@@ -16,11 +16,12 @@ function load(file: string, deps: Record<string, unknown> = {}) {
 }
 const markdown = load("markdown.tsx", { "./markdown-inline": load("markdown-inline.ts") });
 const ednaModel = load("edna-model.ts");
+const hooks = load("page-hooks.ts", { "./my-data": myData });
 const ctdModel = load("ctd-model.ts", { "./edna-model.ts": ednaModel });
 const figures = load("answer-figures.ts", { "./edna-model.ts": ednaModel, "./my-data.ts": myData });
-const figureView = load("answer-figures-view.tsx", { "./ctd-model": ctdModel, "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel }), "./edna-model": ednaModel, "./answer-figures": figures });
+const figureView = load("answer-figures-view.tsx", { "./ctd-model": ctdModel, "./catalogue-map": load("catalogue-map.tsx"), "./edna-charts": load("edna-charts.tsx", { "./edna-model": ednaModel, "./page-hooks": hooks }), "./edna-model": ednaModel, "./answer-figures": figures });
 const store = load("chat-store.ts");
-const chat = load("assistant-chat.tsx", { "./markdown": markdown, "./my-data": myData, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
+const chat = load("assistant-chat.tsx", { "./page-hooks": hooks, "./application-shell": load("application-shell.tsx"), "./markdown": markdown, "./my-data": myData, "./chat-store": store, "./chat-sync": load("chat-sync.ts", { "./answer-figures.ts": figures, "./chat-store": store }), "./source-register": load("source-register.ts"), "./answer-estimate": load("answer-estimate.ts"), "./answer-figures": figures, "./answer-figures-view": figureView });
 const html = (text: string) => renderToStaticMarkup(React.createElement(markdown.Markdown, { text }));
 
 test("a code block keeps its lines and spaces, also while it is still arriving", () => {
@@ -145,7 +146,7 @@ test("the taxa found in the most samples are drawn as named bars with their coun
   assert.match(en, /title="Lateolabrax japonicus: 26 of 36 samples \(72%\)"/); assert.match(en, /width:72\.2\d*%/);
   assert.match(en, /class="ep-sci">Sebastes<\/span><span class="ep-rank">Genus/); assert.match(en, /<span>Gobiidae<\/span><span class="ep-rank">Family/);
   assert.match(en, /Share of the 36 samples examined/); assert.doesNotMatch(en, /ec-own/);
-  assert.match(ja, /検出されたサンプルが多い上位3分類群：Miyagi/); assert.match(ja, /36 サンプル中 26（72%）/);
+  assert.match(ja, /検出された試料が多い上位3分類群：Miyagi/); assert.match(ja, /36 試料中 26（72%）/);
   assert.match(draw([{ kind: "own", dataset: "Mine", figure: top }], "en"), /Your data: Mine.*ec-bars ec-own/s);
   assert.doesNotMatch(draw([{ ...top, place: null }], "en"), /most samples:/);
   const dated = { ...top, years: [2020, 2021, 2022, 2023], months: [6, 8], date_to: "2023-07-31" };

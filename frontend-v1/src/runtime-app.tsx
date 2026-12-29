@@ -18,6 +18,7 @@ import {
   type Fetcher, type RuntimeDestination, type RuntimeState, type RuntimeTransport, type ShellDestination,
 } from "./runtime";
 import { defaultPresentation, PRESENTATION_STORAGE_KEY, restorePresentation, serializePresentation } from "./presentation";
+import { loadStore, saveStore, storeKey, type KeyValueStorage } from "./chat-store";
 import type { Locale } from "./model";
 
 export type { ShellDestination } from "./runtime";
@@ -36,6 +37,15 @@ const language = (locale: Locale, english: string, japanese: string) => locale =
 /** Beta support contact, chosen by the project owner (2026-11-27). */
 export const SUPPORT_EMAIL = "dilokkalayakul.jaronchai.p8@dc.tohoku.ac.jp";
 export const supportMailto = (locale: Locale) => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(language(locale, "OCEAN beta feedback", "OCEANベータへのフィードバック"))}`;
+
+/** On sign-out, forget this browser's copies of chats the account holds exactly as they are here.
+ * A chat with any change not yet saved stays, and is saved at the next sign-in. */
+export function forgetSavedChats(storage: KeyValueStorage, userId: string) {
+  const store = loadStore(storage, userId), unsaved = store.chats.filter(chat => chat.synced !== chat.updated);
+  if (unsaved.length === store.chats.length) return;
+  if (unsaved.length || store.deleted?.length) saveStore(storage, userId, { ...store, chats: unsaved, activeId: null });
+  else storage.removeItem(storeKey(userId));
+}
 
 export function RuntimeApp({ initialDestination = "home", transport, fetcher, signOutAction }: {
   initialDestination?: ShellDestination; transport?: RuntimeTransport;
@@ -131,6 +141,10 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
   const navigate = (link: ShellLink) => {
     const next = canonical(link.id as ShellDestination);
     if (next !== destination) { window.history.pushState(null, "", destinationPath(next)); setDestination(next); }
+    // The same section, but one of its inner pages is open: go to its first page. Sections listen for address changes.
+    else if (window.location.pathname + window.location.search !== destinationPath(next)) {
+      window.history.pushState(null, "", destinationPath(next)); window.dispatchEvent(new PopStateEvent("popstate"));
+    }
     requestAnimationFrame(() => document.getElementById("main-content")?.focus({ preventScroll: true }));
   };
   const home = () => navigate({ id: "home", href: destinationPath("home"), label: label("home", locale) });
@@ -144,14 +158,18 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
   });
   const primaryLinks = links(primary), supportLinks = links(support);
   const account = bootstrap?.identity;
+  const signingOut = useRef<string | null>(null);
+  const forgetChats = () => { try { if (signingOut.current) forgetSavedChats(window.localStorage, signingOut.current); } catch { /* storage is optional */ } };
+  // Again when the sign-in page replaces this one: the open chat page may have written its copy meanwhile.
+  useEffect(() => forgetChats, []);
   const accountType = account ? language(locale, { research: "Research account", commercial: "Commercial account", internal: "Internal account" }[account.account_type], { research: "研究用アカウント", commercial: "商用アカウント", internal: "内部アカウント" }[account.account_type]) : "";
   const accountRole = account ? language(locale, { viewer: "Viewer", researcher: "Researcher", admin: "Administrator" }[account.role], { viewer: "閲覧者", researcher: "研究者", admin: "管理者" }[account.role]) : "";
   const accessibilityLabel = language(locale, "Account", "アカウント");
   const actions = <>
     {account && <button className="runtime-account" onClick={() => setAccountOpen(true)} aria-label={`${accessibilityLabel}: ${accountType}, ${accountRole}`}><UserRound size={15} /><span><strong>{accountType}</strong>{accountRole}</span><ChevronDown size={12} /></button>}
-    <button className="icon-button language-button" aria-label={language(locale, "Switch language", "言語を切り替え")} onClick={() => setPreferences((current) => ({ ...current, locale: current.locale === "en" ? "ja" : "en" }))}><Globe2 size={16} /><span>{locale === "en" ? "EN" : "JA"}</span></button>
+    <button className="icon-button language-button" aria-label={language(locale, "Switch language: EN", "言語を切り替え: JA")} onClick={() => setPreferences((current) => ({ ...current, locale: current.locale === "en" ? "ja" : "en" }))}><Globe2 size={16} /><span>{locale === "en" ? "EN" : "JA"}</span></button>
     <button className="icon-button" aria-label={language(locale, preferences.theme === "light" ? "Dark theme" : "Light theme", preferences.theme === "light" ? "ダークテーマ" : "ライトテーマ")} onClick={() => setPreferences((current) => ({ ...current, theme: current.theme === "light" ? "dark" : "light" }))}>{preferences.theme === "light" ? <Moon size={17} /> : <Sun size={17} />}</button>
-    {signOutAction && <form className="runtime-sign-out" action={signOutAction}>
+    {signOutAction && <form className="runtime-sign-out" action={signOutAction} onSubmit={() => { signingOut.current = account?.id ?? null; forgetChats(); }}>
       <button type="submit" className="icon-button" aria-label={language(locale, "Sign out", "ログアウト")} title={language(locale, "Sign out", "ログアウト")}>
         <LogOut size={16} /><span>{language(locale, "Sign out", "ログアウト")}</span>
       </button>
@@ -182,9 +200,9 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
       locale={locale} width={preferences.workspaceWidth} open={preferences.workspaceOpen} active={preferences.mobilePane === "workspace" ? "secondary" : "primary"}
       onWidth={(workspaceWidth) => setPreferences((current) => ({ ...current, workspaceWidth }))} onOpen={(workspaceOpen) => setPreferences((current) => ({ ...current, workspaceOpen }))} onActive={(active) => setPreferences((current) => ({ ...current, mobilePane: active === "secondary" ? "workspace" : "chat" }))}
       primaryLabel={label(destination, locale)} secondaryLabel={language(locale, destination === "catalogue" ? "Inspector" : "Workspace", destination === "catalogue" ? "インスペクター" : "ワークスペース")}
-      primary={<PendingDestination destination={destination} locale={locale} status={getCapability(bootstrap, destination)?.status} />}
-      secondary={<RuntimeMessage kind="empty" locale={locale} title={language(locale, destination === "catalogue" ? "Select a catalogue object" : "Your research context", destination === "catalogue" ? "カタログ項目を選択" : "リサーチのコンテキスト")} />}
-    /> : <><PendingDestination destination={destination} locale={locale} status={getCapability(bootstrap, destination)?.status} /></>}</section>;
+      primary={<PendingDestination destination={destination} locale={locale} />}
+      secondary={<RuntimeMessage nested kind="empty" locale={locale} title={language(locale, destination === "catalogue" ? "Select a catalogue object" : "Your research context", destination === "catalogue" ? "カタログ項目を選択" : "リサーチのコンテキスト")} />}
+    /> : <><PendingDestination destination={destination} locale={locale} /></>}</section>;
 
   return <><ApplicationShell locale={locale} current={destination} primaryLinks={primaryLinks} onNavigate={navigate} onHome={home} actions={actions} sidebar={sidebar} dialogOpen={accountOpen}
     notice={!storageAvailable ? language(locale, "Presentation storage is unavailable. Changes last for this session.", "表示設定を保存できません。このセッションの間のみ変更が保持されます。") : undefined}>
@@ -196,8 +214,8 @@ function PageHeading({ destination, locale }: { destination: RuntimeDestination;
   return <header className="runtime-page-heading"><h1>{label(destination, locale)}</h1></header>;
 }
 
-function PendingDestination({ destination, locale, status }: { destination: RuntimeDestination; locale: Locale; status?: string }) {
-  return <RuntimeMessage kind="unavailable" locale={locale} title={language(locale, `${label(destination, locale)} unavailable`, `${label(destination, locale)}は利用できません`)} status={status} />;
+function PendingDestination({ destination, locale }: { destination: RuntimeDestination; locale: Locale }) {
+  return <RuntimeMessage nested kind="unavailable" locale={locale} title={language(locale, `${label(destination, locale)} unavailable`, `${label(destination, locale)}は利用できません`)} />;
 }
 
 function RuntimeBoundary({ state, locale, retry }: { state: RuntimeState; locale: Locale; retry: () => void }) {
@@ -214,7 +232,8 @@ function RuntimeBoundary({ state, locale, retry }: { state: RuntimeState; locale
       : language(locale, "OCEAN couldn't be reached. Check your connection and try again.", "OCEANに接続できませんでした。接続を確認して、もう一度お試しください。")} />;
 }
 
-function RuntimeMessage({ kind, title, locale, retry, status, detail, action }: { kind: "loading" | "denied" | "error" | "unavailable" | "empty"; title: string; locale: Locale; retry?: () => void; status?: string; detail?: ReactNode; action?: ReactNode }) {
+/** `nested`: the page has its own heading, so this one is a level below it. */
+function RuntimeMessage({ kind, title, locale, retry, nested, detail, action }: { kind: "loading" | "denied" | "error" | "unavailable" | "empty"; title: string; locale: Locale; retry?: () => void; nested?: boolean; detail?: ReactNode; action?: ReactNode }) {
   const Icon = kind === "denied" ? LockKeyhole : kind === "empty" ? Layers3 : kind === "error" ? Info : Database;
-  return <div className={`runtime-state runtime-state-${kind}`} role={kind === "error" ? "alert" : "status"} aria-busy={kind === "loading"}><Icon size={29} strokeWidth={1.4} aria-hidden="true" /><h2>{title}</h2>{detail && <p className="runtime-state-detail">{detail}</p>}{status && <span className="small-badge">{language(locale, "Service status", "サービスの状態")}: {status}</span>}{(action || retry) && <div className="runtime-state-actions">{action}{retry && <button className="button secondary" onClick={retry}>{language(locale, "Try again", "再試行")}<ArrowRight size={15} /></button>}</div>}</div>;
+  return <div className={`runtime-state runtime-state-${kind}`} role={kind === "error" ? "alert" : "status"} aria-busy={kind === "loading"}><Icon size={29} strokeWidth={1.4} aria-hidden="true" /><h2 aria-level={nested ? 2 : 1}>{title}</h2>{detail && <p className="runtime-state-detail">{detail}</p>}{(action || retry) && <div className="runtime-state-actions">{action}{retry && <button className="button secondary" onClick={retry}>{language(locale, "Try again", "再試行")}<ArrowRight size={15} /></button>}</div>}</div>;
 }
