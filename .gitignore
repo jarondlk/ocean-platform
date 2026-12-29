@@ -232,12 +232,12 @@ __marimo__/
 *.swp
 
 # Node / Next.js
-frontend/node_modules/
-frontend/.next/
-frontend/out/
-frontend/tsconfig.tsbuildinfo
-!frontend/lib/
-!frontend/lib/**
+node_modules/
+.next/
+
+# Local tools and notes
+.claude/
+untracked/
 
 # Data (large files - not tracked in git)
 data/raw/

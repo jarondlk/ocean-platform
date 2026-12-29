@@ -35,9 +35,8 @@ git archive 8f70cce docs/plans/ocean-v1/evidence | tar -x -C /path/to/scratch
 
 ## Acceptance check
 
-`scripts/run_system_acceptance.py` still verifies every original receipt. Files
-present in the checkout are hashed from disk; archived files are checked against
-the archive commit's Git objects, which gives the same byte-level guarantee.
+`scripts/run_system_acceptance.py` verified every original receipt until it was removed
+on 2026-12-03 (commit `00963b2d`). It is kept in Git history.
 
 ## Going forward
 

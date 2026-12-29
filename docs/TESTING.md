@@ -263,20 +263,8 @@ dependencies are separately locked in `requirements/runtime.txt`. Rerun the boot
 an older `.venv` can pass `pip check` while still missing a newly added direct
 dependency.
 
-For browser testing of the permission-aware UI without organization OIDC
-credentials, run both services with `AUTH_MODE=required`,
-`DEPLOYMENT_ENV=test`, matching `INTERNAL_AUTH_SECRET` values, and
-`ENABLE_MOCK_LOGIN=true`. Generate the three required scrypt password hashes
-with `python scripts/hash_mock_password.py` and assign them to
-`MOCK_VIEWER_PASSWORD_HASH`, `MOCK_RESEARCHER_PASSWORD_HASH`, and
-`MOCK_ADMIN_PASSWORD_HASH`. The login page exposes three fixed accounts:
-`viewer@mock.invalid`, `researcher@mock.invalid`, and `admin@mock.invalid`.
-Each is created once in the isolated test database on first API use so foreign
-keys, role changes, suspension, chat, feedback, and audit behavior use the same
-application-metadata path as provider-backed users. This harness is rejected in
-staging and production and does not replace the final real-provider callback
-smoke test. Run it only against an isolated test environment because its
-mutations are real within that environment.
+To try the website in a browser with a fixed test identity, see
+[Run and test locally](../START_HERE.md#run-and-test-locally).
 
 Run the backend suite and the same coverage boundary used by CI:
 

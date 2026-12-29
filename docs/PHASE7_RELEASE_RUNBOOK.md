@@ -17,7 +17,7 @@ Cloud Run scale, database size, model quotas, or any component budget.
 | Account | Intended role | Purpose |
 | --- | --- | --- |
 | `dilokkalayakul.jaronchai.p8@dc.tohoku.ac.jp` | Admin | Operations, feedback review, recovery, and release evidence |
-| `akane.kitamura.e7@tohoku.ac.jp` | Researcher | Real-provider research workflow and role-boundary validation |
+| the approved researcher | Researcher | Real-provider research workflow and role-boundary validation |
 
 One researcher plus the existing administrator is sufficient for this
 prototype phase. Viewer-only behavior remains covered by automated authorization
