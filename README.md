@@ -21,7 +21,7 @@ used, where that data came from, and what it cannot tell you.
 | **Ask OCEAN** | A chat assistant that answers from the data through read-only tools. Answers list their sources and limits, and show charts and maps drawn straight from the data they looked up (never written by the model). Chats are saved to your account. |
 | **Context Catalog** | Every dataset in OCEAN with an overview, a map, dataset pages and plain-language source records. |
 | **eDNA sites and species** | A page for each ANEMONE sampling site (sampling history, taxa found, water temperature) and for each taxon (share of samples with it by year, month and site, and where it was found). Names are ANEMONE's scientific names; English and Japanese common names are not listed yet. |
-| **My data** | Researchers and administrators add their own eDNA and CTD files and see them beside OCEAN's. |
+| **My data** | Researchers and administrators add their own eDNA, CTD and temperature-logger files and see them beside OCEAN's. |
 | **About** | Contact details and the data release notes. |
 | **Admin** | People & access (invitations, roles, suspension) and the latest system evaluation. |
 
@@ -86,8 +86,7 @@ python3.12 -m venv .venv && .venv/bin/pip install --require-hashes -r requiremen
 npm --prefix frontend-v1 ci
 ```
 
-Start the API and the app (also available as `assistant-api` and
-`assistant-ui` in `.claude/launch.json`):
+Start the API and the app:
 
 ```bash
 OCEAN_ASSISTANT_DATA=data/assistant .venv/bin/python -m assistant.dev_server
