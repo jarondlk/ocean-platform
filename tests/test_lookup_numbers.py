@@ -308,3 +308,18 @@ def test_the_overview_counts_sites_and_taxa_as_the_pages_do(tmp_path, many):
 
 def test_depths_are_listed_from_the_surface_down(many):
     assert [g["depth"] for g in many.ctd_profiles(group_by="depth")["groups"]] == [f"{d}–{d + 5} m" for d in range(0, 60, 5)]
+
+
+# -- a name OCEAN's data doesn't have ------------------------------------------
+
+def test_a_name_ocean_does_not_know_is_not_a_zero(places):
+    for args in ({}, {"group_by": "site"}, {"place": "MutsuSekine"}):
+        result = places.detection_frequency("マハゼ", **args)
+        assert "マハゼ" in result["error"] and "not a zero" in result["error"]
+        assert "samples_with_taxon" not in result and "frequency" not in result and "groups" not in result
+        assert figures.build("detection_frequency", {"taxon": "マハゼ", **args}, result, places.data) is None
+
+
+def test_a_known_name_not_found_at_a_place_is_still_a_zero(places):
+    result = places.detection_frequency(ANCHOVY, place="MutsuSekine")
+    assert "error" not in result and (result["samples_with_taxon"], result["samples_examined"]) == (0, 3)
