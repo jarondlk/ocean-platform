@@ -1,4 +1,4 @@
-import type { SignInProblem } from "../../lib/landing";
+import { languageUrl, type SignInProblem } from "../../lib/landing";
 import "./landing.css";
 
 /** Public landing and sign-in page. Fixed text only: no live data, no account details. */
@@ -18,6 +18,7 @@ const COPY = {
     contact: "Questions or access requests", other: "日本語",
     denied: "This Google account doesn't have access to OCEAN. Sign in with the account your invitation was sent to, or ask for access at",
     failed: "Sign-in didn't work. Please try again. If it keeps happening, contact",
+    unavailable: "OCEAN is temporarily unavailable. Please try again shortly.",
   },
   ja: {
     tagline: "日本沿岸の海洋データを、わかりやすく",
@@ -34,6 +35,7 @@ const COPY = {
     contact: "質問・利用の申し込み", other: "English",
     denied: "このGoogleアカウントにはOCEANへのアクセス権がありません。招待を受けたアカウントでログインするか、次の宛先にアクセスを依頼してください：",
     failed: "ログインできませんでした。もう一度お試しください。繰り返し起きる場合はご連絡ください：",
+    unavailable: "OCEANは一時的に利用できません。しばらくしてからもう一度お試しください。",
   },
 } as const;
 export const CONTACT = "dilokkalayakul.jaronchai.p8@dc.tohoku.ac.jp";
@@ -44,13 +46,13 @@ export function Landing({ lang, action, problem = null }: { lang: "en" | "ja"; a
   return <div className="landing-page"><main className="landing" lang={lang}>
     <header className="landing-top">
       <span className="landing-mark">OCEAN</span>
-      <a className="landing-lang" href={`/login?lang=${other}`} lang={other} hrefLang={other}>{t.other}</a>
+      <a className="landing-lang" href={languageUrl(other, problem)} lang={other} hrefLang={other}>{t.other}</a>
     </header>
     <section className="landing-hero">
       <p className="landing-kicker">{t.tagline}</p>
       <h1>{lang === "en" ? <>Ask the ocean data <span>a question.</span></> : <>海洋データに<span>質問しよう。</span></>}</h1>
       <p className="landing-lead">{t.lead}</p>
-      {problem && <p className="landing-problem" role="alert">{t[problem]} <a href={`mailto:${CONTACT}`}>{CONTACT}</a></p>}
+      {problem && <p className="landing-problem" role="alert">{t[problem]}{problem !== "unavailable" && <> <a href={`mailto:${CONTACT}`}>{CONTACT}</a></>}</p>}
       <form action={action}>
         <button className="button primary landing-signin" type="submit">{t.signIn}</button>
       </form>

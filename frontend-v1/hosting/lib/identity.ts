@@ -20,32 +20,38 @@ export async function mintInternalToken(identity: HostIdentity, settings: HostSe
     .sign(new TextEncoder().encode(settings.internalSecret));
 }
 
+/** "unknown": the API couldn't say, for example because it or its database is down. Only "allowed" lets anyone in. */
+export type AccountCheck = "allowed" | "refused" | "unknown";
 /** The API resolves current active/invited identity; the encrypted browser session grants no role. */
-export async function currentAccount(identity: HostIdentity, settings: HostSettings, fetcher: typeof fetch = fetch): Promise<boolean> {
+export async function currentAccount(identity: HostIdentity, settings: HostSettings, fetcher: typeof fetch = fetch): Promise<AccountCheck> {
   try {
     const response = await fetcher(settings.apiOrigin + "/me", {
       method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
       headers: { Accept: "application/json", Authorization: "Bearer " + await mintInternalToken(identity, settings) },
     });
-    if (!response.ok) { await response.body?.cancel(); return false; }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return response.status === 401 || response.status === 403 ? "refused" : "unknown";
+    }
     const declared = response.headers.get("content-length");
-    if (!response.body || (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 65536))) { await response.body?.cancel(); return false; }
+    if (!response.body || (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 65536))) { await response.body?.cancel(); return "unknown"; }
     const reader = response.body.getReader(); let total = 0, text = "";
     const decoder = new TextDecoder("utf-8", { fatal: true });
     try {
       while (true) { const part = await reader.read(); if (part.done) break;
-        total += part.value.byteLength; if (total > 65536) { await reader.cancel(); return false; }
+        total += part.value.byteLength; if (total > 65536) { await reader.cancel(); return "unknown"; }
         text += decoder.decode(part.value, { stream: true });
       }
       text += decoder.decode();
     } finally { reader.releaseLock(); }
     const value = JSON.parse(text);
-    return value?.status === "active" && value.auth_provider === "google"
+    const allowed = value?.status === "active" && value.auth_provider === "google"
       && typeof value.email === "string" && value.email.toLowerCase() === identity.email.toLowerCase()
       && typeof value.id === "string" && /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(value.id)
       && ["viewer", "researcher", "admin"].includes(value.role)
       && ["research", "commercial", "internal"].includes(value.account_type)
       && Array.isArray(value.permissions) && value.permissions.length <= 256
       && value.permissions.every((p: unknown) => typeof p === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(p));
-  } catch { return false; }
+    return allowed ? "allowed" : "refused";
+  } catch { return "unknown"; }
 }

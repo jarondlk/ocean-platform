@@ -1,4 +1,4 @@
-import { hostIdentity, mintInternalToken } from "./identity.ts";
+import { hostIdentity, mintInternalToken, type HostIdentity } from "./identity.ts";
 import { requestAllowed, type HostSettings } from "./settings.ts";
 
 const MAX_BODY = 65536, MAX_RESPONSE = 8 * 1024 * 1024;
@@ -32,6 +32,14 @@ function error(status: number, code: string) {
     status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
   });
 }
+/** Who is asking, or the answer to send instead: 401 without a session, 503 when the account couldn't be checked. */
+async function caller(session: () => Promise<unknown>): Promise<HostIdentity | Response> {
+  try {
+    const value = await session() as { v1Identity?: unknown; v1Unchecked?: unknown } | null;
+    if (value?.v1Unchecked) return error(503, "account_check_unavailable");
+    return hostIdentity(value?.v1Identity) ?? error(401, "authentication_required");
+  } catch { return error(401, "authentication_required"); }
+}
 export class HostBodyTimeout extends Error {}
 export async function boundedBytes(body: ReadableStream<Uint8Array> | null, maximum: number, milliseconds = 15000): Promise<Uint8Array> {
   if (!body) return new Uint8Array();
@@ -55,10 +63,8 @@ export async function proxyRequest(request: Request, settings: HostSettings,
   if (!requestAllowed(request, settings)) return error(403, "origin_denied");
   const url = new URL(request.url);
   if (url.search || !proxyPath(url.pathname, request.method)) return error(404, "route_unavailable");
-  let identity;
-  try { const value = await session(); identity = hostIdentity((value as { v1Identity?: unknown } | null)?.v1Identity); }
-  catch { return error(401, "authentication_required"); }
-  if (!identity) return error(401, "authentication_required");
+  const identity = await caller(session);
+  if (identity instanceof Response) return identity;
   let body: Uint8Array | undefined;
   if (request.method === "POST") {
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return error(415, "invalid_media_type");
@@ -98,10 +104,8 @@ export async function proxyAssistant(request: Request, settings: HostSettings,
   if (!requestAllowed(request, settings)) return error(403, "origin_denied");
   const url = new URL(request.url);
   if (url.search || url.pathname !== ASSISTANT_PATH || request.method !== "POST") return error(404, "route_unavailable");
-  let identity;
-  try { const value = await session(); identity = hostIdentity((value as { v1Identity?: unknown } | null)?.v1Identity); }
-  catch { return error(401, "authentication_required"); }
-  if (!identity) return error(401, "authentication_required");
+  const identity = await caller(session);
+  if (identity instanceof Response) return identity;
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return error(415, "invalid_media_type");
   let body: Uint8Array;
   try { body = await boundedBytes(request.body, MAX_ASSISTANT_BODY); }
