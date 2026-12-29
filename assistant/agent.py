@@ -20,7 +20,7 @@ from google import genai
 from google.genai import types
 
 from assistant import figures as charts
-from assistant.tools import TOOL_NAMES, OceanData, Tools
+from assistant.tools import TOOL_NAMES, OceanData, Tools, fitted
 
 PROJECT = os.environ.get("OCEAN_ASSISTANT_PROJECT", "ocean-v1-beta-20261101")
 LOCATION = os.environ.get("OCEAN_ASSISTANT_LOCATION", "global")
@@ -198,7 +198,7 @@ class Assistant:
                     (overview if call.name == "my_datasets" else figures).extend(charts.build_own(call.name, args, result, own))
                 elif figure := charts.build(call.name, args, result, self.tools.data):
                     figures.append(figure)
-                text_result = json.dumps(result, ensure_ascii=False, default=str)
+                text_result = fitted(result, MAX_RESULT_CHARS)
                 if len(text_result) > MAX_RESULT_CHARS:
                     text_result = text_result[:MAX_RESULT_CHARS] + '..."[truncated]"'
                 calls_made.append({"name": call.name, "args": args,

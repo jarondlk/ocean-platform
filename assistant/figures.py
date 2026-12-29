@@ -27,6 +27,7 @@ from assistant.tools import Tools
 MAX_FIGURES = 3
 MAX_COLUMNS = 60
 MAX_POINTS = 150
+SAME = 1e-4  # degrees: positions are given to four decimals
 MAX_TAXA = 10
 FILTERS = ("place", "date_from", "date_to", "months", "years")  # what chooses the samples of a lookup
 SHARE_GROUPS = ("year", "month", "season")
@@ -122,23 +123,30 @@ def _placed(sites: pd.DataFrame) -> list[dict]:
     return points
 
 
+def _cells(points: list[dict], step: float) -> list[list[dict]]:
+    """Points in the same square of `step` degrees."""
+    cells: dict[tuple[int, int], list[dict]] = {}
+    for point in points:
+        cells.setdefault((round(point["lat"] / step), round(point["lon"] / step)), []).append(point)
+    return list(cells.values())
+
+
 def _joined(points: list[dict]) -> list[dict]:
-    """All of OCEAN's sites within the number of points a map can hold: where there are too many, those closest together share a point.
+    """All of OCEAN's sites within the number of points a map can hold: sites at one position always share a point, as one circle
+    would hide the other, and where there are still too many, so do sites near each other.
 
     Such a point adds up their counts and is labelled "Asamushi +2" (two more sites). Nothing is left out, so nothing needs
     a field that released versions would refuse in a saved chat (api/chat_store_routes.py)."""
-    every = points
-    for step in (1e-4, 0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2, 5, 10):  # degrees; the first joins only sites at the same position
-        if len(points) <= MAX_POINTS:
+    for step in (SAME, 0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2, 5, 10):  # degrees
+        joined = [_join(group) for group in _cells(points, step)]
+        if len(joined) <= MAX_POINTS:
             break
-        cells: dict[tuple[int, int], list[dict]] = {}
-        for point in every:
-            cells.setdefault((round(point["lat"] / step), round(point["lon"] / step)), []).append(point)
-        points = [group[0] if len(group) == 1 else _join(group) for group in cells.values()]
-    return points[:MAX_POINTS]
+    return joined[:MAX_POINTS]
 
 
 def _join(group: list[dict]) -> dict:
+    if len(group) == 1:
+        return group[0]
     total = sum(p["samples"] for p in group)
     return {"label": f"{group[0]['label'][:112]} +{len(group) - 1}",
             **{key: round(sum(p[key] * p["samples"] for p in group) / total, 4) for key in ("lat", "lon")},
@@ -197,11 +205,11 @@ def build(name: str, args: dict, result, data) -> dict | None:
 
 
 def _own_map(sites: pd.DataFrame, taxon: str | None) -> dict | None:
-    """One point per site as the person named it, plus how many of the sites are not on the map."""
-    placed = _placed(sites)[:MAX_POINTS]
+    """One point per position, named as the person named their site, plus how many of the sites are not on the map."""
+    placed = _cells(_placed(sites), SAME)[:MAX_POINTS]
     if not placed:
         return None
-    return {"not_shown": len(sites) - len(placed), "figure": {"kind": "map", "taxon": taxon and taxon[:160], "points": placed}}
+    return {"not_shown": len(sites) - sum(map(len, placed)), "figure": {"kind": "map", "taxon": taxon and taxon[:160], "points": [_join(group) for group in placed]}}
 
 
 def _own_places(dataset: OwnDataset, args: dict, row: dict) -> dict | None:

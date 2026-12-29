@@ -144,9 +144,13 @@ export function pointLabel(point: MapFigure["points"][number], locale: Locale): 
   return say(locale, `${point.label}: found in ${point.detected} of ${point.samples} samples (${share})`, `${point.label}：${point.samples} 試料中 ${point.detected} で検出（${share}）`);
 }
 
-/** With more sites than a map can hold, the server puts those close together in one point labelled "Asamushi +2" (assistant/figures.py). */
-export const joinedNote = (figure: MapFigure, locale: Locale): string => figure.points.some((p) => / \+\d+$/.test(p.label))
-  ? say(locale, "“+2” after a name means that the circle also holds two more sites close by.", "名前の後の「+2」は、近くの2地点も同じ円にまとめていることを示します。") : "";
+/** Sites at one position share a point labelled "Asamushi +2"; so do OCEAN's sites near each other, where a map would hold too many (assistant/figures.py). */
+export const joinedNote = (figure: MapFigure, locale: Locale, own = false): string => !figure.points.some((p) => / \+\d+$/.test(p.label)) ? ""
+  : own ? say(locale, "“+2” after a name means that the circle also holds two more sites at the same position.", "名前の後の「+2」は、同じ位置の2地点も同じ円にまとめていることを示します。")
+    : say(locale, "“+2” after a name means that the circle also holds two more sites, at the same position or up to about 40 km apart.", "名前の後の「+2」は、同じ位置または約40 km以内にある2地点も同じ円にまとめていることを示します。");
+/** A ranking of the samples of several sites names the first of them. */
+export const placeNote = (figure: TopFigure, locale: Locale): string => / \+\d+$/.test(figure.place ?? "")
+  ? say(locale, "“+2” after a site's name means that samples of two more sites are included.", "地点名の後の「+2」は、ほかの2地点の試料も含むことを示します。") : "";
 
 export const oceanNearby = (figure: CompareFigure, locale: Locale) => say(locale, `OCEAN, within ${figure.radius_km} km`, `OCEAN（${figure.radius_km} km以内）`);
 

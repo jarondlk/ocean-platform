@@ -108,6 +108,8 @@ def _same(text: str) -> str:
 
 
 class _Counts(Tools):
+    COUNTRY_NOTE = "read as no filter by place: every sample is included, also any taken outside Japan."
+
     def _exact_site(self, place):
         # The person's own names as they wrote them: a year in front is part of the name.
         return self.data.samples.site.map(_same) == _same(place)

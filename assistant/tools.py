@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cached_property
+import json
 import math
 from pathlib import Path
 import re
 
 import pandas as pd
 
-from assistant.places import AREAS, area_within, is_country, match_area, site_id, whole_area
+from assistant.places import AREAS, areas_within, is_country, match_area, named_within, plain, site_id, whole_area
 
 MAX_ROWS = 50
 MAX_GROUPS = 60
@@ -80,7 +81,49 @@ def _listed(result: dict, key: str, rows, limit: int, which: str) -> dict:
 
 def _key(text: str) -> str:
     """A site name for comparing: letter case, spaces, hyphens and underscores don't matter."""
-    return re.sub(r"[\s_-]+", "", str(text)).casefold()
+    return re.sub(r"[\s_-]+", "", plain(text))
+
+
+def _has_word(site: str, wanted: str) -> bool:
+    """Whether a site's name has this part (a `_key`) from the start of a word: "Yacht" in "AsamushiYachtHarbor", but not "Chiba" in "OtsuchiBay".
+
+    Japanese is written without marks between words, so there a part can start anywhere."""
+    def starts(at):
+        this, before, after = site[at], site[at - 1:at], site[at + 1:at + 2]
+        return (not before.isalnum() or this.isdigit() and not before.isdigit() or this.isupper() and (not before.isupper() or after.islower())
+                or this.isalpha() and this.lower() == this.upper() or before.isalpha() and before.lower() == before.upper())
+    return bool(wanted) and any(this.isalnum() and starts(at) and _key(site[at:]).startswith(wanted) for at, this in enumerate(site))
+
+
+def fitted(result, limit: int):
+    """A result short enough for the model, as text. Its longest lists are shortened from the end, and not_shown counts what was taken off."""
+    def text(value):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    if len(text(result)) <= limit or not isinstance(result, dict):
+        return text(result)
+    result = json.loads(text(result))  # a copy in which no two places share a list
+
+    def lists(value):
+        for key, inner in value.items():
+            if isinstance(inner, dict):
+                yield from lists(inner)
+            elif isinstance(inner, list) and key == "datasets":  # each holds lists of its own
+                for one in inner:
+                    if isinstance(one, dict):
+                        yield from lists(one)
+            elif isinstance(inner, list) and len(inner) > 1 and key not in ("limits", "sources"):
+                yield len(text(inner)), value, key
+    while len(text(result)) > limit and (found := list(lists(result))):
+        _, holder, key = max(found, key=lambda f: f[0])
+        off = max(1, len(holder[key]) // 10)
+        del holder[key][-off:]
+        cut = holder.setdefault("not_shown", {})
+        cut[key] = cut.get(key, 0) + off
+        if f"{key}: " not in cut.get("note", "") and "Only the oldest" not in cut.get("note", ""):
+            cut["note"] = f"{cut.get('note', '')} {key}: only the first are listed.".strip()
+        if holder.get("shown") == len(holder[key]) + off:
+            holder["shown"] -= off
+    return text(result)
 
 
 @dataclass
@@ -133,26 +176,45 @@ class Tools:
         wanted, sites = " ".join(place.split()).casefold(), self.data.samples.site.fillna("")
         return (sites.str.casefold() == wanted) | (sites.map(site_id).str.casefold() == wanted)
 
+    COUNTRY_NOTE = "read as the whole country: no samples left out by place."
+
     def _where(self, place: str) -> tuple[pd.Series, str | None, str]:
         """Which samples a place name means, the name to show for it (None: everywhere), and how it was read.
 
-        A site's own name comes first, then a whole area name, then part of a site name."""
-        samples, everywhere = self.data.samples, pd.Series(True, index=self.data.samples.index)
+        A site's own name comes first, then a whole area name, then part of a site name from the start of a word,
+        then a site or area named inside the text, such as "Asamushi, Aomori"."""
+        samples = self.data.samples
+        against = f"'{place}' matched against ANEMONE site names:"
         if (exact := self._exact_site(place)).any():
-            return exact, place.strip(), f"'{place}' matched against ANEMONE site names: the site of exactly this name."
+            return exact, place.strip(), f"{against} the site of exactly this name."
         if is_country(place):
-            return everywhere, None, f"'{place}' read as the whole country: no samples left out by place."
-        area = whole_area(place)
-        if not area:
-            wanted, sites = _key(place), samples.site.fillna("").map(_key)
-            hit = sites.map(lambda name: bool(wanted) and wanted in name) | (samples.site_code.fillna("").str.casefold() == place.strip().casefold())
-            same = samples.site.fillna("").map(site_id).map(_key) == wanted
-            if hit.any():
-                return same if same.any() else hit, place.strip(), f"'{place}' matched against ANEMONE site names."
-            area = area_within(place)
-        if not area:
-            return ~everywhere, place.strip(), f"'{place}' matched against ANEMONE site names: no site or named area has this name."
-        s, n, w, e = area[1]
+            return pd.Series(True, index=samples.index), None, f"'{place}' {self.COUNTRY_NOTE}"
+        if area := whole_area(place):
+            return self._in_area(place, area)
+        sites, wanted = self._sites(samples).site.fillna(""), _key(place)
+        written = samples.site.fillna("")  # with the year in front, where there is one
+        hit = (sites.map(_key) == wanted) | (written.map(_key) == wanted) if wanted else pd.Series(False, index=samples.index)
+        if not hit.any():
+            hit = written.isin([name for name in written.unique() if _has_word(name, wanted)]) | (samples.site_code.fillna("").str.casefold() == place.strip().casefold())
+        if hit.any():
+            shown = _listed({}, "sites", sites[hit].value_counts().sort_index().sort_values(ascending=False, kind="stable").index.tolist(), 5, "the first")
+            left = shown.get("not_shown", {}).get("sites", 0)
+            # The name shown is of the sites taken, never of a place that only sounds like them.
+            return (hit, shown["sites"][0] + (f" +{left + len(shown['sites']) - 1}" if len(shown["sites"]) > 1 else ""),
+                    f"{against} samples of {', '.join(shown['sites'])}{f' and {left} more sites' if left else ''} were taken.")
+        inside = named_within(place, ((name, name) for name in sites.unique() if len(name) > 2))
+        areas = areas_within(place)
+        if inside:
+            unused = [*inside[1:], *(name for name, _ in areas)]
+            hit, shown, note = sites == inside[0], inside[0], f"{against} samples of {inside[0]} were taken."
+        elif areas:
+            unused, (hit, shown, note) = [name for name, _ in areas[1:]], self._in_area(place, areas[0])
+        else:
+            return hit, None, f"{against} no site or named area has this name, so nothing was found."
+        return hit, shown, note + (f" Also named but not used: {', '.join(unused)}." if unused else "")
+
+    def _in_area(self, place, area):
+        (s, n, w, e), samples = area[1], self.data.samples
         return (samples.lat.between(s, n) & samples.lon.between(w, e), area[0],
                 f"'{place}' read as named area {area[0]} (approximate box {s}–{n}°N, {w}–{e}°E).")
 

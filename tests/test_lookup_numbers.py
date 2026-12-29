@@ -1,4 +1,5 @@
 """Numbers the chat's lookups give: the right place, whole counts, and lists that say when they are cut (no model, no network)."""
+import json
 import lzma
 
 import pandas as pd
@@ -8,7 +9,7 @@ from assistant import figures
 from assistant.build_data import build_edna
 from assistant.edna_pages import EdnaPages
 from assistant.places import match_area
-from assistant.tools import OceanData, Tools
+from assistant.tools import OceanData, Tools, fitted
 from tests.test_edna_pages import det, sample, write
 from tests.test_saved_chats import client, post as save_post, with_figures  # noqa: F401  (fixture)
 from tests.test_user_data_chat import dataset
@@ -28,7 +29,7 @@ def of(folder, samples, detections, casts=None):
 @pytest.fixture
 def places(tmp_path):
     """MutsuSekine lies outside the Mutsu Bay box, and OtsuSt1's name is the start of OtsuSt10's."""
-    samples = [sample("a1", "2020-Asamushi", "2020-06-03"), sample("a2", "2021-Asamushi", "2021-06-03"), sample("ay", "AsamushiYachtHarbor", "2021-06-04"),
+    samples = [sample("a1", "2020-Asamushi", "2020-06-03"), sample("a2", "2021-Asamushi", "2021-06-03"), sample("ay", "AsamushiYachtHarbor", "2021-06-04", lat=40.91),
                *(sample(f"m{i}", "MutsuSekine", "2021-07-01", lat=41.375, lon=141.0) for i in range(3)),
                sample("s1", "OtsuSt1", "2021-07-01", lat=35.0, lon=135.9), sample("s10", "OtsuSt10", "2021-07-01", lat=35.0, lon=135.9),
                sample("o", "Okinoshima", "2021-07-01", lat=34.2, lon=130.1), sample("n", "NoPosition", "2021-07-01", lat=None, lon=None)]
@@ -40,7 +41,11 @@ def places(tmp_path):
 @pytest.mark.parametrize("name, ids", [
     ("MutsuSekine", {"m0", "m1", "m2"}), ("mutsusekine ", {"m0", "m1", "m2"}), ("Mutsu Sekine", {"m0", "m1", "m2"}),
     ("Asamushi", {"a1", "a2"}), ("2020-Asamushi", {"a1"}), ("OtsuSt1", {"s1"}), ("OtsuSt", {"s1", "s10"}), ("AY", {"ay"}),
+    ("2020 Asa", {"a1"}), ("Yacht", {"ay"}), ("Sekine", {"m0", "m1", "m2"}),
+    ("Achth", set()), ("Shima", set()), ("Tsu", set()),  # only letters inside a word of a site name
     ("Oki", {"o"}),  # not Okinawa
+    ("Asamushi, Aomori", {"a1", "a2"}), ("青森県むつ湾", {"a1", "a2", "ay"}), ("Mutsu Bay and Hokkaido", {"a1", "a2", "ay"}), ("青森以外", set()),
+    ("むつ", {"a1", "a2", "ay"}), ("Ｍｕｔｓｕ　Ｂａｙ", {"a1", "a2", "ay"}), ("相模原", set()),
     ("Mutsu", {"a1", "a2", "ay"}), ("陸奥湾", {"a1", "a2", "ay"}), ("青森県", {"a1", "a2", "ay", "m0", "m1", "m2"}), ("Aomori Prefecture, Japan", {"a1", "a2", "ay", "m0", "m1", "m2"}),
     ("北", set()), ("Mori", set()), ("Sea of Japan", set()), (" - ", set())])
 def test_a_site_comes_before_an_area_and_an_area_only_by_its_own_name(places, name, ids):
@@ -63,7 +68,21 @@ def test_every_site_gives_the_same_count_as_its_page(places):
 def test_how_a_place_was_read_is_always_told(places):
     note = lambda name: places._select(place=name)[1][0]  # noqa: E731
     assert "read as named area Mutsu Bay" in note("Mutsu") and "read as named area Aomori" in note("青森県")
-    assert "exactly this name" in note("MutsuSekine") and "no site or named area" in note("Mori")
+    assert "exactly this name" in note("MutsuSekine") and "nothing was found" in note("Mori")
+    assert "samples of OtsuSt1, OtsuSt10 were taken" in note("Otsu") and note("Mutsu Bay and Hokkaido").endswith("Also named but not used: Hokkaido.")
+
+
+def test_a_note_names_the_first_sites_and_counts_the_rest(many):
+    note = many._select(place="Site")[1][0]
+    assert "samples of Site000, Site001, Site002, Site003, Site004 and 195 more sites were taken" in note
+
+
+def test_a_persons_samples_from_abroad_are_said_to_be_included_in_japan():
+    from assistant.own_data import OwnTools
+
+    files = {"samples": b"sample_id,site,collected_at,lat,lon\nA,Phuket,2024-06-01 10:00,7.9,98.3\nB,Bise,2024-06-01 10:00,26.7,127.9\n", "detections": b"sample_id,taxon,reads\nA,Mugil cephalus,5\n"}
+    row, = OwnTools([dataset(files=files)], None).my_samples(place="日本")["datasets"]
+    assert row["total"] == 2 and "outside Japan" in row["notes"][0]
 
 
 def test_an_area_series_is_not_given_for_a_site_that_only_sounds_like_it():
@@ -76,6 +95,7 @@ def test_a_ranking_is_titled_with_the_place_its_samples_are_from(places):
     rows = {"samples_examined": 40, "top_taxa": [{"taxon": t, "rank": "species", "samples_with_taxon": 3} for t in "ab"]}
     title = lambda place: figures.build("detection_frequency", {"place": place}, rows, places.data)["place"]  # noqa: E731
     assert (title("MutsuSekine"), title("陸奥湾"), title("Japan")) == ("MutsuSekine", "Mutsu Bay", None)
+    assert (title("Sekine"), title("Otsu")) == ("MutsuSekine", "OtsuSt1 +1")  # the sites taken, not the text asked with
 
 
 # -- maps ----------------------------------------------------------------------
@@ -104,10 +124,20 @@ def test_a_map_holds_every_site_not_only_those_listed(many, client, name, args):
     assert save_post(client[0], "save", with_figures([figure])).status_code == 200
 
 
-def test_a_map_of_few_sites_keeps_each_site_apart(places):
+def test_a_map_of_few_sites_joins_only_those_at_one_position(places):
     args = {"taxon": ANCHOVY, "group_by": "site"}
     points = {p["label"]: (p["samples"], p["detected"]) for p in figures.build("detection_frequency", args, places.detection_frequency(**args), places.data)["points"]}
-    assert points == {"Asamushi": (2, 1), "AsamushiYachtHarbor": (1, 0), "MutsuSekine": (3, 0), "OtsuSt1": (1, 0), "OtsuSt10": (1, 0), "Okinoshima": (1, 0)}
+    assert points == {"Asamushi": (2, 1), "AsamushiYachtHarbor": (1, 0), "MutsuSekine": (3, 0), "OtsuSt1 +1": (2, 0), "Okinoshima": (1, 0)}
+
+
+def test_a_persons_sites_at_one_position_share_a_point_and_none_is_called_missing():
+    from assistant.own_data import OwnTools
+
+    files = {"samples": b"sample_id,site,collected_at,lat,lon\nA,Top,2024-06-01 10:00,38.3,141.5\nB,Top,2024-06-02 10:00,38.3,141.5\nC,Bottom,2024-06-01 10:00,38.3,141.5\n"
+             b"D,Nowhere,2024-06-01 10:00,,\n", "detections": b"sample_id,taxon,reads\nA,Mugil cephalus,5\n"}
+    own = OwnTools([dataset(files=files)], None)
+    figure, = figures.build_own("my_samples", {}, own.my_samples(), own)
+    assert [(p["label"], p["samples"]) for p in figure["figure"]["points"]] == [("Top +1", 3)] and figure["not_shown"] == 1
 
 
 # -- lists that are cut --------------------------------------------------------
@@ -157,6 +187,50 @@ def test_a_persons_sites_beyond_the_list_are_counted_and_all_on_the_map():
     assert len(figure["figure"]["points"]) == 80 and figure["not_shown"] == 0
     overview, = own.my_datasets()["datasets"]
     assert (overview["site_count"], len(overview["sites"]), overview["not_shown"]["sites"]) == (80, 30, 50)
+
+
+def test_a_result_too_long_for_the_model_counts_what_it_does_not_show(tmp_path):
+    names = [f"Fish with a long name {i:02d}" for i in range(30)]
+    tools = of(tmp_path / "long", [sample(f"s{i}", f"Site{i:03d}", "2020-06-03") for i in range(100)], [det(f"s{i}", name) for i in range(100) for name in names])
+    result = tools.detection_frequency(group_by="site", top=30)
+    before = json.dumps(result, default=str)
+    text = fitted(result, 24_000)
+    seen = json.loads(text)
+    assert len(before) > 24_000 >= len(text) and len(seen["top_taxa"]) == 30 and 1 < len(seen["by_site"]) < 60
+    assert len(seen["by_site"]) + seen["not_shown"]["by_site"] == 100 and json.dumps(result, default=str) == before
+    assert json.loads(fitted({"a": 1}, 24_000)) == {"a": 1}
+
+
+def test_each_dataset_of_a_long_result_counts_its_own_rest():
+    rows = [{"n": i, "text": "x" * 100} for i in range(60)]
+    seen = json.loads(fitted({"datasets": [{"total": 90, "shown": 60, "samples": rows, "not_shown": {"samples": 30, "note": "samples: only the oldest samples are listed."}}, {"groups": rows}]}, 5_000))
+    one, two = seen["datasets"]
+    assert len(one["samples"]) + one["not_shown"]["samples"] == 90 and one["shown"] == len(one["samples"])
+    assert len(two["groups"]) + two["not_shown"]["groups"] == 60 and "groups: only the first are listed." == two["not_shown"]["note"]
+
+
+def test_the_chat_sends_the_model_whole_text_with_the_right_count(many, monkeypatch):
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    from assistant import agent
+
+    monkeypatch.setattr(agent, "MAX_RESULT_CHARS", 3_000)
+    turns = iter([types.Part(function_call=types.FunctionCall(name="detection_frequency", args={"taxon": ANCHOVY, "group_by": "site"})), types.Part(text="ok")])
+    sent = []
+
+    def reply(model, contents, config):
+        sent.append(contents[-1])
+        yield SimpleNamespace(usage_metadata=None, candidates=[SimpleNamespace(content=SimpleNamespace(parts=[next(turns)]))])
+    chat = agent.Assistant.__new__(agent.Assistant)
+    chat.tools, chat.model, chat.client = many, "m", SimpleNamespace(models=SimpleNamespace(generate_content_stream=reply))
+    chat.functions = {"detection_frequency": many.detection_frequency}
+    monkeypatch.setattr(chat, "_config", lambda *_: None)
+    done = list(chat.stream([], "Where?"))[-1]
+    seen = json.loads(sent[1].parts[0].function_response.response["result"])
+    assert 0 < len(seen["groups"]) < 60 and len(seen["groups"]) + seen["not_shown"]["groups"] == 200
+    assert sum(p["samples"] for p in done["figures"][0]["points"]) == 400
 
 
 # -- values --------------------------------------------------------------------

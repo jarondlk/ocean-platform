@@ -32,6 +32,11 @@ test("only a page above species says where its species are counted", async () =>
 test("a chat map with sites that share a circle explains the +", async () => {
   const { AnswerFigures } = load("answer-figures-view");
   const draw = (label: string, locale: string) => render(AnswerFigures, { figures: [{ kind: "map", taxon: "Takifugu", points: [{ label, lat: 26, lon: 127, samples: 3, detected: 1 }] }], locale });
-  assert.match(await draw("Bise +2", "en"), /“\+2” after a name means that the circle also holds two more sites close by/); assert.match(await draw("Bise +2", "ja"), /近くの2地点も同じ円に/);
+  assert.match(await draw("Bise +2", "en"), /“\+2” after a name means that the circle also holds two more sites, at the same position or up to about 40 km apart/); assert.match(await draw("Bise +2", "ja"), /同じ位置または約40 km以内にある2地点も同じ円に/);
+  const { joinedNote, placeNote } = load("answer-figures"), points = [{ label: "Top +1", lat: 38, lon: 141, samples: 2 }];
+  assert.match(joinedNote({ kind: "map", points }, "en", true), /two more sites at the same position\./);
+  const top = (place: string) => ({ kind: "top", place, samples: 9, taxa: [{ taxon: "a", detected: 2 }, { taxon: "b", detected: 1 }] });
+  assert.match(await render(AnswerFigures, { figures: [top("SagamigawaSt1 +39")], locale: "en" }), /samples of two more sites are included/);
+  assert.equal(placeNote(top("Mutsu Bay"), "en"), ""); assert.match(placeNote(top("A +2"), "ja"), /ほかの2地点の試料も含む/);
   assert.doesNotMatch(await draw("Bise", "en"), /after a name/);
 });
