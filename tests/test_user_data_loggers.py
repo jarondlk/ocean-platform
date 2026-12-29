@@ -547,3 +547,14 @@ def test_a_guessed_id_of_a_logger_dataset_answers_like_none(client):  # noqa: F8
     for name, body in (("logger", {}), ("get", {}), ("download", {"role": "temperatures"}), ("update", {"chat": True})):
         theirs, none = (post(client, name, {"id": i, **body}, **OTHER) for i in (dataset, "0" * 32))
         assert theirs.status_code == none.status_code == 404 and theirs.json() == none.json()
+
+
+@pytest.mark.parametrize("name", ["観測点", "place", "Site code", "St."])
+def test_more_names_of_the_site_are_read(name):
+    content = f"{name},time,temperature (°C)\nHarbour,2024-06-01 00:00,10\nHarbour,2024-06-01 01:00,10\nReef,2024-06-01 00:00,20\nReef,2024-06-01 01:00,20\n".encode()
+    assert {one.site for one in loggers(content)[0]} == {"Harbour", "Reef"}
+
+
+def test_a_number_with_an_underscore_is_no_number():
+    from api.user_data_layouts import number
+    assert number("1_5") is None and number("1.5") == 1.5

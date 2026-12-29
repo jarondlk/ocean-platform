@@ -323,3 +323,42 @@ def test_a_name_ocean_does_not_know_is_not_a_zero(places):
 def test_a_known_name_not_found_at_a_place_is_still_a_zero(places):
     result = places.detection_frequency(ANCHOVY, place="MutsuSekine")
     assert "error" not in result and (result["samples_with_taxon"], result["samples_examined"]) == (0, 3)
+
+
+# -- periods -------------------------------------------------------------------
+
+@pytest.mark.parametrize("start, end, ids", [
+    ("2021-06", "2021-06", {"a2", "ay"}), ("2021", "2021", {"a2", "ay", "m0", "m1", "m2", "s1", "s10", "o", "n"}), ("2020", "2021-06", {"a1", "a2", "ay"}),
+    ("2021-06-04", "2021-06-04", {"ay"}), ("2021-06-03", "2021-06-03T09:00", {"a2"}), (None, "2020", {"a1"}),
+])
+def test_a_month_or_year_as_the_end_is_counted_whole(places, start, end, ids):
+    found = places.list_samples(date_from=start, date_to=end, limit=50)
+    assert {row["sample_id"] for row in found["samples"]} == ids
+    figure = figures._period({"date_from": start, "date_to": end})
+    assert figure["date_to"] == {"2021-06": "2021-06-30", "2021": "2021-12-31", "2020": "2020-12-31"}.get(end, end[:10])
+
+
+def test_casts_of_a_whole_month_are_found(tmp_path):
+    casts = pd.DataFrame([{"cast_id": f"c{day}", "area": "Mutsu", "station": "s1", "date": pd.Timestamp(2024, 6, day), "depth": 1.0, "temperature_c": 10.0 + day} for day in (1, 15, 30)])
+    tools = of(tmp_path / "casts", [sample("a", "Pier", "2021-06-01")], [det("a", ANCHOVY)], casts)
+    groups = tools.ctd_profiles(area="Mutsu", date_from="2024-06", date_to="2024-06")["groups"]
+    assert [row["observations"] for row in groups] == [3]
+
+
+def test_days_outside_the_satellite_series_are_not_missing_days(places):
+    days = pd.date_range("2023-12-01", "2023-12-31")
+    pd.DataFrame({"area": "Mutsu Bay", "lat": 41.0, "lon": 141.0, "day": days, "sst_c": [None if d.day == 5 else 8.0 for d in days]}).to_parquet(places.data.root / "area_sst.parquet")
+    result = places.area_sst_series("Mutsu Bay", "2023-12", "2024-12")
+    assert (result["calendar_days"], result["missing_days"], result["missing_dates"]) == (31, 1, ["2023-12-05"])
+    assert result["period"] == result["series"] == ["2023-12-01", "2023-12-31"]
+    outside = places.area_sst_series("Mutsu Bay", "2024", "2024")
+    assert "2023-12-31" in outside["error"] and "missing_days" not in outside
+
+
+@pytest.mark.parametrize("written", ["Engraulis_japonicus", " engraulis   japonicus "])
+def test_a_name_with_other_spaces_is_the_same_name(places, written):
+    assert places.detection_frequency(written)["samples_with_taxon"] == 1
+
+
+def test_a_limit_below_one_still_lists_a_sample(places):
+    assert places.list_samples(limit=-5)["shown"] == 1
