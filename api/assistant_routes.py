@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from api import v1_evaluation_routes as evaluation_routes
-from api.rate_limit import RateLimitPolicy
+from api.rate_limit import RateLimitPolicy, Uncounted
 from assistant import timing
 
 logger = logging.getLogger("ocean.assistant")
@@ -99,6 +99,8 @@ async def chat(request: Request):
     for subject, policy in ((str(user.id), RateLimitPolicy("assistant_person_day", PER_PERSON_DAILY, 86400)),
                             ("site", RateLimitPolicy("assistant_site_day", SITE_DAILY, 86400))):
         retry = await run_in_threadpool(limiter.retry_after, subject=subject, policy=policy)
+        if isinstance(retry, Uncounted):
+            return _error(503, "limits_unavailable", "Questions can't be counted just now. Please try again.")
         if retry is not None:
             response = _error(429, "daily_limit", "The daily question limit has been reached. Please try again later.")
             response.headers["Retry-After"] = str(retry)
