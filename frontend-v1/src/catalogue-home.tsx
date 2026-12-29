@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronRight, Database, FolderTree, Info, RotateCcw, Search, X } from "lucide-react";
 import type { CatalogueClient } from "./catalogue-service";
 import { reviewLabel, reviewState } from "./review";
-import { FAMILIES, distinctNames, datasetUrl, familyName, formatPeriod, groupSummary, matchesSearch, recordSummary, yearValue,
+import { FAMILIES, distinctNames, datasetUrl, familyName, formatPeriod, formatPoint, groupSummary, matchesSearch, recordSummary, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
+import { Numbers } from "./edna-charts";
 import { CatalogueEntry } from "./edna-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { sourceRecordUrl, type SourceRegister } from "./source-register";
@@ -58,7 +59,7 @@ export function useRegister(client: CatalogueClient): SourceRegister | null {
 /** Map layers for a set of datasets: eDNA sites, the SST area and the (approximate) CTD bay. */
 export function mapLayers(summary: CatalogueSummary, datasets: SummaryDataset[], locale: Locale): MapLayers {
   const n = (v: number) => v.toLocaleString(locale === "en" ? "en-US" : "ja-JP");
-  const label = (project: string | null, count: number) => `${project ?? say(locale, "Unknown project", "不明なプロジェクト")} · ${say(locale, `${n(count)} samples`, `${n(count)} サンプル`)}`;
+  const label = (project: string | null, count: number) => `${project ?? say(locale, "Unknown project", "不明なプロジェクト")} · ${say(locale, `${n(count)} samples`, `${n(count)} 試料`)}`;
   const edna = datasets.filter((d) => d.family === "edna_metabarcoding");
   // One dataset with its own sites shows just those; otherwise sites are per project.
   const own = edna.length === 1 && edna[0].sites ? edna[0] : null;
@@ -125,7 +126,7 @@ function Overview({ summary, mine, register, locale, go, family, setFamily, quer
       <section className="ch-panel" aria-labelledby="ch-where"><h2 id="ch-where">{say(locale, "Where", "場所")}</h2>
         <CatalogueMap layers={layers} locale={locale} label={say(locale, "Map of where the catalogue data was collected", "カタログのデータを集めた場所の地図")} onPick={(key) => { setFamily("edna_metabarcoding"); setProject(key); setQuery(""); }} />
         <ul className="ch-legend">
-          <li><span className="ch-swatch ch-edna" />{say(locale, `eDNA sample sites (${layers.sites.length}; size = samples). Click one to list its project.`, `環境DNAの採水地点（${layers.sites.length}、大きさ＝サンプル数）。クリックでそのプロジェクトを表示`)}</li>
+          <li><span className="ch-swatch ch-edna" />{say(locale, `eDNA sample sites (${layers.sites.length}; size = samples). Click one to list its project.`, `環境DNAの採水地点（${layers.sites.length}、大きさ＝試料数）。クリックでそのプロジェクトを表示`)}</li>
           <li><span className="ch-swatch ch-sst ch-box" />{say(locale, "Sea-temperature area", "海面水温の区画")}</li>
           <li><span className="ch-swatch ch-ctd ch-ring" />{say(locale, "CTD: Onagawa Bay, approximate (no coordinates in the data)", "CTD：女川湾（おおよそ。データに座標なし）")}</li>
           {families.includes("metagenome") && <li><span className="ch-swatch ch-metagenome" />{say(locale, "Metagenome: no coordinates in the catalogue, not shown", "メタゲノム：カタログに座標がないため表示なし")}</li>}
@@ -133,7 +134,7 @@ function Overview({ summary, mine, register, locale, go, family, setFamily, quer
     </div>
 
     <section className="ch-list" aria-labelledby="ch-all">
-      <div className="ch-list-heading"><h2 id="ch-all">{say(locale, "All datasets", "すべてのデータセット")}</h2><span>{say(locale, `${shown.length} of ${all.length}`, `${all.length} 件中 ${shown.length} 件`)}</span></div>
+      <div className="ch-list-heading"><h2 id="ch-all">{say(locale, "All datasets", "すべてのデータセット")}</h2><span role="status">{say(locale, `${shown.length} of ${all.length}`, `${all.length} 件中 ${shown.length} 件`)}</span></div>
       <div className="ch-controls">
         <div className="ch-chips" role="group" aria-label={say(locale, "Show source", "表示するデータの種類")}>
           {(["all", ...families] as const).map((f) => <button key={f} aria-pressed={family === f} className={f === "all" ? "" : `ch-chip-${FAMILY_CLASS[f]}`} onClick={() => { setFamily(f); setProject(null); }}>{f !== "all" && <span className={`ch-dot ch-${FAMILY_CLASS[f]}`} aria-hidden="true" />}{f === "all" ? say(locale, "All", "すべて") : familyName(f, locale)}</button>)}
@@ -146,13 +147,24 @@ function Overview({ summary, mine, register, locale, go, family, setFamily, quer
       {!filtered && <MyDatasets mine={mine} locale={locale} />}
     </section>
 
-    {chatOnly.length > 0 && <aside className="ch-footnote"><Info size={16} aria-hidden="true" /><div><strong>{say(locale, "Also used by Ask OCEAN, but not in this catalogue", "Ask OCEANが使うがこのカタログにないデータ")}</strong>
+    {chatOnly.length > 0 && <aside className="ch-footnote"><Info size={16} aria-hidden="true" /><div><strong>{say(locale, "Also used by Ask OCEAN, but not in this catalogue", "「OCEANに質問」で使うが、このカタログにないデータ")}</strong>
       <ul>{chatOnly.map((entry) => { const url = sourceRecordUrl(entry.id); return <li key={entry.id}>{url ? <a href={url} onClick={(event) => { event.preventDefault(); go(url); }}>{entry.title[locale]}</a> : entry.title[locale]}</li>; })}</ul></div></aside>}
   </>;
 }
 
 function Stat({ label, value, detail, tone }: { label: string; value: string; detail?: string; tone?: "warn" }) {
   return <div className={`ch-stat ${tone === "warn" ? "is-warn" : ""}`}><dt>{label}</dt><dd><strong>{value}</strong>{detail && <span>{detail}</span>}</dd></div>;
+}
+
+/** The records of each source in each month, for the sources that count them. */
+export function monthTable(groups: FamilyGroup[], locale: Locale): { head: string[]; rows: string[][] } {
+  const counted = groups.map((g) => {
+    const months = new Map<string, number>();
+    for (const d of g.datasets) for (const [month, count] of d.months) months.set(month, (months.get(month) ?? 0) + count);
+    return { name: familyName(g.family, locale), months };
+  }).filter((g) => g.months.size);
+  return { head: [say(locale, "Month", "月"), ...counted.map((g) => g.name)],
+    rows: [...new Set(counted.flatMap((g) => [...g.months.keys()]))].sort().map((month) => [formatPoint(month, locale), ...counted.map((g) => String(g.months.get(month) ?? "–"))]) };
 }
 
 /** One row per source: the full period as a bar, with each recorded month marked by how many records it holds. */
@@ -165,12 +177,13 @@ export function Timeline({ summary, locale, active, onPick, only }: { summary: C
   const x = (value: number) => `${((value - start) / (end - start)) * 100}%`;
   const years = Array.from({ length: end - start + 1 }, (_, i) => start + i);
   return <div className="ch-timeline">
-    {rows.map((row) => <TimelineRow key={row.family} row={row} locale={locale} x={x} span={end - start} active={!active || active === "all" || active === row.family} onPick={onPick} />)}
+    {rows.map((row) => <TimelineRow key={row.family} row={row} locale={locale} x={x} span={end - start} active={!active || active === "all" || active === row.family} picked={active === row.family} onPick={onPick} />)}
     <div className="ch-axis" aria-hidden="true"><span />{<div className="ch-axis-track">{years.map((year) => <span key={year} style={{ left: x(year) }}>{year % 2 === 0 || years.length < 8 ? year : ""}</span>)}</div>}</div>
+    <Numbers title={say(locale, "Records per month", "月ごとの記録数")} locale={locale} {...monthTable(rows, locale)} />
   </div>;
 }
 
-function TimelineRow({ row, locale, x, span, active, onPick }: { row: FamilyGroup; locale: Locale; x: (v: number) => string; span: number; active: boolean; onPick?: (family: Family) => void }) {
+function TimelineRow({ row, locale, x, span, active, picked, onPick }: { row: FamilyGroup; locale: Locale; x: (v: number) => string; span: number; active: boolean; picked: boolean; onPick?: (family: Family) => void }) {
   const months = new Map<string, number>();
   for (const d of row.datasets) for (const [month, count] of d.months) months.set(month, (months.get(month) ?? 0) + count);
   const peak = Math.max(1, ...months.values());
@@ -178,7 +191,7 @@ function TimelineRow({ row, locale, x, span, active, onPick }: { row: FamilyGrou
   const left = yearValue(period.start), right = yearValue(period.end, true);
   const label: ReactNode = <><span className={`ch-dot ch-${FAMILY_CLASS[row.family]}`} aria-hidden="true" />{familyName(row.family, locale)}</>;
   return <div className={`ch-row ch-${FAMILY_CLASS[row.family]} ${active ? "" : "is-dim"}`}>
-    {onPick ? <button className="ch-row-label" onClick={() => onPick(row.family)}>{label}</button> : <span className="ch-row-label">{label}</span>}
+    {onPick ? <button className="ch-row-label" aria-pressed={picked} onClick={() => onPick(row.family)}>{label}</button> : <span className="ch-row-label">{label}</span>}
     <div className="ch-track" role="img" aria-label={`${familyName(row.family, locale)}: ${formatPeriod(period, locale)}`}>
       <span className={`ch-span ${months.size ? "" : "is-daily"}`} style={{ left: x(left), width: `calc(${x(right)} - ${x(left)})` }} />
       {[...months].map(([month, count]) => { const at = yearValue(month); return <span key={month} className="ch-month" aria-hidden="true" title={`${month}: ${count}`}
@@ -195,7 +208,7 @@ function FamilyBlock({ group, locale, go, open }: { group: FamilyGroup; locale: 
     <header><span className={`ch-dot ch-${cls}`} aria-hidden="true" /><h3>{familyName(group.family, locale)}</h3>
       <span className="ch-family-meta">{formatPeriod(group.period, locale)} · {say(locale, `${group.datasets.length} ${group.datasets.length === 1 ? "dataset" : "datasets"}`, `${group.datasets.length} データセット`)}</span></header>
     {group.projects.length ? <ul className="ch-projects">{group.projects.map((p) => <li key={p.project}><details open={open || group.projects.length === 1}>
-      <summary><ChevronRight size={15} className="ch-caret" aria-hidden="true" /><span className="ch-name"><strong>{p.project || say(locale, "Project not recorded", "プロジェクト不明")}</strong><span>{formatPeriod(p.period, locale)} · {say(locale, `${p.samples - p.controls} samples`, `${p.samples - p.controls} サンプル`)}{p.controls ? say(locale, ` + ${p.controls} controls`, ` ＋対照 ${p.controls}`) : ""} · {say(locale, `${p.sites} sites`, `${p.sites} 地点`)}</span></span><span className="ch-count">{say(locale, `${p.datasets.length} ${p.datasets.length === 1 ? "dataset" : "datasets"}`, `${p.datasets.length} データセット`)}</span></summary>
+      <summary><ChevronRight size={15} className="ch-caret" aria-hidden="true" /><span className="ch-name"><strong>{p.project || say(locale, "Project not recorded", "プロジェクト不明")}</strong><span>{formatPeriod(p.period, locale)} · {say(locale, `${p.samples - p.controls} samples`, `${p.samples - p.controls} 試料`)}{p.controls ? say(locale, ` + ${p.controls} controls`, ` ＋対照 ${p.controls}`) : ""} · {say(locale, `${p.sites} sites`, `${p.sites} 地点`)}</span></span><span className="ch-count">{say(locale, `${p.datasets.length} ${p.datasets.length === 1 ? "dataset" : "datasets"}`, `${p.datasets.length} データセット`)}</span></summary>
       <ul className="ch-datasets">{p.datasets.map((d) => <DatasetRow key={d.id} dataset={d} name={names.get(d.id)!} locale={locale} go={go} />)}</ul></details></li>)}</ul>
       : <ul className="ch-datasets">{group.datasets.map((d) => <DatasetRow key={d.id} dataset={d} name={names.get(d.id)!} locale={locale} go={go} />)}</ul>}
   </section>;

@@ -5,13 +5,13 @@
 .ec-figure figcaption { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 
 .ec-columns { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
-.ec-column { flex: 1 0 34px; min-width: 34px; display: grid; grid-template-rows: auto 120px auto auto; justify-items: center; gap: 3px; }
+.ec-column { flex: 1 0 40px; min-width: 40px; display: grid; grid-template-rows: auto 120px auto auto; justify-items: center; gap: 3px; }
 .ec-own { --ec-edna: var(--blue-ink); }
-.ec-value { font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text); min-height: 13px; }
+.ec-value { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text); min-height: 13px; }
 .ec-track { width: 70%; height: 120px; display: flex; align-items: flex-end; background: color-mix(in srgb, var(--ec-edna) 8%, transparent); }
 .ec-fill { width: 100%; background: var(--ec-edna); }
-.ec-label { font-size: 10px; color: var(--text); white-space: nowrap; }
-.ec-n { font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ec-label { font-size: 11px; color: var(--text); white-space: nowrap; }
+.ec-n { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .ec-title { margin: 0 0 10px; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
 .ec-bars { display: grid; grid-template-columns: minmax(0, max-content) minmax(80px, 1fr) auto auto; gap: 6px 10px; align-items: center; font-size: 12px; }
@@ -24,8 +24,8 @@
 @media (forced-colors: active) { .ec-bar-track > span { forced-color-adjust: none; } }
 .ec-counts { position: relative; display: flex; align-items: flex-end; gap: 1px; height: 140px; padding-top: 16px; border-bottom: 1px solid var(--control-line); }
 .ec-count { flex: 1 1 0; min-width: 1px; background: var(--ec-edna); }
-.ec-peak { position: absolute; top: 0; left: 0; font-size: 10px; color: var(--muted); }
-.ec-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; color: var(--muted); }
+.ec-peak { position: absolute; top: 0; left: 0; font-size: 11px; color: var(--muted); }
+.ec-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--muted); }
 
 .ec-svg { width: 100%; height: auto; display: block; }
 .ec-gridline { stroke: var(--line); stroke-width: 1; }
@@ -37,6 +37,13 @@
 .ec-key:first-child { margin-left: 0; }
 .ec-key-water { background: var(--ec-water); }
 .ec-key-sst { border: 1.5px solid var(--ec-sst); }
+
+.ec-numbers { margin-top: 8px; font-size: 12px; }
+.ec-numbers summary { width: fit-content; padding: 4px 0; cursor: pointer; color: var(--muted); }
+.ec-numbers .ep-table-wrap { max-height: 320px; overflow-y: auto; }
+.ec-numbers .ep-table { font-size: 12px; } .ec-numbers .ep-table :is(th, td) { padding: 5px 10px; }
+.ec-numbers .ep-table tbody th { font-weight: 400; }
+.ec-time { max-width: 860px; }
 
 /* Pages */
 .ep-note { margin: 0; padding: 10px 14px; border-left: 3px solid var(--line); background: var(--surface); font-size: 12px; color: var(--muted); line-height: 1.55; }
@@ -51,8 +58,9 @@
 .ep-table tbody tr:last-child td { border-bottom: 0; }
 .ep-table a { color: var(--blue-ink); text-decoration: none; font-weight: 550; }
 .ep-table a:hover, .ep-table a:focus-visible { text-decoration: underline; }
+.ep-site-table td:last-child { min-width: 160px; white-space: normal; }
 .ep-sci { font-style: italic; }
-.ep-rank { margin-left: 6px; font-size: 10px; color: var(--muted); font-style: normal; text-transform: uppercase; letter-spacing: 0.04em; }
+.ep-rank { margin-left: 6px; font-size: 11px; color: var(--muted); font-style: normal; text-transform: uppercase; letter-spacing: 0.04em; }
 .ep-more { margin: 0; font-size: 12px; color: var(--muted); }
 .ep-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .ep-entry { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
@@ -101,10 +109,10 @@
 .cmp-bar > span { display: block; height: 100%; border-radius: 0 3px 3px 0; }
 .cmp-n { margin-left: 5px; font-size: 11px; color: var(--muted); }
 .ec-pairs { display: flex; gap: 4px; overflow-x: auto; }
-.ec-pair { flex: 1 0 32px; min-width: 32px; display: grid; justify-items: center; gap: 3px; }
+.ec-pair { flex: 1 0 40px; min-width: 40px; display: grid; justify-items: center; gap: 3px; }
 .ec-pair-bars { width: 100%; height: 130px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--control-line); }
 .ec-pair-bars > span { width: 38%; max-width: 20px; border-radius: 3px 3px 0 0; }
-.ec-pair-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.ec-pair-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
 .ec-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; font-size: 12px; color: var(--text); }
 .ec-legend > span { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .ep-table.cmp-table { table-layout: fixed; } .ep-table.cmp-table th, .ep-table.cmp-table td { padding: 8px; white-space: normal; overflow-wrap: anywhere; } .cmp-table th:first-child { width: 38%; } .cmp-bar { min-width: 56px; } .cmp-n { display: block; margin: 0; } }
@@ -117,7 +125,7 @@
 .ep-own h2, .ep-own h3 { margin: 0; } .ep-own h3 { font-size: 14px; font-weight: 550; }
 .ep-own-set { display: grid; gap: 12px; min-width: 0; } .ep-own-set > p { margin: 0; font-size: 13px; }
 .ep-own-set + .ep-own-set { border-top: 1px solid var(--line); padding-top: 14px; }
-.ep-note p { margin: 0; overflow-wrap: anywhere; } .ep-note a { color: var(--blue-ink); }
+.ep-note p { margin: 0; overflow-wrap: anywhere; }
 .ep-group { margin: 6px 0 0; font-size: 15px; font-weight: 550; }
 .cmap-own { fill: var(--blue-ink); fill-opacity: .15; stroke: var(--blue-ink); cursor: pointer; }
 .cmap-site.cmap-own { fill: var(--blue-ink); fill-opacity: .55; stroke: var(--blue-ink); }
