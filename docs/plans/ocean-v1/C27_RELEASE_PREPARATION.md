@@ -1,5 +1,8 @@
 # OCEAN v1.0.0 release preparation
 
+> **Not current.** This records the preparation of November 2026. To release today, use
+> [the runbook](../../RUNBOOK.md).
+
 Prepared on `overhaul`, starting at `a69eb57`, after accepted C26 software
 `afe9cb2`. Local release preparation is complete and verified. **Not ready to deploy.**
 `v1.0.0-rc.1` is a document label; no Git tag, GitHub release, image or hosted

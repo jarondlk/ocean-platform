@@ -1,5 +1,6 @@
 # Deployment configuration
 
+- Operating the live site: [docs/RUNBOOK.md](../docs/RUNBOOK.md).
 - `gcp-v1/` — OCEAN v1 cloud configuration, runbooks and CLI automation.
 - `gcp/beta/` — OCEAN v1 image packagers, data preparation and smoke checks.
 - `gcp/` (top level) — history of the legacy v0.7 GCP deployment; its

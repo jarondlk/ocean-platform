@@ -1,5 +1,9 @@
 # Improvement Roadmap
 
+> **Not current.** This is the plan of the old site (v0.7). For today's state and open
+> items, see [STATUS.md](plans/ocean-v1/STATUS.md). Several commands named below are
+> only in tag `v0.7.8-legacy`, among them `scripts/database_backup.py`.
+
 This roadmap tracks practical improvements for turning the current research
 prototype into a cleaner local/server/cloud system. The near-term goal is not
 fully automatic ingestion; it is a reliable **manual scheduled batch update**

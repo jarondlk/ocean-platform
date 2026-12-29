@@ -1,5 +1,8 @@
 # OCEAN conference demonstration runbook
 
+> **Not current.** This describes the old site (v0.7), now at legacy.oceaninfobio.com.
+> For oceaninfobio.com, use [the runbook](RUNBOOK.md).
+
 Code and evidence freeze: **October 13, 2026, 17:00 JST**. Stop optional feature work at 12:00 JST. Rehearse after the freeze for the October 14 press conference.
 
 ## Current acceptance state

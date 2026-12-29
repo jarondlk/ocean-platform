@@ -1,5 +1,9 @@
 # Documentation status
 
+> **Not current.** This list covers the documents of the old site (v0.7) up to October
+> 2026; what it calls current no longer is. For oceaninfobio.com, use
+> [the runbook](RUNBOOK.md).
+
 Last reviewed: 2026-10-09 (v0.7.6 AUTO/security patch; current guidance and references audited).
 
 This register separates current operating guidance from completed plans and
