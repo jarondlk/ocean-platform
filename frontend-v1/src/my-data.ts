@@ -57,8 +57,8 @@ type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 export const MAX_FILE = 10 * 1024 * 1024;
 export const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 
-/** The same rule as for OCEAN's own data. */
-export const utcDays = (locale: Locale) => say(locale, "Days and months are counted in UTC, as for OCEAN's data. A sample taken in Japan before 9:00 in the morning counts on the day before.", "日付と月は、OCEANのデータと同じくUTC（協定世界時）で数えます。日本で朝9時より前に採水した試料は、前日として数えられます。");
+/** The same rule for a person's data and OCEAN's; `own`: beside the person's data, which says so. */
+export const utcDays = (locale: Locale, own = true) => say(locale, `Days and months are counted in UTC${own ? ", as for OCEAN's data" : ""}. A sample taken in Japan before 9:00 in the morning counts on the day before.`, `日付と月は、${own ? "OCEANのデータと同じく" : ""}UTC（協定世界時）で数えます。日本で朝9時より前に採水した試料は、前日として数えられます。`);
 
 const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "anemone_unreadable", "anemone_too_large", "anemone_no_samples", "anemone_no_species", "too_many_lookups", "satellite_unavailable", "files_changed", "invalid_names"];
 /** The page offers none of these actions in that state, so another tab changed it. */

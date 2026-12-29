@@ -89,8 +89,9 @@ def build_edna(root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     samples = pd.DataFrame(samples)
     detections = pd.DataFrame(detections)
     # One row per sample and taxon: several sequence variants can map to one taxon.
+    # min_count: a concentration that was never measured stays missing instead of adding up to 0.
     detections = (detections.groupby(["sample_id", "taxon", "rank", *RANKS], as_index=False, dropna=False)
-                  .agg(reads=("reads", "sum"), copies_per_ml=("copies_per_ml", "sum")))
+                  .agg(reads=("reads", "sum"), copies_per_ml=("copies_per_ml", lambda values: values.sum(min_count=1))))
     return samples, detections
 
 

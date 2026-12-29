@@ -126,7 +126,7 @@ function Overview({ summary, mine, register, locale, go, family, setFamily, quer
       <section className="ch-panel" aria-labelledby="ch-where"><h2 id="ch-where">{say(locale, "Where", "場所")}</h2>
         <CatalogueMap layers={layers} locale={locale} label={say(locale, "Map of where the catalogue data was collected", "カタログのデータを集めた場所の地図")} onPick={(key) => { setFamily("edna_metabarcoding"); setProject(key); setQuery(""); }} />
         <ul className="ch-legend">
-          <li><span className="ch-swatch ch-edna" />{say(locale, `eDNA sample sites (${layers.sites.length}; size = samples). Click one to list its project.`, `環境DNAの採水地点（${layers.sites.length}、大きさ＝試料数）。クリックでそのプロジェクトを表示`)}</li>
+          <li><span className="ch-swatch ch-edna" />{say(locale, `eDNA sampling: ${layers.sites.length} points, one per position and project (size = samples). Click one to list its project.`, `環境DNAの採水：${layers.sites.length}点（位置とプロジェクトごとに1点、大きさ＝試料数）。クリックでそのプロジェクトを表示`)}</li>
           <li><span className="ch-swatch ch-sst ch-box" />{say(locale, "Sea-temperature area", "海面水温の区画")}</li>
           <li><span className="ch-swatch ch-ctd ch-ring" />{say(locale, "CTD: Onagawa Bay, approximate (no coordinates in the data)", "CTD：女川湾（おおよそ。データに座標なし）")}</li>
           {families.includes("metagenome") && <li><span className="ch-swatch ch-metagenome" />{say(locale, "Metagenome: no coordinates in the catalogue, not shown", "メタゲノム：カタログに座標がないため表示なし")}</li>}

@@ -144,6 +144,10 @@ export function pointLabel(point: MapFigure["points"][number], locale: Locale): 
   return say(locale, `${point.label}: found in ${point.detected} of ${point.samples} samples (${share})`, `${point.label}：${point.samples} 試料中 ${point.detected} で検出（${share}）`);
 }
 
+/** With more sites than a map can hold, the server puts those close together in one point labelled "Asamushi +2" (assistant/figures.py). */
+export const joinedNote = (figure: MapFigure, locale: Locale): string => figure.points.some((p) => / \+\d+$/.test(p.label))
+  ? say(locale, "“+2” after a name means that the circle also holds two more sites close by.", "名前の後の「+2」は、近くの2地点も同じ円にまとめていることを示します。") : "";
+
 export const oceanNearby = (figure: CompareFigure, locale: Locale) => say(locale, `OCEAN, within ${figure.radius_km} km`, `OCEAN（${figure.radius_km} km以内）`);
 
 /** What a comparison leaves open: the months on OCEAN's side, and that the two surveys may differ. */

@@ -253,8 +253,8 @@
           "ja": "センサーの校正と単位は独自に確認していません。"
         },
         {
-          "en": "The casts (2024-01 to 2026-11) do not overlap the eDNA samples (2017-12 to 2023-12).",
-          "ja": "観測期間（2024年1月〜2026年11月）は eDNA サンプル（2017年12月〜2023年12月）と重なりません。"
+          "en": "The casts (2024-01 to 2026-11) do not overlap the eDNA samples (2017-12 to 2023-09).",
+          "ja": "観測期間（2024年1月〜2026年11月）は eDNA サンプル（2017年12月〜2023年9月）と重なりません。"
         },
         {
           "en": "The Onagawa file differs from the one in the Context Catalog; they have not been compared.",

@@ -21,14 +21,14 @@ import math
 
 import pandas as pd
 
-from assistant.edna_pages import site_id
 from assistant.own_data import SOURCE_PREFIX, OwnDataset, OwnTools
-from assistant.places import match_area
+from assistant.tools import Tools
 
 MAX_FIGURES = 3
 MAX_COLUMNS = 60
 MAX_POINTS = 150
 MAX_TAXA = 10
+FILTERS = ("place", "date_from", "date_to", "months", "years")  # what chooses the samples of a lookup
 SHARE_GROUPS = ("year", "month", "season")
 
 
@@ -82,7 +82,7 @@ def _period(args: dict) -> dict:
     return period
 
 
-def _top(args: dict, result: dict) -> dict | None:
+def _top(args: dict, result: dict, tools: Tools) -> dict | None:
     """The ranking itself; split by year, month or place it is a different question, which one chart can't show."""
     samples = _int(result.get("samples_examined"))
     if args.get("group_by") or not samples:
@@ -96,8 +96,8 @@ def _top(args: dict, result: dict) -> dict | None:
     if len(taxa) < 2:
         return None
     place = str(args.get("place") or "").strip()
-    area = match_area(place) if place else None  # the area the samples were chosen by, under OCEAN's name for it
-    return {"kind": "top", "place": (area[0] if area else place)[:80] or None, "samples": samples, "taxa": taxa[:MAX_TAXA], **_period(args)}
+    shown = tools._where(place)[1] if place else None  # as the samples were chosen: a site, or an area under OCEAN's name for it
+    return {"kind": "top", "place": (shown or "")[:80] or None, "samples": samples, "taxa": taxa[:MAX_TAXA], **_period(args)}
 
 
 def _sst_split(result: dict) -> dict | None:
@@ -112,41 +112,54 @@ def _sst_split(result: dict) -> dict | None:
     return {"kind": "share", "by": "sst", "taxon": str(result["taxon"])[:160], "split_at_c": split, "columns": columns}
 
 
-def _site_map(result: dict, data) -> dict | None:
-    if not result.get("taxon"):
-        return None
-    # One point per place, as on the site pages: "2020-Asamushi" and "2021-Asamushi" are one site.
-    samples = data.samples.assign(site_id=data.samples.site.map(site_id))
-    places = samples.groupby("site_id")[["lat", "lon"]].median()
-    merged: dict[str, dict] = {}
-    for row in result.get("groups") or []:
-        site, samples_n, detected = row.get("site"), _int(row.get("samples")), _int(row.get("detected"))
-        if not isinstance(site, str) or samples_n is None or detected is None:
-            continue
-        sid = site_id(site)
-        if sid not in places.index:
-            continue
-        where = _coords(places.at[sid, "lat"], places.at[sid, "lon"])
-        if where:
-            point = merged.setdefault(sid, {"label": sid[:120], "lat": where[0], "lon": where[1], "samples": 0, "detected": 0})
-            point["samples"] += samples_n
-            point["detected"] += detected
-    if not merged:
-        return None
-    return {"kind": "map", "taxon": str(result["taxon"])[:160], "points": list(merged.values())[:MAX_POINTS]}
+def _placed(sites: pd.DataFrame) -> list[dict]:
+    """A point for each site that has coordinates, in the order given."""
+    points = []
+    for row in sites.to_dict("records"):
+        if where := _coords(row["lat"], row["lon"]):
+            points.append({"label": str(row["site"])[:120], "lat": where[0], "lon": where[1], "samples": int(row["samples"]),
+                           **({"detected": int(row["detected"])} if "detected" in row else {})})
+    return points
 
 
-def _sample_map(result: dict) -> dict | None:
-    grouped: dict[tuple[float, float], dict] = {}
-    for row in result.get("samples") or []:
-        where = _coords(row.get("lat"), row.get("lon"))
-        if not where:
-            continue
-        point = grouped.setdefault(where, {"label": str(row.get("site") or "")[:120], "lat": where[0], "lon": where[1], "samples": 0})
-        point["samples"] += 1
-    if not grouped:
+def _joined(points: list[dict]) -> list[dict]:
+    """All of OCEAN's sites within the number of points a map can hold: where there are too many, those closest together share a point.
+
+    Such a point adds up their counts and is labelled "Asamushi +2" (two more sites). Nothing is left out, so nothing needs
+    a field that released versions would refuse in a saved chat (api/chat_store_routes.py)."""
+    every = points
+    for step in (1e-4, 0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2, 5, 10):  # degrees; the first joins only sites at the same position
+        if len(points) <= MAX_POINTS:
+            break
+        cells: dict[tuple[int, int], list[dict]] = {}
+        for point in every:
+            cells.setdefault((round(point["lat"] / step), round(point["lon"] / step)), []).append(point)
+        points = [group[0] if len(group) == 1 else _join(group) for group in cells.values()]
+    return points[:MAX_POINTS]
+
+
+def _join(group: list[dict]) -> dict:
+    total = sum(p["samples"] for p in group)
+    return {"label": f"{group[0]['label'][:112]} +{len(group) - 1}",
+            **{key: round(sum(p[key] * p["samples"] for p in group) / total, 4) for key in ("lat", "lon")},
+            "samples": total, **({"detected": sum(p["detected"] for p in group)} if "detected" in group[0] else {})}
+
+
+def _site_map(args: dict, result: dict, tools: Tools) -> dict | None:
+    """Every site of the matching samples: the tool's own list is cut short."""
+    if not result.get("taxon") or not result.get("groups"):
         return None
-    return {"kind": "map", "taxon": None, "points": list(grouped.values())[:MAX_POINTS]}
+    taxon = str(result["taxon"])
+    points = _joined(_placed(tools.site_counts(taxon, **{key: args.get(key) for key in FILTERS})))
+    return {"kind": "map", "taxon": taxon[:160], "points": points} if points else None
+
+
+def _sample_map(args: dict, result: dict, tools: Tools) -> dict | None:
+    """Where all matching samples were taken, not only those listed."""
+    if not result.get("samples"):
+        return None
+    points = _joined(_placed(tools.site_counts(**{key: args.get(key) for key in (*FILTERS, "include_controls")})))
+    return {"kind": "map", "taxon": None, "points": points} if points else None
 
 
 def _area_sst(args: dict, result: dict) -> dict | None:
@@ -170,12 +183,12 @@ def build(name: str, args: dict, result, data) -> dict | None:
     try:
         if name == "detection_frequency":
             if "top_taxa" in result:
-                return _top(args, result)
-            return _site_map(result, data) if args.get("group_by") == "site" else _share(args, result)
+                return _top(args, result, Tools(data))
+            return _site_map(args, result, Tools(data)) if args.get("group_by") == "site" else _share(args, result)
         if name == "compare_by_sst":
             return _sst_split(result)
         if name == "list_samples":
-            return _sample_map(result)
+            return _sample_map(args, result, Tools(data))
         if name == "area_sst_series":
             return _area_sst(args, result)
     except Exception:  # noqa: BLE001 - a broken figure must not break the answer
@@ -183,28 +196,18 @@ def build(name: str, args: dict, result, data) -> dict | None:
     return None
 
 
-def _own_map(frame, points: dict[str, dict], taxon: str | None) -> dict | None:
+def _own_map(sites: pd.DataFrame, taxon: str | None) -> dict | None:
     """One point per site as the person named it, plus how many of the sites are not on the map."""
-    placed = []
-    for site, where in frame.groupby("site")[["lat", "lon"]].median().iterrows():
-        at = _coords(where.lat, where.lon)
-        if at and site in points:
-            placed.append({"label": str(site)[:120], "lat": at[0], "lon": at[1], **points[site]})
+    placed = _placed(sites)[:MAX_POINTS]
     if not placed:
         return None
-    placed = sorted(placed, key=lambda p: -p["samples"])[:MAX_POINTS]
-    return {"not_shown": int(frame.site.nunique()) - len(placed),
-            "figure": {"kind": "map", "taxon": taxon and taxon[:160], "points": placed}}
+    return {"not_shown": len(sites) - len(placed), "figure": {"kind": "map", "taxon": taxon and taxon[:160], "points": placed}}
 
 
 def _own_places(dataset: OwnDataset, args: dict, row: dict) -> dict | None:
     # Counted from every matching sample: the tool's own list may be cut short.
-    filters = {key: args.get(key) for key in ("place", "date_from", "date_to", "months", "years")}
-    frame, _ = dataset.counts._select(**filters)
-    if "groups" not in row:
-        return _own_map(frame, {site: {"samples": int(n)} for site, n in frame.site.value_counts().items()}, None)
-    points = {r["site"]: {"samples": int(r["samples"]), "detected": int(r["detected"])} for r in row["groups"]}
-    return _own_map(frame, points, str(row["taxon"]))
+    taxon = str(row["taxon"]) if "groups" in row else None
+    return _own_map(dataset.counts.site_counts(taxon, **{key: args.get(key) for key in FILTERS}), taxon)
 
 
 def _own_compare(row: dict) -> dict | None:
@@ -234,7 +237,7 @@ def _own_ctd(row: dict) -> dict | None:
 def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
     if name == "my_detection_frequency":
         if "top_taxa" in row:
-            top = _top(args, row)
+            top = _top(args, row, dataset.counts)
             return top and {"figure": top}
         if not row.get("matched_as"):  # a name the dataset doesn't have: no chart of zeros
             return None
@@ -245,8 +248,7 @@ def _own(name: str, args: dict, row: dict, dataset: OwnDataset) -> dict | None:
     if name == "my_ctd_profiles":
         return _own_ctd(row)
     if name == "my_datasets" and dataset.kind == "edna":
-        samples = dataset.counts.data.samples
-        return _own_map(samples, {site: {"samples": int(n)} for site, n in samples.site.value_counts().items()}, None)
+        return _own_map(dataset.counts.site_counts(), None)
     if name == "my_samples":
         return _own_places(dataset, args, row)
     if name == "compare_my_samples_by_sst" and row.get("matched_as"):

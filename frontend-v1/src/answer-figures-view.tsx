@@ -5,7 +5,7 @@ import { CatalogueMap } from "./catalogue-map";
 import { axisTicks, runs } from "./ctd-model";
 import { Numbers, ShareColumns, TaxonBars, TemperatureChart } from "./edna-charts";
 import { decimals, formatMonth, say } from "./edna-model";
-import { columnLabel, compareNote, ctdGroup, ctdNote, ctdNumber, ctdValue, figureTitle, oceanNearby, periodDate, pointLabel, type AnswerFigure, type CompareFigure, type CtdFigure } from "./answer-figures";
+import { columnLabel, compareNote, ctdGroup, ctdNote, ctdNumber, ctdValue, figureTitle, joinedNote, oceanNearby, periodDate, pointLabel, type AnswerFigure, type CompareFigure, type CtdFigure } from "./answer-figures";
 import type { Locale } from "./model";
 
 const share = (c: { samples: number; detected: number }) => ({ samples: c.samples, detected: c.detected, share: c.samples ? c.detected / c.samples : null });
@@ -73,7 +73,7 @@ function Figure({ figure, locale, own = false }: { figure: AnswerFigure | Compar
   if (figure.kind === "map") return <figure className="ec-figure">
     <CatalogueMap height={280} locale={locale} label={title}
       layers={{ areas: [], places: [], sites: figure.points.map((p, i) => ({ lat: p.lat, lon: p.lon, count: p.samples, own, key: String(i), label: pointLabel(p, locale) })) }} />
-    <figcaption>{title}{say(locale, ". Circle size shows the number of samples; point at a circle for its counts.", "。円の大きさは試料数です。円にカーソルを合わせると件数が表示されます。")}</figcaption>
+    <figcaption>{title}{say(locale, ". Circle size shows the number of samples; point at a circle for its counts.", "。円の大きさは試料数です。円にカーソルを合わせると件数が表示されます。")}{!own && joinedNote(figure, locale) && ` ${joinedNote(figure, locale)}`}</figcaption>
     <ul className="sr-only">{figure.points.map((p, i) => <li key={i}>{pointLabel(p, locale)}</li>)}</ul>
   </figure>;
   return <TemperatureChart locale={locale} title={title} line
