@@ -5,22 +5,22 @@ from `main` on Dec 3; it lives on in tag `v0.7.8-legacy`, which the legacy site
 is built from. Read this page first; `README.md` is the public overview of v1
 (the legacy README is kept in that tag).
 
-| | Legacy site (v0.7.x) | OCEAN v1 beta |
+| | Legacy site (v0.7.x) | OCEAN v1 |
 |---|---|---|
 | URL | legacy.oceaninfobio.com | oceaninfobio.com (`beta.` and `www.` redirect; [runbook](deploy/gcp-v1/domain-move/README.md)) |
-| Branch / release | archived as tag `v0.7.8-legacy` | `main`, release `v1.0.0` |
+| Branch / release | archived as tag `v0.7.8-legacy` | `main` (first release `v1.0.0`); changes go through `dev` first |
 | Frontend | `frontend/` at tag `v0.7.8-legacy` | `frontend-v1/` (Next.js, EN/JA) |
 | API entry | `api/main.py` at tag `v0.7.8-legacy` | `api/v1_host.py` |
 | Cloud project | `data-infra-infobio` | `ocean-v1-beta-20261101` (Tokyo) |
 | Status | archived; LLM features off | invite-only |
 
-The beta runs `api/v1_host.py` as the `api` container of the Cloud Run
+The site runs `api/v1_host.py` as the `api` container of the Cloud Run
 service `ocean-v1-beta-serving`. It still imports parts of `orchestration/`,
 `retrieval/`, `preprocessing/`, `ingestion/`, `schema/` and `db/`; modules
 nothing in v1 imports were removed on Dec 3, so anything left there is in use
 (or is a fixture for a test of code in use).
 
-## What the OCEAN v1 beta is
+## What OCEAN v1 is
 
 An invite-only site for Miyagi coastal monitoring data, signed in with Google:
 
@@ -32,9 +32,13 @@ An invite-only site for Miyagi coastal monitoring data, signed in with Google:
   (`assistant/figures.py`), never from model text.
 - **Context Catalog** — every sealed collection, with an overview, a map,
   dataset pages and plain-language source records (`catalogue_sources/`),
-  plus a page for each eDNA site and taxon (`assistant/edna_pages.py`).
+  plus a page for each eDNA site, taxon and CTD station, and comparisons of two
+  sites or two taxa (`assistant/edna_pages.py`).
   The About page lists data release notes
   (`catalogue_sources/data_releases.json`).
+- **My data** — researchers and administrators add their own eDNA and CTD files,
+  see them beside OCEAN's data and, if they allow it, ask about them in the chat
+  ([MY_DATA_PLAN.md](docs/plans/ocean-v1/MY_DATA_PLAN.md)).
 - **Admin** — People & access (invitations, roles, suspension) and System
   evaluation (the latest run of the evaluation set, `evaluation/system/`).
 
@@ -44,7 +48,8 @@ answers cite them.
 
 ## Where things are
 
-- **Current beta state:** [docs/plans/ocean-v1/STATUS.md](docs/plans/ocean-v1/STATUS.md)
+- **Operating the site** (release, go back, logs, restore): [docs/RUNBOOK.md](docs/RUNBOOK.md)
+- **Current state:** [docs/plans/ocean-v1/STATUS.md](docs/plans/ocean-v1/STATUS.md)
 - **Open work and owners:** [USABLE_BETA_PLAN.md](docs/plans/ocean-v1/beta/USABLE_BETA_PLAN.md)
 - **Latest repository audit:** [REPOSITORY_AUDIT_2026-12-03.md](docs/REPOSITORY_AUDIT_2026-12-03.md)
 - **Assistant deployment records:** [docs/assistant/](docs/assistant/)
@@ -100,11 +105,10 @@ To run the evaluation set locally (billable model calls):
   October audit files); check
   [EVIDENCE_ARCHIVE.md](docs/plans/ocean-v1/EVIDENCE_ARCHIVE.md) first.
 - The beta CLI identity may read resources and logs, build images, update
-  `ocean-v1-beta-serving`, and update and run the `ocean-v1-beta-evaluation`
+  `ocean-v1-beta-serving` and `ocean-v1-dev-serving`, and update and run the `ocean-v1-beta-evaluation`
   job. SQL, secrets, IAM, new services, other jobs and cleanup policies need
   the operator's own access.
 - After an API release, point the evaluation job at the new API image.
 - Each serving deployment is recorded in [STATUS.md](docs/plans/ocean-v1/STATUS.md)
-  (generation, revision, images, rollback) and, for larger changes, a record
-  under `docs/assistant/`. Receipts under `docs/plans/ocean-v1/beta/` stopped
+  and [RUNBOOK.md](docs/RUNBOOK.md) (generation, revision, images, way back). Receipts under `docs/plans/ocean-v1/beta/` stopped
   on Nov 30; whether to restart them is an open owner decision.

@@ -2,8 +2,12 @@
 
 ## Current verification and dated evidence
 
-Use [Development setup](#development-setup) below and
-[the CI workflow](../.github/workflows/tests.yml) for maintained commands.
+Only [Development setup](#development-setup), the tests in
+[PostgreSQL Integration](#postgresql-integration) and
+[the CI workflow](../.github/workflows/tests.yml) are current. The other sections
+describe the old site (v0.7); several scripts they name are only in tag
+`v0.7.8-legacy`.
+
 [The 2026-10-06 pre-deployment audit](PRE_DEPLOYMENT_AUDIT_2026-10-06.md) records
 fresh repository checks. [v0.7.1 operations](RELEASE_0.7.1_OPERATIONS.md),
 [live QA](V0.7.1_LIVE_QA.md) and
@@ -280,23 +284,37 @@ Run the backend suite and the same coverage boundary used by CI:
 AUTH_MODE=disabled DEPLOYMENT_ENV=test PERSIST_LOCAL_CHAT=false \
 python -m pytest tests/ -q --tb=short \
   --cov=api \
+  --cov=assistant \
   --cov=config \
   --cov=db \
   --cov=preprocessing \
   --cov=ingestion \
+  --cov=model_runtime \
   --cov=orchestration \
+  --cov=retrieval \
   --cov=schema \
   --cov=evaluation \
   --cov-report=term-missing \
   --cov-fail-under=70
 ```
 
+The large catalogue tests use a few thousand datasets. Run them at full size
+(100,000) after changing the catalogue's listing, search or paging; about two
+minutes:
+
+```bash
+OCEAN_FULL_SCALE=1 python -m pytest \
+  tests/test_catalogue_service_scale.py \
+  tests/test_context_catalogue_fixtures.py \
+  tests/test_frozen_scientific_catalogue.py -q
+```
+
 Run the active Python lint boundary:
 
 ```bash
 python -m ruff check \
-  api config.py db evaluation ingestion orchestration preprocessing \
-  retrieval schema scripts tests
+  api assistant config.py db deploy evaluation ingestion migrations \
+  model_runtime.py orchestration preprocessing retrieval schema scripts tests
 ```
 
 The lint configuration in `pyproject.toml` covers active Python code. Archived
@@ -603,32 +621,20 @@ AUTH_MODE=disabled \
 DEPLOYMENT_ENV=test \
 python -m pytest \
   tests/integration/test_app_metadata_postgres.py \
-  tests/integration/test_classification_application_postgres.py \
-  tests/integration/test_classification_preview_postgres.py \
   tests/integration/test_operational_postgres.py \
-  tests/integration/test_anemone_postgres.py \
-  tests/integration/test_edna_analysis_postgres.py \
+  tests/integration/test_saved_chats_postgres.py \
+  tests/integration/test_user_data_postgres.py \
   -q
 ```
 
-The tests verify migrated tables, invite acceptance, user persistence,
-database-backed mock identity suspension, audited invitation mutations,
-append-only classification/republication events, controlled-run concurrency,
-shared rate-limit behavior, the eDNA schema,
-idempotent eDNA merge, scientific-correction reporting, and scoped inactivation.
-Their records are isolated or run only inside the disposable database. The PR3
-preview fixture is rolled back without weakening the append-only event trigger.
+These are the files CI runs, with two more that need a database of their own
+(`test_catalogue_snapshot_capture_postgres.py` and `test_investigation_postgres.py`; see
+the workflow). They cover the migrated tables, invitations, accounts, shared request
+limits, saved chats and My data. Use only a disposable database.
 
-Exercise the database mutation safety path:
-
-```bash
-python scripts/load_db.py --upsert --json
-python scripts/load_db.py --upsert --json
-python scripts/database_backup.py create --label local-check --restore-test
-```
-
-The repeated load must be idempotent. The backup command verifies archive
-integrity and restores into a disposable database before removing it.
+The scripts that loaded and backed up the old site's database are only in tag
+`v0.7.8-legacy`. For OCEAN's database, see
+[Restoring the database](RUNBOOK.md#restoring-the-database).
 
 ## CI Checks
 
@@ -638,7 +644,7 @@ integrity and restores into a disposable database before removing it.
 - frontend lockfile installation, focused unit tests, typechecking, and
   production build;
 - a real pgvector service, Alembic migration, metadata/shared-rate-limit
-  integration tests, repeated transactional upserts, and backup restore testing;
+  integration tests, saved chats and My data;
 - dependency review for public repositories or private repositories with GitHub
   Code Security enabled.
 

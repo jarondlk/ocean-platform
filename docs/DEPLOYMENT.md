@@ -1,5 +1,9 @@
 # Production Deployment
 
+> **Not current.** This describes the old site (v0.7), now at legacy.oceaninfobio.com.
+> For oceaninfobio.com, use [the runbook](RUNBOOK.md). Several files and commands named
+> below are only in tag `v0.7.8-legacy`, among them `scripts/database_backup.py`.
+
 ## Managed GCP Prototype
 
 The managed GCP prototype is live. It uses a public Cloud Run frontend with a

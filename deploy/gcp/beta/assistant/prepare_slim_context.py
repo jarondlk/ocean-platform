@@ -17,6 +17,14 @@ image's data. Either way the offline check proves the image's data equals that
 record, so a data delivery is: rebuild the tables, commit the new record
 (python -m assistant.data_manifest --write) and build with --data.
 
+Python base: the first line of deploy/gcp/beta/api/Dockerfile names the public
+Python image. While it equals the one the base image was built on, the build only
+adds to the base image, and changed locked packages are upgraded in it. When it
+differs, the system, Python and every locked package come from the new Python
+image, and only /opt/ocean (application files and assistant data) is taken from
+the base image; the build then also proves that both images start the same way.
+Changing that one line is therefore how the system packages are renewed.
+
 The Cloud Build config checks the base image first, then every packaged file
 against the new manifest, that removed files are gone, and that the API and the
 assistant import and load offline. Every Python file is compiled in the build,
@@ -124,6 +132,41 @@ def package_updates(revision: str) -> dict[str, str]:
     return {n: after[n][1] for n in sorted(after) if after[n][0] != before[n][0]}
 
 
+API_DOCKERFILE = "deploy/gcp/beta/api/Dockerfile"
+PYTHON_IMAGE = re.compile(r"^FROM (python:(3\.12\.\d+)-slim-[a-z]+@sha256:[0-9a-f]{64})$", re.M)
+# What the images under the base image set, kept when the build starts from a new Python image.
+# The build's compare-start-settings step fails if this ever differs from the base image.
+START_SETTINGS = (
+    "ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 DEPLOYMENT_ENV=production "
+    "ENABLE_V1_RESEARCH_CONTROLLER=false ENABLE_V1_RESEARCH_DISPATCH=false ENABLE_V1_SYNTHESIS=false ENABLE_V1_EXPERIMENT_DISPATCH=false "
+    "OCEAN_V1_HOST_CONFIG=/opt/ocean/beta-host-config.json OCEAN_V1_CATALOGUE_MODE=sealed-gcs-v1 "
+    "OCEAN_V1_CATALOGUE_CONFIG=/opt/ocean/beta-catalogue-source.json",
+    "WORKDIR /opt/ocean", "EXPOSE 8000", 'ENTRYPOINT ["python", "/opt/ocean/beta_entry.py"]', 'CMD ["serve"]')
+
+
+def python_base(revision: str) -> tuple[str, str] | None:
+    """(image, Python version) when the commit names another Python image than the base image was built on, else None."""
+    before, after = (re.sub(r"(?m)^#.*\n", "", answers.git("show", f"{r}:{API_DOCKERFILE}").decode()) for r in (BASE_RUNTIME, revision))
+    if before == after:
+        return None
+    found = PYTHON_IMAGE.findall(after)
+    if len(found) != 1 or PYTHON_IMAGE.sub("", before) != PYTHON_IMAGE.sub("", after):
+        raise ValueError(f"Only the pinned Python 3.12 image may change in {API_DOCKERFILE}")
+    return found[0]
+
+
+def compare_start_settings(image: str) -> str:
+    """Shell check: apart from Python's own version, both images have the same variables, user, folder, port and command.
+
+    Cloud Build reads $$ as one dollar sign."""
+    settings = ("{{range .Config.Env}}{{println .}}{{end}}{{json .Config.User}} {{json .Config.WorkingDir}} {{json .Config.ExposedPorts}} "
+                "{{json .Config.Entrypoint}} {{json .Config.Cmd}}")
+    show = "docker image inspect --format '" + settings + "' "
+    return (f"set -eu; {show}{BASE_IMAGE} > /tmp/before; {show}{image} > /tmp/after; "
+            "for f in before after; do grep -vE '^(PYTHON_VERSION|PYTHON_SHA256|GPG_KEY)=' /tmp/$$f | sort > /tmp/$$f.kept; done; "
+            "test -s /tmp/before.kept; diff /tmp/before.kept /tmp/after.kept; echo 'Both images start the same way'")
+
+
 DATA_MANIFEST = "catalogue_sources/assistant_data.json"
 
 
@@ -160,7 +203,7 @@ def data_record(revision: str) -> dict:
 
 
 def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[str, str] | None = None,
-          data: dict | None = None, replaced: bool = False) -> str:
+          data: dict | None = None, replaced: bool = False, python: str | None = None) -> str:
     data = data or data_record(revision)
     return ("import hashlib, json, os, sys\n"
             "sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else None\n"
@@ -177,6 +220,7 @@ def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[s
             "from importlib.metadata import version\n"
             f"wrong = {{n: version(n) for n, v in {versions or {}!r}.items() if version(n) != v}}\n"
             "assert not wrong, wrong\n"
+            + (f"assert sys.version.split()[0] == {python!r}, sys.version\n" if python else "") +
             "sys.path.insert(0, '/opt/ocean')\n"
             "from pathlib import Path\n"
             "from assistant.tools import OceanData, Tools\n"
@@ -209,11 +253,13 @@ def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
     added = sorted((reachable(revision, ENTRY_MODULES) | migrations(revision)) - set(base_pins))
     pins = {**answers.pins_at(revision, kept), **answers.pins_at(revision, added)}
     changed = sorted(n for n in kept if pins[n] != base_pins[n])
-    updates = package_updates(revision)
-    versions = {n: lock_blocks(answers.git("show", f"{revision}:{LOCK}").decode())[n][0] for n in updates}
-    if any(n in answers.NOT_IN_IMAGE and n != LOCK for n in changed):
+    fresh = python_base(revision)
+    locked = lock_blocks(answers.git("show", f"{revision}:{LOCK}").decode())
+    updates = {n: entry for n, (_, entry) in locked.items()} if fresh else package_updates(revision)
+    versions = {n: locked[n][0] for n in updates}
+    if any(n in answers.NOT_IN_IMAGE and n not in {LOCK, API_DOCKERFILE} for n in changed):
         raise ValueError(f"Build inputs changed; this overlay cannot carry them: {changed}")
-    copied = [n for n in changed if n != LOCK] + added
+    copied = [n for n in changed if n not in {LOCK, API_DOCKERFILE}] + added
     record = committed_record(revision)
     new_data = data_files(revision, data) if data is not None else {}
     base_manifest = answers.canonical(answers.source_manifest(BASE_RUNTIME, base_pins))
@@ -227,12 +273,19 @@ def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
                "added": added, "removed": removed, "source_manifest_file_sha256": answers.digest(manifest),
                "host_configuration_sha256": answers.digest(host), "dev_host_configuration_sha256": answers.digest(dev_host),
                "packager_sha256": answers.digest(Path(__file__).read_bytes()), "image_tag": image,
-               "package_updates": versions,
+               "package_updates": versions, "python_image": fresh[0] if fresh else "base image",
                "assistant_data": {"data_version": record["data_version"], "release": record["release"],
                                   "source": "build context" if new_data else "base image"}}
     folders = sorted({str(Path("/opt/ocean", n).parent) for n in added} - {"/opt/ocean"})
     lines = ["FROM " + BASE_IMAGE, "USER 0:0"]
-    if updates:
+    if fresh:
+        # The user has the number the base image's files and the running service expect.
+        lines = [f"FROM {BASE_IMAGE} AS base", "FROM " + fresh[0], *START_SETTINGS, "COPY package-updates.txt /tmp/package-updates.txt",
+                 "RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /tmp/package-updates.txt "
+                 "&& rm /tmp/package-updates.txt && python -m pip check "
+                 "&& groupadd --gid 10001 ocean && useradd --uid 10001 --gid 10001 --no-log-init --create-home ocean",
+                 "COPY --from=base /opt/ocean/ /opt/ocean/"]
+    elif updates:
         # Hash-pinned upgrades of packages already in the base image; --no-deps keeps every other package as built.
         lines += ["COPY package-updates.txt /tmp/package-updates.txt",
                   "RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes --no-deps "
@@ -261,7 +314,7 @@ def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
     # this, every start compiles them all again while the first visitor waits.
     lines += [f"RUN python -m compileall -q {PYTHON_LIBRARY} /opt/ocean", "USER 10001:10001", ""]
     run = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=python"]
-    build = {"serviceAccount": answers.BUILD_ACCOUNT, "timeout": "900s",
+    build = {"serviceAccount": answers.BUILD_ACCOUNT, "timeout": "1800s" if fresh else "900s",
              "options": {"logging": "CLOUD_LOGGING_ONLY", "diskSizeGb": 100, "machineType": "E2_STANDARD_2"},
              "steps": [
                  {"name": answers.BUILDER, "id": "verify-live-base-image", "args": [*run, BASE_IMAGE, "-c",
@@ -271,7 +324,8 @@ def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
                  {"name": answers.BUILDER, "id": "build-slim-api", "env": ["DOCKER_BUILDKIT=1"],
                   "args": ["build", "--platform=linux/amd64", "--tag=" + image, "--label=org.opencontainers.image.revision=" + revision, "."]},
                  {"name": answers.BUILDER, "id": "verify-slim-api-offline",
-                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed, versions, replaced=bool(new_data))]}],
+                  "args": [*run, image, "-c", proof(answers.digest(manifest), revision, removed, versions, replaced=bool(new_data), python=fresh[1] if fresh else None)]},
+                 *([{"name": answers.BUILDER, "id": "compare-start-settings", "entrypoint": "bash", "args": ["-c", compare_start_settings(image)]}] if fresh else [])],
              "images": [image]}
     files = {"Dockerfile": "\n".join(lines).encode(), "source-manifest.json": manifest, "beta-host-config.json": host, "dev-host-config.json": dev_host,
              "slim-api-package.json": answers.canonical(package), "cloudbuild.json": answers.canonical(build),
@@ -288,7 +342,7 @@ def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
         with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
             stream.write(raw)
     return {"image": image, "changed": len(changed), "added": added, "removed": len(removed), "files": len(files),
-            "assistant_data": package["assistant_data"]}
+            "assistant_data": package["assistant_data"], "python_image": package["python_image"]}
 
 
 if __name__ == "__main__":

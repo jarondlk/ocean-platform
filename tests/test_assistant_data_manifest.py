@@ -110,3 +110,42 @@ def test_the_build_fails_when_a_loaded_file_is_not_compiled_ahead(tmp_path):
                       *lines, "print(sorted(os.path.basename(n) for n in slow if 'probe_' in n))"])
     found = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True).stdout
     assert found.strip() == "['probe_changed.py', 'probe_never.py']"
+
+
+OLD_PYTHON, NEW_PYTHON = (f"FROM python:3.12.{n}-slim-bookworm@sha256:{c * 64}\n" for n, c in ((15, "a"), (16, "b")))
+
+
+@pytest.mark.parametrize("dockerfile, expected", [
+    ("# another comment\n" + OLD_PYTHON + "USER 1\n", None),
+    (NEW_PYTHON + "USER 1\n", (NEW_PYTHON[5:].strip(), "3.12.16")),
+    (NEW_PYTHON + "USER 0\n", ValueError),
+    (NEW_PYTHON.replace("3.12.", "3.13.") + "USER 1\n", ValueError),
+    (NEW_PYTHON.partition("@")[0] + "\nUSER 1\n", ValueError),
+])
+def test_a_new_python_image_is_the_only_change_a_build_accepts(monkeypatch, dockerfile, expected):
+    slim = _slim()
+    files = {slim.BASE_RUNTIME: "# comment\n" + OLD_PYTHON + "USER 1\n", "1" * 40: dockerfile}
+    monkeypatch.setattr(slim.answers, "git", lambda _, name: files[name.partition(":")[0]].encode())
+    if expected is ValueError:
+        with pytest.raises(ValueError):
+            slim.python_base("1" * 40)
+    else:
+        assert slim.python_base("1" * 40) == expected
+
+
+def test_the_committed_python_image_can_be_built_on():
+    slim = _slim()
+    text = (ROOT / slim.API_DOCKERFILE).read_text()
+    assert len(slim.PYTHON_IMAGE.findall(text)) == 1
+
+
+@pytest.mark.parametrize("changed, same", [("", True), ("PYTHON_VERSION=3.12.16", True), ("OCEAN_V1_CATALOGUE_MODE=other", False)])
+def test_the_build_compares_how_both_images_start(tmp_path, changed, same):
+    slim = _slim()
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\necho A=1\n" + f'case "$*" in *new-image*) echo "{changed}" | grep . ;; esac\nexit 0\n')
+    docker.chmod(0o755)
+    # Cloud Build turns $$ into $; its fixed /tmp paths are the step's own.
+    script = slim.compare_start_settings("new-image").replace("$$", "$").replace("/tmp/", f"{tmp_path}/")
+    done = subprocess.run(["bash", "-c", script], env={"PATH": f"{tmp_path}:{os.environ['PATH']}"}, capture_output=True, text=True)
+    assert (done.returncode == 0) is same, done.stderr

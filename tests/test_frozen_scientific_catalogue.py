@@ -22,6 +22,7 @@ from schema.scientific_catalogue_fixtures import (
     scientific_fixture,
     seal_scientific_fixture,
 )
+from tests.scale_support import FULL_SCALE
 
 CTD = "synthetic:ctd:campaign-a"
 ANALYSIS = "synthetic:analysis:published"
@@ -413,13 +414,17 @@ def test_unregistered_ctd_quality_is_unknown_instead_of_an_invented_grade(large)
     assert value.qualifications
 
 
+# More inputs than the largest page (500), read as two full pages and a part of one.
+INPUTS, INPUT_PAGE = (1205, 500) if FULL_SCALE else (505, 200)
+
+
 @pytest.fixture(scope="module")
 def many_datasets(tmp_path_factory):
     store = LocalCatalogueSnapshotStore(
         root=tmp_path_factory.mktemp("c13-scientific-inventory").resolve(),
         access_gate=lambda manifest: True,
     )
-    identities = [f"synthetic:ctd:campaign-{i:04d}" for i in range(1205)]
+    identities = [f"synthetic:ctd:campaign-{i:04d}" for i in range(INPUTS)]
     child = seal_fixture(store, [ctd_fixture(0, dataset_id=identity) for identity in identities])
     registry, tables = scientific_fixture(0, bindings=[{
         "dataset_id": identity, "source_family": "ctd", "source_id": "synthetic-ctd", "snapshot_id": child,
@@ -442,7 +447,7 @@ def test_full_dataset_inventory_exceeds_previews_and_deduplicates_cross_root_lin
     sid, adapter, identities, _ = many_datasets
     page = adapter.list(listing(sid, limit=1, filters=CatalogueFilters(kinds=["dataset"])))
     assert len(page.items) == 1
-    assert page.total.value == 1205
+    assert page.total.value == INPUTS
     assert page.next_cursor is not None
     for root in ("data", "analyses", "statistics", "metadata"):
         result = adapter.query(operation(sid, f"root:{root}", "c13.inventory"))
@@ -450,18 +455,18 @@ def test_full_dataset_inventory_exceeds_previews_and_deduplicates_cross_root_lin
         assert result.rows[0]["entity"] == "datasets"
 
 
-def test_dataset_cursor_pages_reach_all_1205_canonical_objects_once(many_datasets):
+def test_dataset_cursor_pages_reach_all_canonical_objects_once(many_datasets):
     sid, adapter, identities, _ = many_datasets
     found, cursor = [], None
     while True:
-        value = adapter.list(listing(sid, limit=500, cursor=cursor, filters=CatalogueFilters(kinds=["dataset"])))
+        value = adapter.list(listing(sid, limit=INPUT_PAGE, cursor=cursor, filters=CatalogueFilters(kinds=["dataset"])))
         found.extend(item.id for item in value.items)
-        assert value.total.value == 1205
+        assert value.total.value == INPUTS
         cursor = value.next_cursor
         if cursor is None:
             break
     assert found == identities
-    assert len(found) == len(set(found)) == 1205
+    assert len(found) == len(set(found)) == INPUTS
 
 
 @pytest.mark.parametrize("identity", [CTD + ":collection", "c10:source:synthetic-ctd"])

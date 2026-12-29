@@ -1,5 +1,10 @@
 # C24 operator runbook and live gates
 
+> **Not current,** except
+> [Starting for the first visitor](#starting-for-the-first-visitor). The research controller, queue and worker
+> described here were deleted on Dec 2, 2026. To operate the site, use
+> [the runbook](../../docs/RUNBOOK.md).
+
 Status: configuration-only. This runbook does not authorize or perform cloud
 changes. All gates in a rendered manifest start `not_run`; there is no CLI
 option which marks them passed or enables dispatch. Scheduled messages remain

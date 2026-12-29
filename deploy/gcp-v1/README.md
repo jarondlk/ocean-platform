@@ -1,5 +1,10 @@
 # Independent OCEAN v1 configuration
 
+> **Not current.** This describes how the configuration was prepared in October 2026,
+> before the site existed. Parts of what it plans, such as the research controller and
+> queue, were later deleted. To operate the site, use
+> [the runbook](../../docs/RUNBOOK.md).
+
 C24 prepares configuration and local validation for the proposed
 `https://beta.oceaninfobio.com` site. Nothing here provisions a resource, changes
 DNS/IAM, builds an image, creates a secret or enables dispatch. The legacy

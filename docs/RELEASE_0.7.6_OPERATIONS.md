@@ -1,5 +1,8 @@
 # v0.7.6 operations — 2026-10-09 JST
 
+> **Not current.** This describes the old site (v0.7), now at legacy.oceaninfobio.com.
+> For oceaninfobio.com, use [the runbook](RUNBOOK.md).
+
 [Release](https://github.com/jarondlk/ocean-platform/releases/tag/v0.7.6) ·
 [Release notes](RELEASE_NOTES_0.7.6.md) ·
 [Health/security audit](GCP_HEALTH_SECURITY_2026-10-09.md)

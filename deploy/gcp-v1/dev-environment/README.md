@@ -16,7 +16,8 @@ feature branch ──PR──► dev ──deploy──► dev.oceaninfobio.com 
   `ocean-v1-dev-serving` with them. Check the change on dev.oceaninfobio.com.
 - To release, open a `dev` → `main` PR. After it merges, deploy **the same image digests**
   that were checked on dev to `ocean-v1-beta-serving`, and record the release in
-  `docs/plans/ocean-v1/STATUS.md`.
+  `docs/plans/ocean-v1/STATUS.md` and [`docs/RUNBOOK.md`](../../../docs/RUNBOOK.md), which has
+  the commands.
 - A hotfix may go straight to `main`. Merge `main` back into `dev` afterwards.
 
 ## What dev shares with the live site, and what it does not

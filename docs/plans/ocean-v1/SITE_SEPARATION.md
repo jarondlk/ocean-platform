@@ -1,5 +1,8 @@
 # Separate OCEAN v1 site
 
+> **Not current.** This plan was carried out: OCEAN v1 is at oceaninfobio.com, and the
+> old site at legacy.oceaninfobio.com. See [STATUS.md](STATUS.md).
+
 Updated: 2026-10-28 JST. Accepted direction: a second site with fully isolated
 infrastructure; explicitly copy approved data when needed. This document is a
 plan, not authorization to provision, copy production data or deploy.

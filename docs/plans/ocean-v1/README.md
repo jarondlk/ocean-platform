@@ -1,19 +1,26 @@
 # OCEAN v1 planning hub
 
-OCEAN v1 is the separate research site at `https://beta.oceaninfobio.com`:
-Context Catalog, Research and Workspace over Miyagi CTD, metagenome, SST and
-eDNA data. Components P00 and C01–C27 are built; the beta is now being
-completed and operated (milestones B0–B5).
+OCEAN v1 is live at `https://oceaninfobio.com`: Ask OCEAN, the Context Catalog and
+My data over eDNA, SST, CTD and metagenome data. This folder holds its status and
+the plans it was built from (components P00 and C01–C27, October and November
+2026). Research and Workspace, which many of these plans describe, were removed on
+December 2.
+
+> Only [STATUS.md](STATUS.md), [the runbook](../../RUNBOOK.md),
+> [MY_DATA_PLAN.md](MY_DATA_PLAN.md) and the open work in
+> [USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md) are current. The rest is history and
+> reference, including the plans whose text still says a step lies ahead.
 
 ## Read in this order
 
 1. [STATUS.md](STATUS.md) — what is live and what does not work yet (one page).
+   To release, go back or restore: [the runbook](../../RUNBOOK.md).
 2. [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md) — open work and
    owners on the chat-assistant beta.
 3. [beta/BETA_COMPLETION_PLAN.md](beta/BETA_COMPLETION_PLAN.md) — the B0–B5
    gates of the removed research path (historical since Dec 3).
 4. [handoffs/BETA_DEPLOYMENT.md](handoffs/BETA_DEPLOYMENT.md) — deployment log
-   and exact live identities.
+   up to November 2026 (historical).
 5. [MASTER_PLAN.md](MASTER_PLAN.md) and [DECISIONS.md](DECISIONS.md) — design
    and locked decisions, when a change touches them.
 
