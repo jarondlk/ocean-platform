@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jwtVerify } from "jose";
-import { boundedBytes, HostBodyTimeout, proxyPath, proxyRequest } from "../lib/proxy.ts";
+import { ASSISTANT_PATH, boundedBytes, HostBodyTimeout, proxyAssistant, proxyPath, proxyRequest } from "../lib/proxy.ts";
 import { SETTINGS, IDENTITY, request } from "./fixtures.ts";
 const session = async () => ({ v1Identity: IDENTITY });
 const post = (path: string, body = "{}", headers: Record<string, string> = {}) => request(path, { method: "POST", body, headers: { "Content-Type": "application/json", ...headers } });
@@ -61,6 +61,12 @@ test("a person's own files may be large, going up and coming back; other request
   assert.equal((await proxyRequest(post("/my-data/upload", "x".repeat(13_985_110)), SETTINGS, session, fetcher)).status, 413);
   assert.equal(calls, 2);
 });
+test("requests that read a person's files get more time", async t => {
+  const given: number[] = [], fetcher = (async () => new Response("{}")) as typeof fetch;
+  t.mock.method(AbortSignal, "timeout", (milliseconds: number) => { given.push(milliseconds); return new AbortController().signal; });
+  for (const path of ["get", "update", "replace", "sites", "site", "taxon", "casts", "stations", "station", "station-cast", "list"]) await proxyRequest(post("/my-data/" + path), SETTINGS, session, fetcher);
+  assert.deepEqual(given, [...Array(10).fill(60_000), 15_000]);
+});
 test("people administration is forwarded as POST only, and nothing else under /admin", () => {
   for (const path of ["/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke", "/admin/evaluation/latest"]) {
     assert(proxyPath(path, "POST")); assert.equal(proxyPath(path, "GET"), false); assert.equal(proxyPath(path, "PATCH"), false);
@@ -76,6 +82,14 @@ test("authentication and exact-origin failures occur before any upstream call", 
   assert.equal((await proxyRequest(post("/catalogue/list"), SETTINGS, async () => null, fetcher)).status, 401);
   assert.equal((await proxyRequest(post("/catalogue/list"), SETTINGS, async () => { throw new Error(); }, fetcher)).status, 401);
   assert.equal((await proxyRequest(post("/catalogue/list", "{}", { Origin: "https://oceaninfobio.com" }), SETTINGS, session, fetcher)).status, 403);
+  assert.equal(count, 0);
+});
+test("an account that can't be checked gets 503 and no upstream call", async () => {
+  let count = 0; const fetcher = (async () => { count++; return new Response("{}"); }) as typeof fetch;
+  const unchecked = async () => ({ v1Unchecked: true, v1Identity: IDENTITY });
+  const response = await proxyRequest(post("/catalogue/list"), SETTINGS, unchecked, fetcher);
+  assert.equal(response.status, 503); assert.equal((await response.json()).error.code, "account_check_unavailable");
+  assert.equal((await proxyAssistant(post(ASSISTANT_PATH), SETTINGS, unchecked, fetcher)).status, 503);
   assert.equal(count, 0);
 });
 test("body/media/response bounds reject deceptive Content-Length and streaming overflow", async () => {

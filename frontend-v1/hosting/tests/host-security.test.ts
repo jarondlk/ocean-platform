@@ -62,14 +62,16 @@ test("current account check resolves the private API and rejects revocation, mal
     assert.equal(init?.cache, "no-store"); assert.equal(new Headers(init?.headers).has("cookie"), false);
     await jwtVerify(new Headers(init?.headers).get("authorization")!.slice(7), new TextEncoder().encode(SETTINGS.internalSecret), { issuer: SETTINGS.issuer, audience: SETTINGS.audience });
     return Response.json(ACCOUNT); }) as typeof fetch;
-  assert.equal(await currentAccount(IDENTITY, SETTINGS, fetcher), true); assert.equal(calls, 1);
+  assert.equal(await currentAccount(IDENTITY, SETTINGS, fetcher), "allowed"); assert.equal(calls, 1);
   for (const value of [{ ...ACCOUNT, status: "suspended" }, { ...ACCOUNT, email: "other@fixture.invalid" },
     { ...ACCOUNT, auth_provider: "mock-credentials" }, { ...ACCOUNT, id: "admin" }, { ...ACCOUNT, permissions: [" data:read"] }, {}]) {
-    assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => Response.json(value)) as typeof fetch), false);
+    assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => Response.json(value)) as typeof fetch), "refused");
   }
-  assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => new Response("", { status: 403 })) as typeof fetch), false);
-  assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => { throw new Error("private diagnostic"); }) as typeof fetch), false);
-  assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => new Response("x".repeat(65537))) as typeof fetch), false);
+  for (const [status, expected] of [[401, "refused"], [403, "refused"], [429, "unknown"], [500, "unknown"], [503, "unknown"]] as const) {
+    assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => new Response("", { status })) as typeof fetch), expected);
+  }
+  assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => { throw new Error("private diagnostic"); }) as typeof fetch), "unknown");
+  assert.equal(await currentAccount(IDENTITY, SETTINGS, (async () => new Response("x".repeat(65537))) as typeof fetch), "unknown");
 });
 
 test("incomplete provider identity cannot mint a trusted user token", async () => {

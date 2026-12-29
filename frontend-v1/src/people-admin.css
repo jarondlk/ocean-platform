@@ -26,7 +26,6 @@
 .pa-people, .pa-invites, .pa-activity { list-style: none; margin: 0; padding: 0; }
 .pa-person { display: grid; grid-template-columns: 32px minmax(0, 1fr) 150px 150px; gap: 12px; align-items: center; padding: 11px 0; border-top: 1px solid var(--soft-line, var(--line)); }
 .pa-person:first-child { border-top: 0; padding-top: 0; }
-.pa-person.is-suspended .pa-who { opacity: .6; }
 .pa-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
 .pa-who { min-width: 0; }
 .pa-who strong { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
@@ -34,7 +33,7 @@
 .pa-badge-off { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 4px; color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .pa-role select { min-height: 34px; font-size: 12px; padding: 6px 8px; }
 .pa-person-actions { display: flex; justify-content: flex-end; text-align: right; }
-.pa-confirm { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; }
+.pa-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: inherit; gap: 0 10px; font-size: 12px; }
 .text-button.pa-danger { color: var(--danger); }
 .text-button:disabled, .button:disabled { opacity: .5; cursor: not-allowed; }
 .pa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

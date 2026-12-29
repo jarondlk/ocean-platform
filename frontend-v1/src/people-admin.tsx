@@ -9,6 +9,7 @@ import {
   openInvitations, ownDataText, roleName, ROLES, sortPeople,
   type ActivityEvent, type AdminFailure, type Invitation, type People, type Person, type Role,
 } from "./people-admin-model";
+import { off, useRefocus } from "./page-hooks";
 import "./people-admin.css";
 
 const t = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
@@ -19,6 +20,7 @@ export function PeopleAdmin({ locale, fetcher, onAccessLost }: { locale: Locale;
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [notice, setNotice] = useState<{ kind: "error" | "done"; text: string } | null>(null);
   const [sent, setSent] = useState<Invitation | null>(null);
+  const refocus = useRefocus();
 
   const refresh = useCallback(async () => {
     const [people, activity] = await Promise.all([client.people(), client.activity()]);
@@ -52,7 +54,7 @@ export function PeopleAdmin({ locale, fetcher, onAccessLost }: { locale: Locale;
       `${active.length} active ${active.length === 1 ? "person" : "people"} · ${pending.length} pending ${pending.length === 1 ? "invitation" : "invitations"}`,
       `有効なメンバー ${active.length}人 · 保留中の招待 ${pending.length}件`)} />
     {notice && <p className={`pa-notice is-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}
-      <button className="text-button" onClick={() => setNotice(null)}>{t(locale, "Dismiss", "閉じる")}</button></p>}
+      <button className="text-button" onClick={() => { refocus("pa-title"); setNotice(null); }}>{t(locale, "Dismiss", "閉じる")}</button></p>}
 
     <InviteForm locale={locale} onInvite={async (input) => {
       setNotice(null);
@@ -60,7 +62,7 @@ export function PeopleAdmin({ locale, fetcher, onAccessLost }: { locale: Locale;
       if (!result.ok) { fail(result.error); return false; }
       setSent(result.value); await refresh(); return true;
     }} />
-    {sent && <SentInvitation locale={locale} invitation={sent} onClose={() => setSent(null)} />}
+    {sent && <SentInvitation locale={locale} invitation={sent} onClose={() => { refocus("pa-title"); setSent(null); }} />}
 
     <div className="pa-panel">
       <h2>{t(locale, "People", "メンバー")}</h2>
@@ -71,7 +73,8 @@ export function PeopleAdmin({ locale, fetcher, onAccessLost }: { locale: Locale;
             setNotice(null);
             const result = await client.update(user.id, change);
             if (!result.ok) { fail(result.error); return; }
-            setNotice({ kind: "done", text: t(locale, `Updated ${user.email}.`, `${user.email} を更新しました。`) });
+            setNotice({ kind: "done", text: change.role ? t(locale, `${user.email} now has the role ${roleName(change.role, "en")}.`, `${user.email} のロールを「${roleName(change.role, "ja")}」に変更しました。`)
+              : change.status === "suspended" ? t(locale, `Suspended ${user.email}.`, `${user.email} を停止しました。`) : t(locale, `Reactivated ${user.email}.`, `${user.email} を再開しました。`) });
             await refresh();
           }} />)}
       </ul>
@@ -106,7 +109,7 @@ export function PeopleAdmin({ locale, fetcher, onAccessLost }: { locale: Locale;
 
 function Heading({ locale, summary }: { locale: Locale; summary?: string }) {
   return <header className="pa-heading">
-    <h1 id="pa-title">{t(locale, "People & access", "メンバーとアクセス")}</h1>
+    <h1 id="pa-title" tabIndex={-1}>{t(locale, "People & access", "メンバーとアクセス")}</h1>
     {summary && <p>{summary}</p>}
   </header>;
 }
@@ -128,16 +131,16 @@ function InviteForm({ locale, onInvite }: { locale: Locale; onInvite: (input: { 
     <div className="pa-invite-fields">
       <label className="pa-email">{t(locale, "Google email", "Googleのメールアドレス")}
         <input type="email" value={email} autoComplete="off" spellCheck={false} placeholder="name@example.com" required
-          aria-invalid={touched && !valid} onChange={(event) => setEmail(event.target.value)} onBlur={() => setTouched(email.length > 0)} /></label>
+          aria-invalid={touched && !valid} aria-describedby={touched && !valid ? "pa-email-error" : undefined} onChange={(event) => setEmail(event.target.value)} onBlur={() => setTouched(email.length > 0)} /></label>
       <label>{t(locale, "Role", "ロール")}
         <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
           {ROLES.map((r) => <option key={r} value={r}>{roleName(r, locale)}</option>)}</select></label>
       <label>{t(locale, "Valid for", "有効期間")}
         <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
           {EXPIRY_DAYS.map((d) => <option key={d} value={d}>{t(locale, `${d} days`, `${d}日`)}</option>)}</select></label>
-      <button className="button primary" type="submit" disabled={busy}>{busy ? t(locale, "Inviting…", "招待中…") : t(locale, "Invite", "招待")}</button>
+      <button className="button primary" type="submit" {...off(busy)}>{busy ? t(locale, "Inviting…", "招待中…") : t(locale, "Invite", "招待")}</button>
     </div>
-    {touched && !valid && <p className="pa-field-error">{t(locale, "Enter a full email address.", "メールアドレスを正しく入力してください。")}</p>}
+    {touched && !valid && <p className="pa-field-error" id="pa-email-error" role="alert">{t(locale, "Enter a full email address.", "メールアドレスを正しく入力してください。")}</p>}
     {role === "admin" && <p className="pa-field-note"><ShieldCheck size={13} />{t(locale, "Administrators can invite, suspend and change anyone's role.", "管理者は招待・停止・ロール変更ができます。")}</p>}
   </form>;
 }
@@ -158,11 +161,20 @@ function SentInvitation({ locale, invitation, onClose }: { locale: Locale; invit
   </div>;
 }
 
-function PersonRow({ user, locale, self, lastAdmin, onChange }: { user: Person; locale: Locale; self: boolean; lastAdmin: boolean; onChange: (change: { role?: Role; status?: "active" | "suspended" }) => Promise<void> }) {
-  const [busy, setBusy] = useState(false), [confirming, setConfirming] = useState(false);
+type Change = { role?: Role; status?: "active" | "suspended" };
+/** Asked before a change that gives someone control over others, or takes their access away. */
+export const needsConfirming = (change: Change) => change.role === "admin" || change.status === "suspended";
+
+export function PersonRow({ user, locale, self, lastAdmin, onChange }: { user: Person; locale: Locale; self: boolean; lastAdmin: boolean; onChange: (change: Change) => Promise<void> }) {
+  const [busy, setBusy] = useState(false), [asked, setAsked] = useState<Change | null>(null);
+  const refocus = useRefocus(), roleId = `pa-role-${user.id}`, actionId = `pa-action-${user.id}`;
   const locked = self || lastAdmin;
-  const run = async (change: { role?: Role; status?: "active" | "suspended" }) => { setBusy(true); setConfirming(false); await onChange(change); setBusy(false); };
+  const back = (change: Change) => refocus(change.role ? roleId : actionId);
+  const run = async (change: Change) => { if (busy) return; setBusy(true); await onChange(change); back(change); setBusy(false); setAsked(null); };
+  const choose = (change: Change) => { if (busy) return; if (change.role === user.role) setAsked(null); else if (needsConfirming(change)) setAsked(change); else void run(change); };
   const lockedWhy = self ? t(locale, "You can't change your own access.", "自分のアクセス権は変更できません。") : t(locale, "The only active administrator.", "唯一の有効な管理者です。");
+  const who = <span className="pa-sr"> {user.email}</span>;
+  const question = asked?.role ? t(locale, "Make administrator?", "管理者にしますか？") : t(locale, "Suspend?", "停止しますか？");
   return <li className={`pa-person ${user.status === "suspended" ? "is-suspended" : ""}`}>
     <span className="pa-avatar" aria-hidden="true"><UserRound size={15} /></span>
     <div className="pa-who">
@@ -170,23 +182,23 @@ function PersonRow({ user, locale, self, lastAdmin, onChange }: { user: Person; 
       <small>{user.display_name ? user.email + " · " : ""}{t(locale, "Last sign-in", "最終ログイン")}: {formatWhen(user.last_login_at, locale)}{user.own_data?.datasets ? ` · ${ownDataText(user, locale)}` : ""}</small>
     </div>
     <label className="pa-role"><span className="pa-sr">{t(locale, `Role for ${user.email}`, `${user.email} のロール`)}</span>
-      <select value={user.role} disabled={busy || locked || user.status === "suspended"} title={locked ? lockedWhy : undefined}
-        onChange={(event) => void run({ role: event.target.value as Role })}>
+      <select id={roleId} value={asked?.role ?? user.role} disabled={locked || user.status === "suspended"} {...off(busy)} title={locked ? lockedWhy : undefined}
+        onChange={(event) => choose({ role: event.target.value as Role })}>
         {ROLES.map((r) => <option key={r} value={r}>{roleName(r, locale)}</option>)}</select></label>
     <div className="pa-person-actions">
       {locked ? <small className="pa-muted" title={lockedWhy}>{self ? t(locale, "Your account", "あなたのアカウント") : t(locale, "Only admin", "唯一の管理者")}</small>
-        : user.status === "suspended" ? <button className="text-button" disabled={busy} onClick={() => void run({ status: "active" })}>{t(locale, "Reactivate", "再開")}</button>
-        : confirming ? <span className="pa-confirm">{t(locale, "Suspend?", "停止しますか？")}
-            <button className="text-button pa-danger" disabled={busy} onClick={() => void run({ status: "suspended" })}>{t(locale, "Suspend", "停止")}</button>
-            <button className="text-button" onClick={() => setConfirming(false)}>{t(locale, "Cancel", "キャンセル")}</button></span>
-        : <button className="text-button pa-danger" disabled={busy} onClick={() => setConfirming(true)}>{t(locale, "Suspend", "停止")}</button>}
+        : asked ? <span className="pa-confirm" role="group" aria-label={`${question} ${user.email}`}><span>{question}</span>
+            <button className="text-button pa-danger" {...off(busy)} onClick={() => void run(asked)}>{asked.role ? t(locale, "Make administrator", "管理者にする") : t(locale, "Suspend", "停止")}</button>
+            <button className="text-button" autoFocus {...off(busy)} onClick={() => { if (busy) return; back(asked); setAsked(null); }}>{t(locale, "Cancel", "キャンセル")}</button></span>
+        : user.status === "suspended" ? <button id={actionId} className="text-button" {...off(busy)} onClick={() => choose({ status: "active" })}>{t(locale, "Reactivate", "再開")}{who}</button>
+        : <button id={actionId} className="text-button pa-danger" {...off(busy)} onClick={() => choose({ status: "suspended" })}>{t(locale, "Suspend", "停止")}{who}</button>}
     </div>
   </li>;
 }
 
 function Invitations({ locale, invitations, onRevoke, onRenew }: { locale: Locale; invitations: Invitation[]; onRevoke: (i: Invitation) => Promise<void>; onRenew: (i: Invitation) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const act = async (invitation: Invitation, action: (i: Invitation) => Promise<void>) => { setBusy(invitation.id); await action(invitation); setBusy(null); };
+  const act = async (invitation: Invitation, action: (i: Invitation) => Promise<void>) => { if (busy) return; setBusy(invitation.id); await action(invitation); setBusy(null); };
   const state = (i: Invitation) => i.status === "pending" ? t(locale, `Waiting · until ${formatDate(i.expires_at, locale)}`, `招待中 · ${formatDate(i.expires_at, locale)}まで`)
     : i.status === "expired" ? t(locale, `Expired ${formatDate(i.expires_at, locale)}`, `${formatDate(i.expires_at, locale)}に期限切れ`)
     : t(locale, "Withdrawn", "取り消し済み");
@@ -196,8 +208,8 @@ function Invitations({ locale, invitations, onRevoke, onRenew }: { locale: Local
       : <ul className="pa-invites">{invitations.map((invitation) => <li key={invitation.id} className={`is-${invitation.status}`}>
         <div><strong>{invitation.email}</strong><small>{roleName(invitation.role, locale)} · {state(invitation)}</small></div>
         {invitation.status === "pending"
-          ? <button className="text-button pa-danger" disabled={busy === invitation.id} onClick={() => void act(invitation, onRevoke)}>{t(locale, "Withdraw", "取り消す")}</button>
-          : <button className="text-button" disabled={busy === invitation.id} onClick={() => void act(invitation, onRenew)}>{t(locale, "Invite again", "再招待")}</button>}
+          ? <button className="text-button pa-danger" {...off(busy === invitation.id)} onClick={() => void act(invitation, onRevoke)}>{t(locale, "Withdraw", "取り消す")}<span className="pa-sr"> {invitation.email}</span></button>
+          : <button className="text-button" {...off(busy === invitation.id)} onClick={() => void act(invitation, onRenew)}>{t(locale, "Invite again", "再招待")}<span className="pa-sr"> {invitation.email}</span></button>}
       </li>)}</ul>}
   </div>;
 }

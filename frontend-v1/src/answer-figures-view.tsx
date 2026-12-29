@@ -3,24 +3,25 @@
 import { useState, type PointerEvent } from "react";
 import { CatalogueMap } from "./catalogue-map";
 import { axisTicks, runs } from "./ctd-model";
-import { ShareColumns, TaxonBars, TemperatureChart } from "./edna-charts";
-import { say } from "./edna-model";
-import { columnLabel, compareNote, ctdGroup, ctdNote, ctdValue, figureTitle, oceanNearby, periodDate, pointLabel, type AnswerFigure, type CompareFigure, type CtdFigure } from "./answer-figures";
+import { Numbers, ShareColumns, TaxonBars, TemperatureChart } from "./edna-charts";
+import { decimals, formatMonth, say } from "./edna-model";
+import { columnLabel, compareNote, ctdGroup, ctdNote, ctdNumber, ctdValue, figureTitle, oceanNearby, periodDate, pointLabel, type AnswerFigure, type CompareFigure, type CtdFigure } from "./answer-figures";
 import type { Locale } from "./model";
 
 const share = (c: { samples: number; detected: number }) => ({ samples: c.samples, detected: c.detected, share: c.samples ? c.detected / c.samples : null });
 
-const W = 360, R = 16;
+const W = 360;
 const monthIndex = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5)) - 1;
 
 /** Mean, lowest and highest of one measurement: against depth with the surface at the top, or month by month. The line breaks where nothing was measured. */
 function CtdRange({ figure, locale }: { figure: CtdFigure; locale: Locale }) {
   const [at, setAt] = useState<number | null>(null);
   const { groups } = figure, deep = figure.by === "depth", title = figureTitle(figure, locale);
-  const H = deep ? 300 : 210, L = deep ? 40 : 48, T = deep ? 26 : 12, B = deep ? 10 : 26;
+  const fine = decimals(figure.unit) > 3, value = (n: number) => ctdNumber(n, figure.unit);
+  const H = deep ? 300 : 210, L = deep ? 40 : fine ? 60 : 48, R = fine ? 26 : 16, T = deep ? 26 : 12, B = deep ? 10 : 26;
   // Where each group sits: its band's middle and edges in metres, or its month.
   const spots = groups.map((g) => { const [from, to] = deep ? g.key.split("-").map(Number) : [monthIndex(g.key), monthIndex(g.key) + 1]; return { from, to, mid: (from + to) / 2 }; });
-  const values = axisTicks(Math.min(...groups.map((g) => g.min)), Math.max(...groups.map((g) => g.max)), deep ? 3 : 4);
+  const values = axisTicks(Math.min(...groups.map((g) => g.min)), Math.max(...groups.map((g) => g.max)), deep ? fine ? 2 : 3 : 4);
   const low = values[0], high = values[values.length - 1], start = deep ? 0 : spots[0].from, end = spots[spots.length - 1].to;
   const down = deep ? axisTicks(0, end, 5) : [], last = deep ? down[down.length - 1] : end;
   const v = (n: number) => deep ? L + (n - low) / (high - low) * (W - L - R) : T + (1 - (n - low) / (high - low)) * (H - T - B);
@@ -36,10 +37,10 @@ function CtdRange({ figure, locale }: { figure: CtdFigure; locale: Locale }) {
   const shown = at === null ? null : groups[at];
   return <figure className="ec-figure assistant-ctd">
     <h3>{title}</h3>
-    <p className="assistant-ctd-now" aria-hidden="true">{shown ? say(locale, `${ctdGroup(figure, shown.key, locale)}: mean ${ctdValue(shown.mean, figure.unit)}, ${ctdValue(shown.min)} to ${ctdValue(shown.max)} (n = ${shown.n})`, `${ctdGroup(figure, shown.key, locale)}：平均 ${ctdValue(shown.mean, figure.unit)}、${ctdValue(shown.min)}～${ctdValue(shown.max)}（n = ${shown.n}）`) : "\u00a0"}</p>
+    <p className="assistant-ctd-now" aria-hidden="true">{shown ? say(locale, `${ctdGroup(figure, shown.key, locale)}: mean ${ctdValue(shown.mean, figure.unit)}, ${value(shown.min)} to ${value(shown.max)} (n = ${shown.n})`, `${ctdGroup(figure, shown.key, locale)}：平均 ${ctdValue(shown.mean, figure.unit)}、${value(shown.min)}～${value(shown.max)}（n = ${shown.n}）`) : "\u00a0"}</p>
     <svg className="ec-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} onPointerMove={point} onPointerDown={point} onPointerLeave={() => setAt(null)}>
-      {values.map((n) => <g key={n}>{deep ? <><line x1={v(n)} x2={v(n)} y1={T} y2={H - B} className="ec-gridline" /><text x={v(n)} y={T - 9} textAnchor="middle" className="ec-tick">{ctdValue(n)}</text></>
-        : <><line x1={L} x2={W - R} y1={v(n)} y2={v(n)} className="ec-gridline" /><text x={L - 6} y={v(n) + 4} textAnchor="end" className="ec-tick">{ctdValue(n)}</text></>}</g>)}
+      {values.map((n) => <g key={n}>{deep ? <><line x1={v(n)} x2={v(n)} y1={T} y2={H - B} className="ec-gridline" /><text x={v(n)} y={T - 9} textAnchor="middle" className="ec-tick">{value(n)}</text></>
+        : <><line x1={L} x2={W - R} y1={v(n)} y2={v(n)} className="ec-gridline" /><text x={L - 6} y={v(n) + 4} textAnchor="end" className="ec-tick">{value(n)}</text></>}</g>)}
       {down.map((d) => <g key={d}><line x1={L} x2={W - R} y1={p(d)} y2={p(d)} className="ec-gridline" /><text x={L - 6} y={p(d) + 4} textAnchor="end" className="ec-tick">{d}</text></g>)}
       {deep && <text x={2} y={T - 9} className="ec-tick">m</text>}
       {months.map((m) => <text key={m} x={p(m + 0.5)} y={H - 8} textAnchor="middle" className="ec-tick">{ctdGroup(figure, `${Math.floor(m / 12)}-${String(m % 12 + 1).padStart(2, "0")}`, locale)}</text>)}
@@ -48,8 +49,8 @@ function CtdRange({ figure, locale }: { figure: CtdFigure; locale: Locale }) {
       {groups.map((g, i) => { const [x, y] = xy(g.mean, spots[i].mid); return <circle key={g.key} cx={x} cy={y} r={i === at ? 5 : groups.length > 40 ? 2.5 : 3.5} className="assistant-ctd-dot" />; })}
     </svg>
     <figcaption>{ctdNote(figure, locale)}</figcaption>
-    <table className="sr-only"><caption>{title}</caption><thead><tr>{[deep ? say(locale, "Depth", "水深") : say(locale, "Month", "月"), say(locale, "Readings", "測定値の数"), say(locale, "Mean", "平均"), say(locale, "Lowest", "最小"), say(locale, "Highest", "最大")].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-      <tbody>{groups.map((g) => <tr key={g.key}><th scope="row">{ctdGroup(figure, g.key, locale)}</th><td>{g.n}</td><td>{ctdValue(g.mean)}</td><td>{ctdValue(g.min)}</td><td>{ctdValue(g.max)}</td></tr>)}</tbody></table>
+    <Numbers title={title} locale={locale} head={[deep ? say(locale, "Depth", "水深") : say(locale, "Month", "月"), say(locale, "Readings", "測定値の数"), say(locale, "Mean", "平均"), say(locale, "Lowest", "最小"), say(locale, "Highest", "最大")]}
+      rows={groups.map((g) => [ctdGroup(figure, g.key, locale), g.n, value(g.mean), value(g.min), value(g.max)])} />
   </figure>;
 }
 
@@ -72,12 +73,12 @@ function Figure({ figure, locale, own = false }: { figure: AnswerFigure | Compar
   if (figure.kind === "map") return <figure className="ec-figure">
     <CatalogueMap height={280} locale={locale} label={title}
       layers={{ areas: [], places: [], sites: figure.points.map((p, i) => ({ lat: p.lat, lon: p.lon, count: p.samples, own, key: String(i), label: pointLabel(p, locale) })) }} />
-    <figcaption>{title}{say(locale, ". Circle size shows the number of samples; point at a circle for its counts.", "。円の大きさはサンプル数です。円にカーソルを合わせると件数が表示されます。")}</figcaption>
+    <figcaption>{title}{say(locale, ". Circle size shows the number of samples; point at a circle for its counts.", "。円の大きさは試料数です。円にカーソルを合わせると件数が表示されます。")}</figcaption>
     <ul className="sr-only">{figure.points.map((p, i) => <li key={i}>{pointLabel(p, locale)}</li>)}</ul>
   </figure>;
   return <TemperatureChart locale={locale} title={title} line
     sstLabel={say(locale, `Mean of daily satellite SST (MUR) at one point for ${figure.area}`, `${figure.area}の代表地点1点における衛星海面水温（MUR）日別値の平均`)}
-    points={figure.points.map((p) => ({ date: periodDate(p.period), water: null, sst: p.mean_c }))} />;
+    points={figure.points.map((p) => ({ date: periodDate(p.period), label: p.period.length === 4 ? p.period : formatMonth(p.period, locale), water: null, sst: p.mean_c }))} />;
 }
 
 export function AnswerFigures({ figures, later = 0, locale }: { figures: AnswerFigure[]; later?: number; locale: Locale }) {

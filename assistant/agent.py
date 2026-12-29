@@ -26,6 +26,7 @@ PROJECT = os.environ.get("OCEAN_ASSISTANT_PROJECT", "ocean-v1-beta-20261101")
 LOCATION = os.environ.get("OCEAN_ASSISTANT_LOCATION", "global")
 MODEL = os.environ.get("OCEAN_ASSISTANT_MODEL", "gemini-3.8-flash")
 MAX_TOOL_CALLS = 10
+CALL_LIMIT_MS = 120_000  # of one call to the model: the website stops waiting for an answer after 150 s
 MAX_RESULT_CHARS = 24_000
 
 SYSTEM = """You are OCEAN, a research assistant for Japanese coastal ocean data. You help researchers and citizen scientists.
@@ -125,7 +126,8 @@ class Turn:
 class Assistant:
     def __init__(self, data_root: Path, client: genai.Client | None = None, model: str = MODEL):
         self.tools = Tools(OceanData(data_root))
-        self.client = client or genai.Client(vertexai=True, project=PROJECT, location=LOCATION, credentials=_credentials())
+        self.client = client or genai.Client(vertexai=True, project=PROJECT, location=LOCATION, credentials=_credentials(),
+                                              http_options=types.HttpOptions(timeout=CALL_LIMIT_MS))
         self.model = model
         self.functions = {name: getattr(self.tools, name) for name in TOOL_NAMES}
         self.declarations = [types.FunctionDeclaration.from_callable(client=self.client, callable=fn)

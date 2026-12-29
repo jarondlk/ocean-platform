@@ -10,6 +10,7 @@ async function signOutAction() {
 
 export async function HostPage({ destination = "home" }: { destination?: ShellDestination }) {
   const session = await auth();
+  // With an account that can't be checked just now, the page loads and says OCEAN is unavailable: /v1/runtime answers 503.
   if (!session) redirect("/login");
   return <HostRuntime destination={destination} signOutAction={signOutAction} />;
 }

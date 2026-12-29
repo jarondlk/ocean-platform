@@ -141,10 +141,11 @@ def main(argv=None):
         if args.operation == 'serve':
             validate_environment(os.environ)
             validate_serving_source(os.environ)
-            # exec preserves signals, has no shell and runs only the separate factory.
-            os.execv(sys.executable, [sys.executable, '-m', 'uvicorn',
-                'api.v1_host:create_from_environment', '--factory', '--host', '127.0.0.1',
-                '--port', '8000', '--workers', '1', '--no-proxy-headers', '--no-access-log'])
+            # In this process: a second Python would load everything again while the first visitor waits.
+            # Runs only the separate factory; uvicorn handles the stop signal itself.
+            import uvicorn
+            uvicorn.run('api.v1_host:create_from_environment', factory=True, host='127.0.0.1', port=8000,
+                workers=1, proxy_headers=False, access_log=False)
         else:
             migrate(os.environ, confirm_project=args.confirm_project,
                 confirm_database=args.confirm_database, check_only=args.check_only)

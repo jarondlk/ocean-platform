@@ -141,12 +141,17 @@ def test_the_last_active_administrator_cannot_be_removed():
         def get(self, model, key): return self.user
         def flush(self): pass
         def scalar(self, query): return 0  # nobody else active
+        def scalars(self, query):
+            self.locked = query._for_update_arg is not None
+            return self
+        def all(self): return []
         def add(self, item): self.added.append(item)
 
+    session = Session()
     try:
-        v1_admin_routes.update_user(Session(), Actor(), v1_admin_routes.UpdateUser(id=target, role='viewer'))
+        v1_admin_routes.update_user(session, Actor(), v1_admin_routes.UpdateUser(id=target, role='viewer'))
     except v1_admin_routes.AdminError as exc:
-        assert exc.code == 'last_admin'
+        assert exc.code == 'last_admin' and session.locked
     else:
         raise AssertionError('expected last_admin')
 

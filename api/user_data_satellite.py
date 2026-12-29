@@ -26,7 +26,7 @@ from urllib.parse import quote, urlencode
 import numpy as np
 import requests
 
-from api.user_data_checks import _number
+from api.user_data_checks import _number, parse_time
 from api.user_data_sites import _read
 
 logger = logging.getLogger("ocean.userdata")
@@ -101,6 +101,16 @@ def places(files: dict[str, bytes], zone: str | None) -> dict[str, tuple[float, 
             found[identifier] = (lat, lon, when.date())
     if len(found) > MAX_SAMPLES or len({_asked(*place) for place in found.values()}) > MAX_LOOKUPS:
         raise TooMany
+    return found
+
+
+def moved(files: dict[str, bytes], zone: str | None) -> set[str]:
+    """The samples whose day was another one until RULES 8, when 00:00 behind a date was a time of day."""
+    read = _read(files, zone)
+    found = set()
+    for identifier, (_, when, record) in (read[0] if read else {}).items():
+        if "as_written" in record and ((before := parse_time(record["as_written"], zone)[0]) is None or before.date() != when.date()):
+            found.add(identifier)
     return found
 
 

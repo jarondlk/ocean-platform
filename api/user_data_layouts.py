@@ -20,6 +20,7 @@ from api.user_data_excel import OLE, ZIP, Broken as _Broken, letters, open_sheet
 MAX_ROWS = 300_000
 MAX_COLUMNS = 60
 MAX_WIDE = 3_000  # a table with samples (or species) as columns
+MAX_TEXT = 300  # characters in a cell that every row needs
 MAX_NAME = 200  # characters in the name of a measured column
 MAX_CELLS = 20_000  # in one line; Excel itself writes up to 16,384, most of them empty
 REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads"),
@@ -78,10 +79,12 @@ MEASURES = {"ph", "depth", "depthm", "turbidity", "conductivity", "do", "dissolv
             "concentration", "dnaconcentration", "dnaconc", "distance", "distancekm", "sequencingdepth", "librarysize", "readcount", "reads", "asvs", "otus", "asvcount", "otucount"}
 TRUE, FALSE = {"true", "yes", "1", "y", "はい"}, {"", "false", "no", "0", "n", "いいえ"}
 CONTROL_NAME = re.compile(r"(?<![a-z])(?:nc|ntc|blank|neg|negative|ctrl|control)(?![a-z])|陰性|ブランク|対照", re.I)
+CONTROL_TYPE = re.compile(CONTROL_NAME.pattern + r"|(?<![a-z])(?:fnc|enc|pnc|mock)(?![a-z])", re.I)  # in a column of sample types
 TYPE_COLUMNS = {"sampletype", "試料区分", "試料種別"}
 UNNAMED = {"", "na", "n/a", "nan", "null", "none", "-", "unassigned", "unclassified", "unidentified", "unknown", "nohit", "不明", "未同定"}
 _UNIT = re.compile(r"\((?:°|°?c|degc|n|e|psu|‰|ppt|度|reads?)\)$")
 _PREFIX = re.compile(r"^[a-z]{1,2}__")
+_BINOMIAL = re.compile(r"[A-Z][a-z]+ (?!(?:sedis|spp?|group|complex|clade|cluster|fish|fishes|species)$)[a-z-]+")
 _DOTTED = re.compile(r"[A-Z][a-z]+(?:\.[a-z]+)+\.?")
 
 
@@ -288,6 +291,53 @@ def _offer(header, columns, file, report):
         report.columns[file] = {"names": names, "fields": list(choosable(file)), "read": {target: header[at] for target, at in columns.items() if target in choosable(file) and header[at] in names}}
 
 
+_MIDNIGHT = re.compile(r"(?<=\d)[T ]\s*0?0:00(?::00(?:\.0*)?)?$")
+_CLOCK = re.compile(r"(\d{1,2})[:時](\d{1,2})?")
+
+
+def _together(day, time):
+    """The date and the time of day as one text, or None when that can't be read."""
+    from api.user_data_checks import parse_time  # it imports this module
+
+    # A cell holding only a time gets Excel's first day when it is saved as text; others repeat the date.
+    clock = re.sub(r"^(?:1899-12-3[01]|1900-01-0[01]|" + re.escape(day) + r")[T ]\s*(?=\d)", "", time)
+    text = f"{day} {clock}"
+    return text if parse_time(text, "UTC")[0] and _CLOCK.search(clock) else None
+
+
+def _add_times(table, field, file, report):
+    """Put the time of day from its own column behind the date.
+
+    Excel and pandas write 00:00 behind a date without a time: it gives way to the time beside it, and where every row has it, it says nothing.
+    A time that can't be read is pointed out, and the date is used alone. `as_written` keeps a date whose 00:00 was left out.
+    """
+    days = [record[field] for _, record in table if record[field]]
+    every, alone, read = all(map(_MIDNIGHT.search, days)), 0, {}
+    for line, record in table:
+        time, day = unicodedata.normalize("NFKC", record.pop("time", "")).strip(), record[field]
+        if time.casefold() in NO_VALUE:
+            time = ""
+        if _MIDNIGHT.search(day) and (time or every):
+            record["as_written"] = day
+            day = _MIDNIGHT.sub("", day)
+            alone += not time
+        if time and day:
+            other = _CLOCK.search(day)
+            if not other and not re.search(r"\d[T ]\s*\d", day):
+                if (day, time) not in read:
+                    read[day, time] = _together(day, time)
+                if read[day, time] is None:
+                    report.add("time_unread", file, level="warning", row=line, value=time)
+                day = read[day, time] or day
+            else:
+                clock = _CLOCK.search(time) or re.fullmatch(r"(\d{1,2})(\d{2})", time)
+                if not (clock and other) or [int(part or 0) for part in clock.groups()] != [int(part or 0) for part in other.groups()]:
+                    report.add("two_times", file, level="warning", row=line, value=f"{day}, {time}")
+        record[field] = day
+    if alone:
+        report.add("midnight_dates", file, level="note", count=alone)
+
+
 def _columns(header, file, report, chosen=None):
     """{template column: position}, first usual name first. What the person chose comes before any name."""
     plain, found = [_plain(name) for name in header], {}
@@ -367,27 +417,43 @@ def read_samples(content: bytes, report, choices=None):
     if missing or not good:
         return None
     typed = "is_control" in columns and _plain(header[columns["is_control"]]) in TYPE_COLUMNS
+    water = {}  # the sample types read as water samples, for the person to see
     for line, record in table:
         flag = record.get("is_control", "")
         if flag.lower() not in TRUE | FALSE:
             # "Negative control" is a control; in a column of sample types, "Seawater" is not. Both are shown to the person.
-            control = bool(CONTROL_NAME.search(flag)) and not re.search(r"(?<![a-z])(?:non|not|no)(?![a-z])", flag, re.I)
+            control = bool((CONTROL_TYPE if typed else CONTROL_NAME).search(flag)) and not re.search(r"(?<![a-z])(?:non|not|no)(?![a-z])", flag, re.I)
             if control or typed:
                 record["is_control"] = "yes" if control else "no"
                 if control:
                     report.add("read_as_control", "samples", level="note", row=line, value=flag)
-        time, day = record.pop("time", ""), record["collected_at"]
-        if time and day and not re.search(r"\d[T ]\s*\d|:|時", day):
-            record["collected_at"] = f"{day} {time}"
+                else:
+                    water[flag[:40]] = water.get(flag[:40], 0) + 1
+    if water:
+        report.add("read_as_water", "samples", level="note", to=", ".join([*water][:10]) + (", …" if len(water) > 10 else ""), count=sum(water.values()))
+    _add_times(table, "collected_at", "samples", report)
     return table
 
 
 def _lineage(text: str) -> str:
-    """The most exact name in "d__Eukaryota; ...; g__Mugil; s__Mugil_cephalus" or the same without prefixes."""
+    """The most exact name in "d__Eukaryota; ...; g__Mugil; s__Mugil_cephalus" or the same without prefixes.
+
+    Two species at the end are no lineage but a result that fits both, and stay together.
+    """
     parts = [_PREFIX.sub("", part.strip()).replace("_", " ").strip() for part in text.split(";")]
     parts = [part for part in parts if not _is_unnamed(part)]
     if not parts:
         return ""
+    species = []
+    while parts and (_BINOMIAL.fullmatch(parts[-1]) or species and parts[-1] == "…"):
+        species.insert(0, parts.pop())
+    if len(set(species)) > 1:
+        names = list(dict.fromkeys(species))
+        while len("; ".join(names)) > MAX_TEXT - 20 and len(names) > 2:
+            # The last one stays, so that two long lists that end differently are not taken for one.
+            names = [*names[:-2 - ("…" in names)], "…", names[-1]]
+        return "; ".join(names)
+    parts += species[:1]
     return f"{parts[-2]} {parts[-1]}" if len(parts) > 1 and _is_epithet(parts[-1]) else parts[-1]
 
 
@@ -659,6 +725,7 @@ NAMES["profiles"] = {
     "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
 }
 NO_READING = re.compile(r"[-+]?(?:9{3,}|99)(?:\.[09]*)?|[-+]?9\.990*e-?\d+", re.I)  # usual marks for a missing measurement
+NINES = re.compile(r"9{4}(?:\.[09]*)?")
 NO_VALUE = {"", "na", "n/a", "nan", "null", "none", "-", "--"}
 
 
@@ -704,6 +771,8 @@ def station_in(cast: str) -> str:
 
 
 def _made(target: str, record: dict) -> str:
+    if any(len(record.get(name, "")) > MAX_TEXT for name in ("cast_id", "station", "date")):
+        return ""  # far longer than any name or date
     if target == "station":
         return station_in(record["cast_id"])
     day = re.split(r"[T ]\s*\d", record["date"])[0].strip()
@@ -803,12 +872,13 @@ def read_profiles(content: bytes, report, choices=None):
         return _stopped(error, file, report)
     if not table:
         return report.add("no_rows", file)
+    empty = [line for line, record in table if NINES.fullmatch(record.get("depth_m", ""))]
+    if 0 < len(empty) < len(table):
+        report.add("no_depth", file, level="warning", column="depth_m", row=empty[0], count=len(empty))
+        table = [(line, record) for line, record in table if not NINES.fullmatch(record.get("depth_m", ""))]
     if not _make(table, columns, wanted, report) or missing or not good:
         return None
-    for _, record in table:
-        time = record.pop("time", "")
-        if time and record["date"] and not re.search(r"\d[T ]\s*\d|:|時", record["date"]):
-            record["date"] = f"{record['date']} {time}"
+    _add_times(table, "date", file, report)
     return table, stated
 
 
@@ -820,4 +890,6 @@ def reading(text: str, measurement: str, unit: str | None):
     if value is None or not unit and measurement != "ph":
         return value
     _, low, high = MEASUREMENTS[measurement][unit]
+    if NINES.fullmatch(text.strip()) or value == 999 and measurement == "chlorophyll" and unit != "RFU":
+        return None  # marks for missing data that these ranges have room for
     return value if low <= value <= high else None

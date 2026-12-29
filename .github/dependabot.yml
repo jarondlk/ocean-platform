@@ -37,7 +37,10 @@ updates:
           - "*"
 
   - package-ecosystem: npm
-    directory: /frontend
+    # The website's shared pages and the host that serves them.
+    directories:
+      - /frontend-v1
+      - /frontend-v1/hosting
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
@@ -72,8 +75,9 @@ updates:
         patterns:
           - "*"
 
+  # Only the images built on a public base; the others start from OCEAN's own images.
   - package-ecosystem: docker
-    directory: /
+    directory: /deploy/gcp/beta/api
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
@@ -87,7 +91,7 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: docker
-    directory: /frontend
+    directory: /deploy/gcp/beta/frontend
     schedule:
       interval: monthly
     open-pull-requests-limit: 1

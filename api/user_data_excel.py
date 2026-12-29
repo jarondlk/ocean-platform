@@ -293,7 +293,7 @@ class Sheet:
         row_tag = cell_tag = value_tag = text_tag = formula_tag = None
         ready, cells, columns, covered = [], [], {}, set()
         line, at, kind, style, row_hidden, size = 0, -1, None, None, False, 0
-        value, formula, leaf, inside, beside, held, depth = [], False, False, False, False, 0, 0
+        value, formula, leaf, inside, beside, held, depth, reach = [], False, False, False, False, 0, 0, 0
         merged, hidden_columns, hidden_rows = self.merged, self.hidden_columns, self.hidden_rows
 
         def start(tag, attributes):
@@ -338,11 +338,13 @@ class Sheet:
                 other(_local(tag), attributes)
 
         def other(name, attributes):
-            nonlocal beside
+            nonlocal beside, reach
             if name == "rPh":
                 beside = True
             elif name == "col" and _true(attributes.get("hidden")):
-                covered.update(range(int(attributes["min"]) - 1, min(int(attributes["max"]), LAST_COLUMN)))
+                first, last = int(attributes["min"]) - 1, min(int(attributes["max"]), LAST_COLUMN)
+                covered.update(range(max(first, reach), last))  # they come in order, each once
+                reach = max(reach, last)
             elif name == "mergeCell":
                 if len(merged) >= MAX_MERGED:
                     raise Broken("merged_cells")

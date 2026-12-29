@@ -17,13 +17,16 @@ import binascii
 from collections.abc import Iterator
 import csv
 import io
+from itertools import count
 import json
 import lzma
+import math
 
 SAMPLE, COMMUNITY, README = "sample.tsv", "community_qc3nn_target.tsv", "README.txt"
 MAX_FOLDERS = 5_000
 MAX_ONE = 8 * 1024 * 1024  # of one file, unpacked
 MAX_ALL = 64 * 1024 * 1024  # of all files together, unpacked
+MAX_LINES = 500_000  # of all files together
 MEMORY = 80 * 1024 * 1024  # an .xz file states how much memory it needs; the usual presets need up to 65 MB
 RANKS = ("species", "genus", "family", "order", "class")  # most exact first
 SAMPLE_COLUMNS = ("sample_id", "site", "collected_at", "lat", "lon", "water_temp_c", "salinity", "volume_ml", "device", "is_control", "project")
@@ -54,12 +57,16 @@ def _unpack(name: str, content: bytes) -> str:
         raise Unreadable("anemone_unreadable") from error
 
 
-def _rows(text: str, needed: set[str]) -> Iterator[dict]:
+def _rows(text: str, needed: set[str], more: tuple[str, ...] = ()) -> Iterator[dict]:
+    """Each row's cells in the columns `needed`, and in those of `more` that the file has."""
     try:
-        reader = csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE)
-        if not needed <= set(reader.fieldnames or ()):
+        reader = csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE)
+        columns = {name: at for at, name in enumerate(next(reader, ())) if name in needed or name in more}
+        if not needed <= columns.keys():
             raise Unreadable("anemone_unreadable")
-        yield from reader
+        for cells in reader:
+            if cells:
+                yield {name: cells[at] if at < len(cells) else None for name, at in columns.items()}
     except csv.Error as error:
         raise Unreadable("anemone_unreadable") from error
 
@@ -102,21 +109,42 @@ def _taxon(row: dict) -> str:
     return next((name for name in names if name and not name.startswith("unidentified")), "unidentified")
 
 
+def _plain(value) -> bool:
+    """Whether a spreadsheet shows a cell as it is, and doesn't calculate it."""
+    text = str(value)
+    if not text.startswith(("=", "+", "-", "@", "\t")) or text == "-":
+        return True
+    try:
+        return math.isfinite(float(text))
+    except ValueError:
+        return False
+
+
 def _table(columns, rows) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(columns)
-    writer.writerows(rows)
+    # An apostrophe in front makes a spreadsheet show a cell as text.
+    writer.writerows([value if _plain(value) else f"'{value}" for value in row] for row in rows)
     return out.getvalue().encode()
 
 
 def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
     """(samples table, detections table, {samples, without_file}). `without_file`: samples whose folder has no list of species."""
-    samples, reads, listed = [], {}, set()
+    samples, reads, listed, lines = [], {}, set(), count(1)
+
+    def read(*args):
+        for row in _rows(*args):
+            if next(lines) > MAX_LINES or len(samples) + new > MAX_FOLDERS:
+                raise Unreadable("anemone_too_large")
+            yield row
     for folder, files in sorted(_folders(bundle).items()):
         about: dict[str, dict[str, str]] = {}
-        for row in _rows(files.get(SAMPLE, "samplename\tkey\tvalue\n"), {"samplename", "key", "value"}):
+        new = 0  # samples of this folder, until they are among `samples`
+        for row in read(files.get(SAMPLE, "samplename\tkey\tvalue\n"), {"samplename", "key", "value"}):
             about.setdefault((row["samplename"] or "").strip(), {})[row["key"] or ""] = (row["value"] or "").strip()
+            new = len(about)
+        new = 0
         for identifier, facts in about.items():
             name, when = facts.get("samp_name", ""), facts.get("collection_date_utc", "")
             position = facts.get("lat_lon", "").split()
@@ -125,17 +153,17 @@ def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
                 "lat": position[0] if len(position) == 2 else "", "lon": position[1] if len(position) == 2 else "",
                 "water_temp_c": facts.get("temp", ""), "salinity": facts.get("salinity", ""), "volume_ml": facts.get("samp_size", ""),
                 "device": facts.get("samp_collec_device", ""), "is_control": "yes" if name.endswith("-NC") or "NEGATIVE CONTROL" in files.get(README, "") else "no",
-                "project": facts.get("project_name", "").removeprefix("ANEMONE ").strip()}))
+                "project": facts.get("project_name", "").removeprefix("ANEMONE").strip(" -–")}))
         if COMMUNITY in files:
             listed |= set(about)
-            for row in _rows(files[COMMUNITY], {"samplename", "species", "nreads"}):
+            for row in read(files[COMMUNITY], {"samplename", "species", "nreads"}, RANKS):
                 try:
-                    count = int(row["nreads"])
+                    number = int(row["nreads"])
                 except (TypeError, ValueError) as error:
                     raise Unreadable("anemone_unreadable") from error
                 # Several sequence variants can belong to one species.
                 key = (row["samplename"] or "").strip(), _taxon(row)
-                reads[key] = reads.get(key, 0) + count
+                reads[key] = reads.get(key, 0) + number
                 listed.add(key[0])
     if not samples:
         raise Unreadable("anemone_no_samples")
@@ -146,5 +174,5 @@ def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
         codes.setdefault(site, set()).add(code)
     rows = [[({**facts, "site": f"{site} ({code})" if len(codes[site]) > 1 and code != site else site})[column] for column in SAMPLE_COLUMNS]
             for (code, site), facts in samples]
-    return (_table(SAMPLE_COLUMNS, rows), _table(("sample_id", "taxon", "reads"), [[*key, count] for key, count in reads.items()]),
+    return (_table(SAMPLE_COLUMNS, rows), _table(("sample_id", "taxon", "reads"), [[*key, number] for key, number in reads.items()]),
             {"samples": len(samples), "without_file": sum(facts["sample_id"] not in listed for _, facts in samples)})

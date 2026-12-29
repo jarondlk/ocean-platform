@@ -176,3 +176,18 @@ def test_a_refused_folder_changes_nothing_and_ctd_takes_none(client):  # noqa: F
     ctd = post(http, "create", {"name": "Casts", "kind": "ctd"}).json()["dataset"]["id"]
     assert give(http, ctd, tree()).status_code == 422
     assert give(http, dataset, tree(), claims=OTHER).status_code == 404
+
+
+def test_each_sample_counts_once_towards_the_limit(monkeypatch):
+    monkeypatch.setattr(anemone, "MAX_FOLDERS", 3)
+    files = {"a/sample.tsv": "samplename\tkey\tvalue\n" + "".join(f"x{n}\tsamp_name\tx-TST-Bay\n" for n in range(3)),
+             "a/community_qc3nn_target.tsv": community("x0", (FISH, 1), (FISH, 2))}
+    assert anemone.convert(packed(files))[2]["samples"] == 3
+    with pytest.raises(anemone.Unreadable, match="anemone_too_large"):
+        anemone.convert(packed({**files, "b/sample.tsv": sample("y-TST-Bay"), "b/community_qc3nn_target.tsv": community("y-TST-Bay", (FISH, 1))}))
+
+
+@pytest.mark.parametrize("project, written", [("ANEMONE - Mock survey", "Mock survey"), ("ANEMONE +Plus", "'+Plus"), ("ANEMONE Mock", "Mock")])
+def test_a_project_name_is_text(project, written):
+    files = {"a/sample.tsv": f"samplename\tkey\tvalue\nx\tsamp_name\tx-TST-Bay\nx\tproject_name\t{project}\n", "a/community_qc3nn_target.tsv": community("x", (FISH, 1))}
+    assert list(csv.DictReader(io.StringIO(anemone.convert(packed(files))[0].decode())))[0]["project"] == written

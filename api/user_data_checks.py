@@ -14,11 +14,10 @@ from statistics import median
 import unicodedata
 
 from api.user_data_excel import ERRORS as EXCEL_ERRORS
-from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MEASUREMENTS, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
+from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MAX_TEXT, MEASUREMENTS, NINES, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 7  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns
-MAX_TEXT = 300
+RULES = 9  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, and rows without a depth
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
 LEVELS = ("error", "warning", "note")
@@ -81,12 +80,17 @@ def measured(record, name: str) -> float | None:
 
 def place(points) -> list | None:
     """The middle of the coordinates written for a site, as for OCEAN's sites."""
-    return [round(median(axis), 5) for axis in zip(*points)] or None
+    if not points:
+        return None
+    lats, lons = zip(*points)
+    across = max(lons) - min(lons) > 180  # on both sides of the date line
+    lon = median(lon % 360 for lon in lons) if across else median(lons)
+    return [round(median(lats), 5), round(lon - 360 if lon > 180 else lon, 5)]
 
 
 def _far(point, middle) -> bool:
     """Whether a sample lies far from the middle of its site, which hides one wrong row on the map."""
-    north, east = point[0] - middle[0], (point[1] - middle[1]) * math.cos(math.radians(middle[0]))
+    north, east = point[0] - middle[0], ((point[1] - middle[1] + 180) % 360 - 180) * math.cos(math.radians(middle[0]))
     return math.hypot(north, east) * 111.2 > FAR_KM
 
 
@@ -105,6 +109,8 @@ def parse_time(text: str, zone: str | None):
         if offset and offset.upper() != "Z":
             digits = offset[1:].replace(":", "")
             shift = timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+            if shift > timedelta(hours=14):  # "14:30-15:10" is no time zone but from when to when
+                return None, "bad_date"
             shift = -shift if offset[0] == "-" else shift
         elif offset:
             shift = timedelta(0)
@@ -241,7 +247,7 @@ def _detections(table, samples, report):
             taxa.setdefault(taxon, set()).add(identifier)
             with_fish.add(identifier)
             reads_total += int(reads)
-    report.summary.update(detections=len(seen), taxa=len(taxa), reads=reads_total)
+    report.summary.update(detections=sum(map(len, taxa.values())), taxa=len(taxa), reads=reads_total)
     report.names = _fitting(((name, len(found)) for name, found in taxa.items()), MAX_NAMES_TEXT)
     if samples:
         water = {name for name, control in samples.items() if not control}
@@ -281,7 +287,7 @@ def _profiles(table, stated, zone, units, report, now):
             report.add("bad_number", file, column="depth_m", row=row, value=record["depth_m"])
         elif depth is not None and depth < 0:
             report.add("negative_depth", file, column="depth_m", row=row, value=record["depth_m"])
-        elif depth is not None and depth > MEASUREMENTS["depth_m"]["m"][2]:
+        elif depth is not None and (depth > MEASUREMENTS["depth_m"]["m"][2] or NINES.fullmatch(record["depth_m"])):
             report.add("too_deep", file, column="depth_m", row=row, value=record["depth_m"])
         elif depth is not None:
             counts["depth_m"] += 1
@@ -295,6 +301,8 @@ def _profiles(table, stated, zone, units, report, now):
                 report.add("bad_number", file, column=stated[name][0], row=row, value=text)
                 continue
             counts[name] += 1
+            if value == 999 and (name == "turbidity" or unit == "RFU"):
+                report.add("maybe_no_value", file, level="warning", column=stated[name][0], row=row, value=text)
             if unit is not None and reading(text, name, unit) is None:
                 impossible[name] += 1
                 marks[name] += bool(NO_READING.fullmatch(text))

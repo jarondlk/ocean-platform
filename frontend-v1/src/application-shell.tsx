@@ -52,7 +52,7 @@ export function ShellSidebarFrame({ open, label, locale, onClose, children, side
 
 const focusable = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]';
 
-function useFocusBoundary(open: boolean, panel: RefObject<HTMLElement | null>, onClose: () => void) {
+export function useFocusBoundary(open: boolean, panel: RefObject<HTMLElement | null>, onClose: () => void) {
   const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
     if (!open) return;

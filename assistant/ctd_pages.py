@@ -103,13 +103,17 @@ class CtdPages:
             "limits": self.limits, "sources": self.sources,
         }
 
+    def _digits(self, measure: str) -> int:
+        return 6 if self.units[measure] == "g/cm³" else 4  # seawater differs only from the third decimal on
+
     def _near_surface(self, casts: pd.DataFrame, measure: str) -> list[dict]:
         """One point per cast, oldest first. A cast without a reading stays in the list with n = 0.
 
         The median, because the first reading is often taken partly out of the water.
         """
+        digits = self._digits(measure)
         shallow = self._shallow.reindex(casts.cast_id)[measure]
-        return [{"cast": cast_id, "date": _day(date), "n": int(n) if n == n else 0, "median": _num(median, 4), "min": _num(low, 4), "max": _num(high, 4)}
+        return [{"cast": cast_id, "date": _day(date), "n": int(n) if n == n else 0, "median": _num(median, digits), "min": _num(low, digits), "max": _num(high, digits)}
                 for cast_id, date, n, median, low, high in zip(casts.cast_id, casts.date, shallow["count"], shallow["median"], shallow["min"], shallow["max"])]
 
     @cached_property
@@ -130,5 +134,5 @@ class CtdPages:
             "one_way": bool(rows.depth.is_monotonic_increasing),
             "depth": [_num(d, 3) for d in rows.depth],
             "measures": [{"id": m, "unit": self.units[m], "readings": int(row[m]),
-                          "values": [_num(v, 4) for v in rows[m]]} for m in measures],
+                          "values": [_num(v, self._digits(m)) for v in rows[m]]} for m in measures],
         }

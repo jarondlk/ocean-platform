@@ -5,12 +5,13 @@ import { ArrowLeft, Columns2, MapPin, MessageSquare, RotateCcw, Search, Waves } 
 import { stationsUrl } from "./ctd-model";
 import type { CatalogueClient } from "./catalogue-service";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
-import { CountColumns, ShareColumns, TemperatureChart } from "./edna-charts";
+import { CountColumns, ShareColumns, TemperatureChart, Wide } from "./edna-charts";
 import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, number, ownSitePlaces, parseMySite, percent, rankLabel, say, siteUrl, sitesUrl, span, taxaUrl, taxonUrl,
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
 import { MyTaxon, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
 import type { Locale } from "./model";
-import { datasetUrl, jump, satelliteSource, utcDays, type MyDataClient } from "./my-data";
+import { datasetUrl, satelliteSource, utcDays, type MyDataClient } from "./my-data";
+import { openElsewhere, useRefocus } from "./page-hooks";
 import "./catalogue-home.css";
 import "./edna.css";
 
@@ -53,17 +54,21 @@ export function Status<T>({ state, locale, missing }: { state: Load<T> & { retry
 function Coverage({ coverage, locale }: { coverage: EdnaCoverage; locale: Locale }) {
   return <p className="ep-more">{say(locale,
     `${number(coverage.samples, locale)} samples at ${number(coverage.sites, locale)} sites, ${span(coverage.first, coverage.last, locale)}. Negative controls are left out.`,
-    `${span(coverage.first, coverage.last, locale)}、${number(coverage.sites, locale)} 地点の ${number(coverage.samples, locale)} サンプル。陰性対照は除いています。`)}</p>;
+    `${span(coverage.first, coverage.last, locale)}、${number(coverage.sites, locale)} 地点の ${number(coverage.samples, locale)} 試料。陰性対照は除いています。`)}</p>;
 }
 
-export function SearchBox({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
-  return <label className="ep-search"><Search size={15} aria-hidden="true" /><input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={label} /></label>;
+/** `found`: how many rows the list below holds now, said to screen readers as it changes. */
+export function SearchBox({ value, onChange, label, found, locale }: { value: string; onChange: (v: string) => void; label: string; found: number; locale: Locale }) {
+  return <><label className="ep-search"><Search size={15} aria-hidden="true" /><input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={label} /></label>
+    <span className="sr-only" role="status">{found ? say(locale, `${number(found, locale)} in the list`, `一覧に${number(found, locale)}件`) : say(locale, "Nothing found", "見つかりませんでした")}</span></>;
 }
+
+export { Wide };
 
 function siteLayers(sites: { id: string; name: string; lat: number | null; lon: number | null; samples: number }[], locale: Locale, label?: (s: { name: string; samples: number }) => string): MapLayers {
   return { areas: [], places: [], sites: sites.filter((s) => s.lat != null && s.lon != null).map((s) => ({
     lat: s.lat!, lon: s.lon!, count: s.samples, key: s.id,
-    label: label ? label(s) : say(locale, `${s.name}: ${s.samples} samples`, `${s.name}：${s.samples} サンプル`) })) };
+    label: label ? label(s) : say(locale, `${s.name}: ${s.samples} samples`, `${s.name}：${s.samples} 試料`) })) };
 }
 
 /** Entry cards on the catalogue overview. */
@@ -91,8 +96,8 @@ export function EdnaSites({ client, mine, locale, go }: { client: CatalogueClien
       <Coverage coverage={state.value.coverage} locale={locale} />
       <section className="ch-panel"><h2>{say(locale, "Map", "地図")}</h2><CatalogueMap layers={layers} locale={locale} height={380} onPick={(id) => go(siteUrl(id))}
         label={say(locale, "Map of eDNA sampling sites; select a site to open its page", "環境DNAの採水地点の地図。地点を選ぶとそのページを開きます")} />
-        <p className="ch-caption">{say(locale, "Circle size shows the number of samples. Coordinates are rounded, so nearby sites can overlap. Sites without coordinates are only in the list.", "円の大きさはサンプル数です。座標は丸められているため、近くの地点が重なることがあります。座標のない地点は一覧のみに表示されます。")}</p></section>
-      <SearchBox value={query} onChange={setQuery} label={say(locale, "Search sites by name, code or project", "地点名・コード・プロジェクトで検索")} />
+        <p className="ch-caption">{say(locale, "Circle size shows the number of samples. Coordinates are rounded, so nearby sites can overlap. Sites without coordinates are only in the list.", "円の大きさは試料数です。座標は丸められているため、近くの地点が重なることがあります。座標のない地点は一覧のみに表示されます。")}</p></section>
+      <SearchBox value={query} onChange={setQuery} found={rows.length + mySites.length} locale={locale} label={say(locale, "Search sites by name, code or project", "地点名・コード・プロジェクトで検索")} />
       <OwnSwitch own={own} locale={locale} label={say(locale, "Also show my sites", "自分の地点も表示")} />
       {own.shown && <OwnSites rows={mySites} onMap={places.length} locale={locale} go={go} />}
       {own.shown && <h2 className="ep-group">{say(locale, "OCEAN's sites", "OCEANの地点")}</h2>}
@@ -102,10 +107,11 @@ export function EdnaSites({ client, mine, locale, go }: { client: CatalogueClien
 }
 
 function SiteTable({ rows, locale, go }: { rows: EdnaSiteRow[]; locale: Locale; go: Go }) {
+  const [all, setAll] = useState(false), refocus = useRefocus(), limit = all ? rows.length : LIST_LIMIT;
   if (!rows.length) return <p className="ep-more">{say(locale, "No site matches this search.", "検索に一致する地点はありません。")}</p>;
-  return <><div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Site", "地点")}</th><th scope="col" className="num">{say(locale, "Samples", "サンプル")}</th><th scope="col" className="num">{say(locale, "Taxa", "分類群")}</th><th scope="col">{say(locale, "Sampled", "採水期間")}</th><th scope="col">{say(locale, "Project", "プロジェクト")}</th></tr></thead>
-    <tbody>{rows.slice(0, LIST_LIMIT).map((s) => <tr key={s.id}><td>{link(go, siteUrl(s.id), s.name)}</td><td className="num">{number(s.samples, locale)}</td><td className="num">{number(s.taxa, locale)}</td><td>{span(s.first, s.last, locale)}</td><td>{s.projects.join(", ")}</td></tr>)}</tbody></table></div>
-    {rows.length > LIST_LIMIT && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${rows.length}. Search to narrow the list.`, `${rows.length} 件中 ${LIST_LIMIT} 件を表示。検索で絞り込めます。`)}</p>}</>;
+  return <><Wide id="ep-sites" label={say(locale, "eDNA sampling sites", "環境DNAの採水地点")}><table className="ep-table ep-site-table"><thead><tr><th scope="col">{say(locale, "Site", "地点")}</th><th scope="col" className="num">{say(locale, "Samples", "試料")}</th><th scope="col" className="num">{say(locale, "Taxa", "分類群")}</th><th scope="col">{say(locale, "Sampled", "採水期間")}</th><th scope="col">{say(locale, "Project", "プロジェクト")}</th></tr></thead>
+    <tbody>{rows.slice(0, limit).map((s) => <tr key={s.id}><td>{link(go, siteUrl(s.id), s.name)}</td><td className="num">{number(s.samples, locale)}</td><td className="num">{number(s.taxa, locale)}</td><td>{span(s.first, s.last, locale)}</td><td>{s.projects.join(", ")}</td></tr>)}</tbody></table></Wide>
+    {rows.length > limit && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${rows.length}. Search to narrow the list.`, `${rows.length} 件中 ${LIST_LIMIT} 件を表示。検索で絞り込めます。`)} <button type="button" className="text-button" onClick={() => { refocus("ep-sites"); setAll(true); }}>{say(locale, "Show all", "すべて表示")}</button></p>}</>;
 }
 
 export function EdnaSite({ client, mine, locale, go, id, onAsk }: { client: CatalogueClient; mine?: MyDataClient; locale: Locale; go: Go; id: string; onAsk?: (question: string) => void }) {
@@ -130,7 +136,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
     <header className="cd-heading"><span className="ch-tag ch-edna"><span className="ch-dot ch-edna" aria-hidden="true" />{page.own ? say(locale, "My data", "マイデータ") : say(locale, "eDNA sampling site", "環境DNAの採水地点")}{page.codes.length ? ` · ${page.codes.join(", ")}` : ""}</span>
       <h1>{page.name}</h1></header>
     <dl className="cd-facts">
-      <div><dt>{say(locale, "Samples", "サンプル")}</dt><dd>{number(page.samples, locale)}</dd></div>
+      <div><dt>{say(locale, "Samples", "試料")}</dt><dd>{number(page.samples, locale)}</dd></div>
       <div><dt>{say(locale, "Taxa detected", "検出された分類群")}</dt><dd>{number(page.taxa, locale)}</dd></div>
       <div><dt>{say(locale, "Sampled", "採水期間")}</dt><dd>{span(page.first, page.last, locale)}</dd></div>
       <div><dt>{say(locale, "Project", "プロジェクト")}</dt><dd>{page.projects.join(", ") || "—"}</dd></div>
@@ -140,9 +146,9 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
     <div className="ep-actions">{link(go, compareUrl("sites", page.id), <><Columns2 size={15} aria-hidden="true" />{say(locale, "Compare with another site", "別の地点と比較")}</>, "button secondary")}
       {onAsk && !page.own && <button className="button secondary" onClick={() => onAsk(say(locale, `What fish were detected at ${page.name}, and how did that change over time?`, `${page.name}で検出された魚と、その時間的な変化を教えてください。`))}><MessageSquare size={15} aria-hidden="true" />{say(locale, "Ask OCEAN about this site", "この地点についてOCEANに質問")}</button>}</div>
     <div className="ch-visuals">
-      <section className="ch-panel"><h2>{say(locale, "Samples per month", "月ごとのサンプル数")}</h2>
-        <CountColumns rows={months.map((m) => ({ key: m.month, label: formatMonth(m.month, locale), value: m.samples }))} unit={say(locale, "samples", "サンプル")} locale={locale}
-          title={say(locale, "Samples per month; gaps are months without sampling", "月ごとのサンプル数。空白は採水のない月")} firstLabel={months.length ? formatMonth(months[0].month, locale) : ""} lastLabel={months.length ? formatMonth(months[months.length - 1].month, locale) : ""} /></section>
+      <section className="ch-panel"><h2>{say(locale, "Samples per month", "月ごとの試料数")}</h2>
+        <CountColumns rows={months.map((m) => ({ key: m.month, label: formatMonth(m.month, locale), value: m.samples }))} unit={say(locale, "samples", "試料")} locale={locale}
+          title={say(locale, "Samples per month; gaps are months without sampling", "月ごとの試料数。空白は採水のない月")} firstLabel={months.length ? formatMonth(months[0].month, locale) : ""} lastLabel={months.length ? formatMonth(months[months.length - 1].month, locale) : ""} /></section>
       <section className="ch-panel"><h2>{say(locale, "Where", "場所")}</h2>{layers.sites.length ? <CatalogueMap layers={layers} locale={locale} height={260} label={say(locale, `Map of ${page.name}`, `${page.name}の地図`)} />
         : <p className="ch-caption">{say(locale, "No coordinates were recorded for this site.", "この地点の座標は記録されていません。")}</p>}</section>
     </div>
@@ -150,13 +156,13 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
       <TemperatureChart points={page.temperature.map((p) => ({ date: p.date, water: p.water_temp_c, sst: p.sst_c }))} locale={locale} title={say(locale, `Temperature at ${page.name} on each sampling day`, `${page.name}の各採水日の水温`)}
         sstLabel={page.own && page.sst_source ? say(locale, `Satellite sea-surface temperature (${sst.name}) for that day`, `その日の衛星海面水温（${sst.name}）`) : undefined} />
       {page.own && <p className="ch-caption">{page.temperature.some((p) => p.sst_c != null) ? say(locale, `Satellite temperature is from the nearest sea cell within about ${sst.reach} km, and can differ from the water at your sampling spot, especially in bays and rivers.`, `衛星海面水温は約${sst.reach} km以内で最も近い海の値です。特に湾や河川では、採水場所の水温と異なることがあります。`)
-        : <>{say(locale, "Satellite temperature can be looked up on the page of ", "衛星海面水温はデータセットのページで取得できます：")}{link(jump, datasetUrl(page.own.dataset), page.own.name)}{say(locale, ".", "")}</>}</p>}</section>
+        : <>{say(locale, "Satellite temperature can be looked up on the page of ", "衛星海面水温はデータセットのページで取得できます：")}{link(openElsewhere, datasetUrl(page.own.dataset), page.own.name)}{say(locale, ".", "")}</>}</p>}</section>
     <section className="ch-panel"><h2>{say(locale, "Taxa detected here", "この地点で検出された分類群")}</h2>
       {page.own && <p className="ep-note">{say(locale, "Names without a link don't match OCEAN's.", "リンクのない種名は、OCEANの種名と一致していません。")}</p>}
-      <div style={{ margin: "12px 0" }}><SearchBox value={query} onChange={setQuery} label={say(locale, "Search by scientific name or family", "学名・科名で検索")} /></div>
-      {taxa.length ? <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Scientific name", "学名")}</th><th scope="col">{say(locale, "Family", "科")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出サンプル")}</th><th scope="col">{say(locale, "First and last detected", "初検出・最終検出")}</th></tr></thead>
+      <div style={{ margin: "12px 0" }}><SearchBox value={query} onChange={setQuery} found={taxa.length} locale={locale} label={say(locale, "Search by scientific name or family", "学名・科名で検索")} /></div>
+      {taxa.length ? <Wide label={say(locale, "Taxa detected here", "この地点で検出された分類群")}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Scientific name", "学名")}</th><th scope="col">{say(locale, "Family", "科")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出試料")}</th><th scope="col">{say(locale, "First and last detected", "初検出・最終検出")}</th></tr></thead>
         <tbody>{taxa.slice(0, LIST_LIMIT).map((t) => <tr key={`${t.own ? "own:" : ""}${t.name}`}><td>{t.own ? <span className="ep-sci">{t.name}</span> : link(go, taxonUrl(t.name), <span className="ep-sci">{t.name}</span>)}{t.rank && t.rank !== "species" && <span className="ep-rank">{rankLabel(t.rank, locale)}</span>}</td><td>{t.family ?? "—"}</td>
-          <td className="num">{number(t.samples_detected, locale)} / {number(page.samples, locale)} ({percent(t.share, locale)})</td><td>{span(t.first, t.last, locale)}</td></tr>)}</tbody></table></div>
+          <td className="num">{number(t.samples_detected, locale)} / {number(page.samples, locale)} ({percent(t.share, locale)})</td><td>{span(t.first, t.last, locale)}</td></tr>)}</tbody></table></Wide>
         : <p className="ep-more">{say(locale, "No taxon matches this search.", "検索に一致する分類群はありません。")}</p>}
       {taxa.length > LIST_LIMIT && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${taxa.length}. Search to narrow the list.`, `${taxa.length} 件中 ${LIST_LIMIT} 件を表示。検索で絞り込めます。`)}</p>}
     </section>
@@ -181,10 +187,10 @@ export function EdnaTaxa({ client, locale, go }: { client: CatalogueClient; loca
     <header className="cd-heading"><h1>{say(locale, "Species and other taxa", "種とその他の分類群")}</h1></header>
     {state.status !== "ready" ? <Status state={state} locale={locale} missing="" /> : <>
       <Coverage coverage={state.value.coverage} locale={locale} />
-      <div className="ep-actions" style={{ alignItems: "center" }}><SearchBox value={query} onChange={setQuery} label={say(locale, "Search by scientific name, genus, family or order", "学名・属・科・目で検索")} />
+      <div className="ep-actions" style={{ alignItems: "center" }}><SearchBox value={query} onChange={setQuery} found={rows.length} locale={locale} label={say(locale, "Search by scientific name, genus, family or order", "学名・属・科・目で検索")} />
         <label className="ep-more" style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44 }}><input type="checkbox" checked={speciesOnly} onChange={(e) => setSpeciesOnly(e.target.checked)} />{say(locale, "Species only", "種のみ")}</label></div>
-      {rows.length ? <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Scientific name", "学名")}</th><th scope="col">{say(locale, "Family", "科")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出サンプル")}</th><th scope="col" className="num">{say(locale, "Sites", "地点")}</th><th scope="col">{say(locale, "Detected", "検出期間")}</th></tr></thead>
-        <tbody>{rows.slice(0, LIST_LIMIT).map((t) => <TaxonRow key={t.name} row={t} locale={locale} go={go} />)}</tbody></table></div>
+      {rows.length ? <Wide label={say(locale, "Species and other taxa", "種とその他の分類群")}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Scientific name", "学名")}</th><th scope="col">{say(locale, "Family", "科")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出試料")}</th><th scope="col" className="num">{say(locale, "Sites", "地点")}</th><th scope="col">{say(locale, "Detected", "検出期間")}</th></tr></thead>
+        <tbody>{rows.slice(0, LIST_LIMIT).map((t) => <TaxonRow key={t.name} row={t} locale={locale} go={go} />)}</tbody></table></Wide>
         : <p className="ep-more">{say(locale, "No taxon matches this search.", "検索に一致する分類群はありません。")}</p>}
       {rows.length > LIST_LIMIT && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${rows.length}. Search to narrow the list.`, `${rows.length} 件中 ${LIST_LIMIT} 件を表示。検索で絞り込めます。`)}</p>}
     </>}
@@ -207,17 +213,18 @@ export function EdnaTaxon({ client, mine, locale, go, name, onAsk }: { client: C
 
 function TaxonView({ page, mine, locale, go, onAsk }: { page: EdnaTaxonPage; mine?: MyDataClient; locale: Locale; go: Go; onAsk?: (q: string) => void }) {
   const own = useOwn(mine);
+  const [all, setAll] = useState(false), refocus = useRefocus(), limit = all ? page.sites_detected.length : LIST_LIMIT;
   const found = useLoad(own.shown ? own.taxon(page.name) : undefined, `own:${page.name}:${own.shown}`);
   const places = useMemo(() => own.shown && found.status === "ready" ? ownPlaces(found.value, locale) : [], [own.shown, found, locale]);
   const layers = useMemo(() => ({ ...siteLayers(page.sites_detected.map((s) => ({ ...s, samples: s.detected })), locale,
-    (s) => say(locale, `${s.name}: detected in ${s.samples} samples`, `${s.name}：${s.samples} サンプルで検出`)), places }), [page, locale, places]);
+    (s) => say(locale, `${s.name}: detected in ${s.samples} samples`, `${s.name}：${s.samples} 試料で検出`)), places }), [page, locale, places]);
   const lineage = [page.class, page.order, page.family, page.genus].filter(Boolean).join(" › ");
   return <>
     <header className="cd-heading"><span className="ch-tag ch-edna"><span className="ch-dot ch-edna" aria-hidden="true" />{rankLabel(page.rank, locale)}{lineage ? ` · ${lineage}` : ""}</span>
       <h1 className="ep-sci">{page.name}</h1></header>
     {page.rank !== "species" && <p className="cd-warning">{say(locale, `Identified to ${rankLabel(page.rank, "en").toLowerCase()} only: these detections could be one of several species.`, `${rankLabel(page.rank, "ja")}までの同定です。複数の種のいずれかである可能性があります。`)}</p>}
     <dl className="cd-facts">
-      <div><dt>{say(locale, "Samples with it", "検出サンプル")}</dt><dd>{number(page.samples_detected, locale)} / {number(page.samples_total, locale)} ({percent(page.share, locale)})</dd></div>
+      <div><dt>{say(locale, "Samples with it", "検出試料")}</dt><dd>{number(page.samples_detected, locale)} / {number(page.samples_total, locale)} ({percent(page.share, locale)})</dd></div>
       <div><dt>{say(locale, "Sites", "地点")}</dt><dd>{number(page.sites, locale)}</dd></div>
       <div><dt>{say(locale, "First detected", "初検出")}</dt><dd>{formatDay(page.first, locale)}</dd></div>
       <div><dt>{say(locale, "Last detected", "最終検出")}</dt><dd>{formatDay(page.last, locale)}</dd></div>
@@ -229,17 +236,17 @@ function TaxonView({ page, mine, locale, go, onAsk }: { page: EdnaTaxonPage; min
     {own.shown && <MyTaxon name={page.name} state={found} locale={locale} go={go} />}
     {own.shown && <h2 className="ep-group">{say(locale, "OCEAN's data", "OCEANのデータ")}</h2>}
     <div className="ch-visuals">
-      <section className="ch-panel"><h2>{say(locale, "By year", "年別")}</h2><ShareColumns locale={locale} title={say(locale, `Share of samples with ${page.name}, by year`, `${page.name}が検出されたサンプルの割合（年別）`)}
+      <section className="ch-panel"><h2>{say(locale, "By year", "年別")}</h2><ShareColumns locale={locale} title={say(locale, `Share of samples with ${page.name}, by year`, `${page.name}が検出された試料の割合（年別）`)}
         columns={page.by_year.map((r) => ({ key: String(r.year), label: String(r.year), samples: r.samples, detected: r.detected, share: r.share }))} /></section>
-      <section className="ch-panel"><h2>{say(locale, "By month (all years)", "月別（全年）")}</h2><ShareColumns locale={locale} title={say(locale, `Share of samples with ${page.name}, by calendar month`, `${page.name}が検出されたサンプルの割合（月別）`)}
+      <section className="ch-panel"><h2>{say(locale, "By month (all years)", "月別（全年）")}</h2><ShareColumns locale={locale} title={say(locale, `Share of samples with ${page.name}, by calendar month`, `${page.name}が検出された試料の割合（月別）`)}
         columns={page.by_month.map((r) => ({ key: String(r.month), label: monthName(r.month, locale), samples: r.samples, detected: r.detected, share: r.share }))} /></section>
     </div>
     <section className="ch-panel"><h2>{say(locale, "Where it was detected", "検出された場所")}</h2>
       {layers.sites.length || places.length ? <CatalogueMap layers={layers} locale={locale} height={340} onPick={(id) => go(siteUrl(id))} label={say(locale, `Map of sites where ${page.name} was detected; select a site to open it`, `${page.name}が検出された地点の地図。地点を選ぶと開きます`)} /> : null}
       {places.length > 0 && <p className="ch-caption">{say(locale, "Dashed rings are your own sites. They are not in the table below.", "破線の円は自分の地点です。下の表には含まれません。")}</p>}
-      <div className="ep-table-wrap" style={{ marginTop: 12 }}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Site", "地点")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出サンプル")}</th><th scope="col">{say(locale, "First and last detected", "初検出・最終検出")}</th></tr></thead>
-        <tbody>{page.sites_detected.slice(0, LIST_LIMIT).map((s) => <tr key={s.id}><td>{link(go, siteUrl(s.id), s.name)}</td><td className="num">{number(s.detected, locale)} / {number(s.samples, locale)} ({percent(s.share, locale)})</td><td>{span(s.first, s.last, locale)}</td></tr>)}</tbody></table></div>
-      {page.sites_detected.length > LIST_LIMIT && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${page.sites_detected.length} sites.`, `${page.sites_detected.length} 地点中 ${LIST_LIMIT} 地点を表示。`)}</p>}
+      <div style={{ marginTop: 12 }}><Wide id="ep-detected" label={say(locale, "Where it was detected", "検出された場所")}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Site", "地点")}</th><th scope="col" className="num">{say(locale, "Samples with it", "検出試料")}</th><th scope="col">{say(locale, "First and last detected", "初検出・最終検出")}</th></tr></thead>
+        <tbody>{page.sites_detected.slice(0, limit).map((s) => <tr key={s.id}><td>{link(go, siteUrl(s.id), s.name)}</td><td className="num">{number(s.detected, locale)} / {number(s.samples, locale)} ({percent(s.share, locale)})</td><td>{span(s.first, s.last, locale)}</td></tr>)}</tbody></table></Wide></div>
+      {page.sites_detected.length > limit && <p className="ep-more">{say(locale, `Showing ${LIST_LIMIT} of ${page.sites_detected.length} sites.`, `${page.sites_detected.length} 地点中 ${LIST_LIMIT} 地点を表示。`)} <button type="button" className="text-button" onClick={() => { refocus("ep-detected"); setAll(true); }}>{say(locale, "Show all", "すべて表示")}</button></p>}
     </section>
     <Limits page={page} locale={locale} />
   </>;
@@ -256,12 +263,12 @@ export function ReleaseNotes({ client, locale, go }: { client: CatalogueClient; 
       : say(locale, `ANEMONE eDNA data release · ${formatDay(r.released, locale)}`, `ANEMONE環境DNAデータのリリース · ${formatDay(r.released, locale)}`)}</h3>
     {r.kind === "initial"
       ? <p>{say(locale, `${number(r.added.samples, locale)} samples from ${number(r.added.site_count, locale)} sites, ${span(r.added.first, r.added.last, locale)}, with ${number(r.added.taxon_count, locale)} taxa detected.`,
-        `${span(r.added.first, r.added.last, locale)}、${number(r.added.site_count, locale)} 地点の ${number(r.added.samples, locale)} サンプル。検出された分類群は ${number(r.added.taxon_count, locale)}。`)}</p>
+        `${span(r.added.first, r.added.last, locale)}、${number(r.added.site_count, locale)} 地点の ${number(r.added.samples, locale)} 試料。検出された分類群は ${number(r.added.taxon_count, locale)}。`)}</p>
       : <p>{say(locale, `Added ${number(r.added.samples, locale)} samples${r.added.first ? ` (${span(r.added.first, r.added.last, locale)})` : ""}, ${number(r.added.site_count, locale)} new sites and ${number(r.added.taxon_count, locale)} taxa not detected before.`,
-        `${number(r.added.samples, locale)} サンプルを追加${r.added.first ? `（${span(r.added.first, r.added.last, locale)}）` : ""}。新しい地点 ${number(r.added.site_count, locale)}、初めて検出された分類群 ${number(r.added.taxon_count, locale)}。`)}</p>}
+        `${number(r.added.samples, locale)} 試料を追加${r.added.first ? `（${span(r.added.first, r.added.last, locale)}）` : ""}。新しい地点 ${number(r.added.site_count, locale)}、初めて検出された分類群 ${number(r.added.taxon_count, locale)}。`)}</p>}
     {r.kind === "update" && r.added.sites.length > 0 && <p className="release-meta">{say(locale, "New sites", "新しい地点")}: {r.added.sites.map((s, i) => <span key={s}>{i ? ", " : ""}{go ? link(go, siteUrl(s), s) : s}</span>)}{r.added.site_count > r.added.sites.length ? " …" : ""}</p>}
     {r.kind === "update" && r.added.taxa.length > 0 && <p className="release-meta">{say(locale, "Taxa detected for the first time", "初めて検出された分類群")}: {r.added.taxa.map((t, i) => <span key={t}>{i ? ", " : ""}<span className="ep-sci">{go ? link(go, taxonUrl(t), t) : t}</span></span>)}{r.added.taxon_count > r.added.taxa.length ? " …" : ""}</p>}
     <p className="release-meta">{say(locale, `In OCEAN after this release: ${number(r.totals.samples, locale)} samples, ${number(r.totals.sites, locale)} sites, ${number(r.totals.taxa, locale)} taxa, ${span(r.totals.first, r.totals.last, locale)}. Negative controls are not counted.`,
-      `このリリース後のOCEAN：${number(r.totals.samples, locale)} サンプル、${number(r.totals.sites, locale)} 地点、${number(r.totals.taxa, locale)} 分類群（${span(r.totals.first, r.totals.last, locale)}）。陰性対照は数えていません。`)}</p>
+      `このリリース後のOCEAN：${number(r.totals.samples, locale)} 試料、${number(r.totals.sites, locale)} 地点、${number(r.totals.taxa, locale)} 分類群（${span(r.totals.first, r.totals.last, locale)}）。陰性対照は数えていません。`)}</p>
   </article>)}</div>;
 }

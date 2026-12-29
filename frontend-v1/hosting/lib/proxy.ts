@@ -1,4 +1,4 @@
-import { hostIdentity, mintInternalToken } from "./identity.ts";
+import { hostIdentity, mintInternalToken, type HostIdentity } from "./identity.ts";
 import { requestAllowed, type HostSettings } from "./settings.ts";
 
 const MAX_BODY = 65536, MAX_RESPONSE = 8 * 1024 * 1024;
@@ -7,7 +7,9 @@ const MAX_CHAT_SAVE_BODY = 900_000, CHAT_SAVE_PATH = "/research/assistant/chats/
 // A person's own file is sent as base64 in JSON: 10 MB of file is about 13.4 MB here, and comes back the same size.
 const MAX_FILE_BODY = 13_985_109, FILE_DEADLINE = 60_000, FILE_UPLOAD_PATH = "/my-data/upload", FILE_DOWNLOAD_PATH = "/my-data/download";
 // One batch of satellite temperatures waits for NOAA's server.
-const SATELLITE_PATH = "/my-data/satellite", REPLACE_PATH = "/my-data/replace"; // replacing checks both files, which takes seconds for large ones
+const SATELLITE_PATH = "/my-data/satellite", REPLACE_PATH = "/my-data/replace";
+// These may read or check the person's files again, which takes seconds for large ones.
+const SLOW_PATHS = new Set([FILE_UPLOAD_PATH, FILE_DOWNLOAD_PATH, SATELLITE_PATH, REPLACE_PATH, "/my-data/get", "/my-data/update", "/my-data/sites", "/my-data/site", "/my-data/taxon", "/my-data/casts", "/my-data/stations", "/my-data/station", "/my-data/station-cast"]);
 // Catalogue reads and the account's saved chats. The data assistant streams
 // through its own route (research/assistant/chat); old research paths are no
 // longer forwarded.
@@ -29,6 +31,14 @@ function error(status: number, code: string) {
   return Response.json({ error: { code, message: "The independent v1 service is unavailable" } }, {
     status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
   });
+}
+/** Who is asking, or the answer to send instead: 401 without a session, 503 when the account couldn't be checked. */
+async function caller(session: () => Promise<unknown>): Promise<HostIdentity | Response> {
+  try {
+    const value = await session() as { v1Identity?: unknown; v1Unchecked?: unknown } | null;
+    if (value?.v1Unchecked) return error(503, "account_check_unavailable");
+    return hostIdentity(value?.v1Identity) ?? error(401, "authentication_required");
+  } catch { return error(401, "authentication_required"); }
 }
 export class HostBodyTimeout extends Error {}
 export async function boundedBytes(body: ReadableStream<Uint8Array> | null, maximum: number, milliseconds = 15000): Promise<Uint8Array> {
@@ -53,10 +63,8 @@ export async function proxyRequest(request: Request, settings: HostSettings,
   if (!requestAllowed(request, settings)) return error(403, "origin_denied");
   const url = new URL(request.url);
   if (url.search || !proxyPath(url.pathname, request.method)) return error(404, "route_unavailable");
-  let identity;
-  try { const value = await session(); identity = hostIdentity((value as { v1Identity?: unknown } | null)?.v1Identity); }
-  catch { return error(401, "authentication_required"); }
-  if (!identity) return error(401, "authentication_required");
+  const identity = await caller(session);
+  if (identity instanceof Response) return identity;
   let body: Uint8Array | undefined;
   if (request.method === "POST") {
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return error(415, "invalid_media_type");
@@ -69,7 +77,7 @@ export async function proxyRequest(request: Request, settings: HostSettings,
   const maximum = url.pathname === FILE_DOWNLOAD_PATH ? MAX_FILE_BODY : MAX_RESPONSE;
   try {
     const upstream = await fetcher(settings.apiOrigin + url.pathname, {
-      method: request.method, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(file || url.pathname === SATELLITE_PATH || url.pathname === REPLACE_PATH ? FILE_DEADLINE : 15000),
+      method: request.method, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(SLOW_PATHS.has(url.pathname) ? FILE_DEADLINE : 15000),
       headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}),
         Authorization: "Bearer " + await mintInternalToken(identity, settings) },
       ...(body ? { body: body as BodyInit } : {}),
@@ -96,10 +104,8 @@ export async function proxyAssistant(request: Request, settings: HostSettings,
   if (!requestAllowed(request, settings)) return error(403, "origin_denied");
   const url = new URL(request.url);
   if (url.search || url.pathname !== ASSISTANT_PATH || request.method !== "POST") return error(404, "route_unavailable");
-  let identity;
-  try { const value = await session(); identity = hostIdentity((value as { v1Identity?: unknown } | null)?.v1Identity); }
-  catch { return error(401, "authentication_required"); }
-  if (!identity) return error(401, "authentication_required");
+  const identity = await caller(session);
+  if (identity instanceof Response) return identity;
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return error(415, "invalid_media_type");
   let body: Uint8Array;
   try { body = await boundedBytes(request.body, MAX_ASSISTANT_BODY); }
