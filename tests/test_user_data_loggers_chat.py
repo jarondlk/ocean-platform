@@ -83,6 +83,7 @@ def test_a_long_answer_is_cut_short_and_says_so(client, factory, ocean):  # noqa
 def test_until_a_month_includes_all_of_it(client, factory, ocean):  # noqa: F811
     _, mine = own(client, factory, ocean, series(24 * 40))
     assert only(mine.my_logger_temperature(date_to="2024-06"))["loggers"][0]["last"] == "2024-06-30"
+    assert only(mine.my_logger_temperature(date_to="June 2024"))["loggers"][0]["last"] == "2024-06-30"
     assert only(mine.my_logger_temperature(date_to="2024"))["loggers"][0]["last"] == "2024-07-10"
     assert only(mine.my_logger_temperature(date_to="2024-06-02"))["loggers"][0]["last"] == "2024-06-02"
 

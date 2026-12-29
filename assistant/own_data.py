@@ -13,7 +13,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 import math
-import re
 
 import pandas as pd
 
@@ -538,9 +537,8 @@ class OwnTools:
                               date_to: str | None = None, group_by: str = "month") -> dict:
         """Water temperature in °C from the person's own temperature loggers, for a site and period, by month or day: mean, lowest and highest reading. Each logger is listed apart."""
         by = "day" if group_by == "day" else "month"
-        since, until = (str(pd.Timestamp(day).date()) if day else None for day in (date_from, date_to))
-        if part := re.fullmatch(r"\s*(\d{4})(?:-(\d{1,2}))?\s*", date_to or ""):  # "until June" and "until 2024" include all of it
-            until = str((pd.Timestamp(f"{part[1]}-{part[2] or 12}-01") + pd.offsets.MonthEnd(0)).date())
+        since = str(pd.Timestamp(date_from).date()) if date_from else None
+        until = str(pd.Period(date_to).end_time.date()) if date_to else None  # "2024-06" and "2024" include all of the month or year
         asked = min(max(len(self._picked(dataset, "logger")[0]), 1), MAX_DATASETS_SHOWN)
 
         def work(d):

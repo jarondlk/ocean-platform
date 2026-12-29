@@ -511,6 +511,7 @@ are sent. The daily or monthly mean, lowest and highest are; with one reading a 
 
 - The list of datasets works and shows them. Everything about eDNA and CTD works as before.
 - **Opening a logger dataset ends in an error page.** It cannot be deleted or downloaded from the website until the newer version is back.
+- A logger dataset with a replacement file waiting also gives an error when the service is asked to open or change it. Deleting it through the service works.
 - New logger datasets are refused. Chat and the site pages ignore those that exist. Nothing is lost, except that drafts are deleted after 7 days as always.
 
 ## Main risks
