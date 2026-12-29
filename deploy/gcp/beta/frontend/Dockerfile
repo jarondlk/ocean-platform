@@ -1,5 +1,5 @@
-# Official Node image, verified Linux/amd64 digest; build context is source-only.
-FROM node:22-bookworm-slim@sha256:9f0dde62d10e7ff7a310ecaebd66225f6b46c17e6cb778449a77b05d3541bea2 AS build
+# Official Node image (index digest for all platforms); build context is source-only.
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /opt/ocean/frontend-v1
 COPY frontend-v1/package.json frontend-v1/package-lock.json ./
@@ -12,7 +12,7 @@ COPY frontend-v1/ frontend-v1/
 WORKDIR /opt/ocean/frontend-v1/hosting
 RUN npm run build
 
-FROM node:22-bookworm-slim@sha256:9f0dde62d10e7ff7a310ecaebd66225f6b46c17e6cb778449a77b05d3541bea2 AS runtime
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=8080
 WORKDIR /opt/ocean
 COPY --from=build --chown=node:node /opt/ocean/frontend-v1/hosting/.next/standalone/ ./
