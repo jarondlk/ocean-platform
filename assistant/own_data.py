@@ -144,6 +144,9 @@ class _Counts(Tools):
         # The name as the person wrote it finds the same rows as OCEAN's name for it.
         return Tools._taxon_mask(frame, taxon) | (frame.written.str.lower() == taxon.strip().lower())
 
+    def _name_known(self, taxon) -> bool:
+        return True  # a person's own file is small: a name it lacks is answered with its own remarks, as before
+
 
 @dataclass
 class OwnDataset:
