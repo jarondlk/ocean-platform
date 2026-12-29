@@ -1,7 +1,7 @@
 "use client";
 /** My data: the person's own datasets. The list, adding one (template, files, check, details, save) and managing one. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { ArrowLeft, ChevronRight, CircleAlert, CircleCheck, Download, FileUp, FolderUp, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleAlert, CircleCheck, Download, FileUp, FolderUp, Info, LockKeyhole, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import type { Fetcher } from "./runtime";
 import type { Locale } from "./model";
 import { acceptAll, addUrl, anemoneBundle, createMyDataClient, datasetUrl, examplesText, failureText, fieldName, fileSize, folderText, kindName, listUrl, MAX_FILE, measurementName, placeFrom, problemText, roleName, ROLES, say, TEMPLATES, utcDays,
@@ -299,8 +299,8 @@ export function ChatUse({ data, locale, busy, failure, onChange, onAsk }: { data
       : <><p>{chatState(false, locale)}</p>
         <button type="button" className="button secondary" {...off(busy)} onClick={() => onChange(true)}>{say(locale, "Allow in Ask OCEAN", "「OCEANに質問」での使用を許可")}</button></>}
     <p className="md-muted">{logger ? say(locale,
-      "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites and logger names, dates, coordinates, depths, daily or monthly temperatures with the number of readings, and the method you described. Single readings, “Measured by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
-      "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点名、ロガーの名前、日付、座標、水深、日ごとまたは月ごとの水温と記録数、記入した方法です。個々の記録、「観測者・機関」、メモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。") : ctd ? say(locale,
+      "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites and logger names, dates, coordinates, depths, daily or monthly temperatures with the number of readings, and the method you described. Of the temperatures, only daily or monthly values are sent: mean, lowest and highest. With one reading a day, these are your readings. “Measured by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
+      "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、地点名、ロガーの名前、日付、座標、水深、日ごとまたは月ごとの水温と記録数、記入した方法です。水温は日ごとまたは月ごとの値（平均・最低・最高）のみが送信されますが、記録が1日1回の場合は、記録そのものと同じ値になります。「観測者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。") : ctd ? say(locale,
       "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your stations and cast names, dates, coordinates, depths, measurements with their units, and the method you described. “Measured by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
       "回答のため、質問に必要な部分がGoogleのAIモデルに送信されます。対象は、データセット名、観測点名、観測（キャスト）の名前、日付、座標、水深、測定値とその単位、記入した方法です。「観測者・機関」とメモは送信されません。使用をやめても、チャットに保存済みの回答は残り、そのチャットを続けると以前のメッセージが再び送信されます。") : say(locale,
       "To answer, OCEAN sends Google's AI model the parts of this dataset the question needs: its name, your sites, sample names, dates, coordinates, water measurements, satellite temperatures you looked up, species and read counts, and the method you described. “Collected by” and your notes aren't sent. If you stop, answers already in your chats stay there, and continuing one of those chats sends its earlier messages again.",
@@ -432,10 +432,12 @@ const ALL_ROLES = [...ROLES.edna, ...ROLES.ctd, ...ROLES.logger];
 const zoneLabel = (kind: Kind, locale: Locale) => kind === "ctd" ? say(locale, "Time zone of the cast times", "観測時刻のタイムゾーン") : kind === "logger" ? say(locale, "Time zone of the recorded times", "記録時刻のタイムゾーン") : say(locale, "Time zone of the collection times", "採水時刻のタイムゾーン");
 /** Marks the time zone's list while the check waits for it. */
 const asked = (report: Report) => report.problems.some(p => p.code === "needs_time_zone") ? { className: "is-open", "aria-invalid": true } : {};
+/** Notes that change what the numbers mean: shown with the problems, never only inside the closed list. */
+const OPEN_NOTES = ["dates_read_as", "converted_fahrenheit", "zone_from_name"];
 const shownProblems = (report: Report) => report.problems.filter(p => p.code !== "missing_file" && p.code !== "needs_unit" && p.level !== "note");
 /** What the check understood and what needs fixing. `zone`: the id of the list where the time zone is chosen. */
 export function Check({ report, before, zone, locale }: { report: Report; before?: Report; zone?: string; locale: Locale }) {
-  const problems = shownProblems(report), notes = report.problems.filter(p => p.level === "note");
+  const problems = shownProblems(report), open = report.problems.filter(p => OPEN_NOTES.includes(p.code)), notes = report.problems.filter(p => p.level === "note" && !OPEN_NOTES.includes(p.code));
   const shown = counts(report, locale), was = new Map(before ? counts(before, locale) : []);
   return <>
     {shown.length > 0 && <dl className="md-facts">{shown.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}{was.has(label) && was.get(label) !== value && <small className="md-was">{say(locale, `Saved files: ${was.get(label)}`, `保存済み：${was.get(label)}`)}</small>}</dd></div>)}</dl>}
@@ -444,6 +446,8 @@ export function Check({ report, before, zone, locale }: { report: Report; before
       {p.level === "error" ? <CircleAlert size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
       <div><p><strong>{roleName(p.file, locale)}</strong> {zone && p.code === "needs_time_zone" ? <button type="button" className="md-link" onClick={() => document.getElementById(zone)?.focus()}>{problemText(p, locale)}</button> : problemText(p, locale)}</p>{p.code !== "needs_time_zone" && p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
     {!problems.length && report.ok && <p className="md-good"><CircleCheck size={16} aria-hidden="true" />{say(locale, "No problems found.", "問題は見つかりませんでした。")}</p>}
+    {open.length > 0 && <ul className="md-problems md-open-notes">{open.map((p, i) => <li key={i} className="is-note"><Info size={16} aria-hidden="true" />
+      <div><p>{problemText(p, locale)}</p>{p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
     {notes.length > 0 && <details className="md-read"><summary>{say(locale, "How your files were read", "ファイルの読み取り方")}</summary>
       {ALL_ROLES.map(role => { const own = notes.filter(p => p.file === role), columns = own.filter(p => p.code === "read_as"), rest = own.filter(p => p.code !== "read_as");
         return own.length > 0 && <div key={role}><h3>{roleName(role, locale)}</h3>
@@ -459,8 +463,8 @@ export function UnitTable({ rows, locale, busy, onUnit }: { rows?: Measurement[]
   const open = measured.filter(m => m.unit === null).length;
   return <div className="md-units"><h3>{say(locale, "Units", "単位")}</h3>
     {onUnit && <p className={open ? undefined : "md-muted"} role="status">{open ? say(locale, `Choose the unit of ${open === 1 ? "1 column" : `${open} columns`} whose name doesn't say it. OCEAN never guesses units.`, `列名に単位がない${open}列の単位を選んでください。OCEANが単位を推測することはありません。`)
-      : say(locale, "Check that these are right. Values are kept in these units and never converted.", "正しいか確認してください。値はこの単位のまま保存され、換算されません。")}
-      {measured.some(m => !m.stated && m.options?.length === 1) && say(locale, " If the values are in °F, write °F in the column's name in your file: OCEAN then converts them.", "値が°Fの場合は、ファイルの列名に°Fと書いてください。OCEANが°Cに換算します。")}</p>}
+      : measured.some(m => m.options?.includes("°F")) ? say(locale, "Check that this is right. Values in °F are converted to °C.", "正しいか確認してください。°Fの値は°Cに換算されます。")
+      : say(locale, "Check that these are right. Values are kept in these units and never converted.", "正しいか確認してください。値はこの単位のまま保存され、換算されません。")}</p>}
     <div className="md-table"><table><thead><tr><th scope="col">{say(locale, "Your column", "元の列名")}</th><th scope="col">{say(locale, "Measurement", "測定項目")}</th><th scope="col">{say(locale, "Unit", "単位")}</th></tr></thead>
       <tbody>{measured.map(m => <tr key={m.name}><td>{m.column}</td><td>{measurementName(m.name, locale)}</td><td>{m.stated || !onUnit ? <>{m.unit}{m.stated && onUnit && <small>{say(locale, " from the column name", "（列名より）")}</small>}</>
         : <select aria-label={say(locale, `Unit of ${m.column}`, `${m.column}の単位`)} className={m.unit === null ? "is-open" : undefined} value={m.unit ?? ""} {...off(busy)} onChange={(event) => onUnit(m.name, event.target.value || null)}>
@@ -476,13 +480,13 @@ export function SheetChoice({ report, locale, busy, onColumns }: { report: Repor
 /** Which of the person's columns holds what, for names OCEAN doesn't know or reads wrongly. Open while a column is missing. */
 export function ColumnTable({ report, chosen, locale, busy, onColumns }: { report: Report; chosen?: Role[]; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
   const files = ALL_ROLES.flatMap(role => { const columns = report.columns?.[role]; return columns?.names.length ? [{ role, ...columns }] : []; });
-  const missing = report.problems.some(p => p.code === "missing_column" || p.code === "chosen_column_gone");
+  const missing = report.problems.some(p => p.code === "missing_column" || p.code === "chosen_column_gone" || p.code === "which_temperature");
   const [open, setOpen] = useState<boolean | null>(null); // null: the person hasn't opened or closed it
   if (!files.length) return null;
   return <details className="md-columns" open={open ?? missing}><summary onClick={(event) => { event.preventDefault(); setOpen(!(open ?? missing)); }}>{say(locale, "Columns", "列の対応")}</summary><div className="md-units">
     <p>{say(locale, "Correct any column OCEAN missed or misread. Your file isn't changed.", "認識されなかった列や誤って読み取られた列を修正できます。ファイルは変更されません。")}</p>
     {files.map(({ role, names, fields, read, made }) => <div key={role} className="md-table"><table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
-      <tbody>{fields.map(field => { const needed = report.problems.some(p => p.code === "missing_column" && p.file === role && p.column === field);
+      <tbody>{fields.map(field => { const needed = report.problems.some(p => p.file === role && (p.code === "missing_column" && p.column === field || p.code === "which_temperature" && field === "temperature"));
         return <tr key={field}><td>{fieldName(field, locale, role)}{fieldName(field, locale, role).toLowerCase() !== field && <small> ({field})</small>}{needed && <small>{say(locale, " needed", "（必須）")}</small>}</td>
           <td><select aria-label={say(locale, `Column for ${fieldName(field, locale, role)} in ${roleName(role, locale)}`, `${roleName(role, locale)}：${fieldName(field, locale, role)}の列`)} className={needed ? "is-open" : undefined} value={read[field] ?? ""} {...off(busy)} onChange={(event) => { setOpen(true); onColumns({ [role]: { [field]: event.target.value } }); }}>
             <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}{made?.field === field && made.value && <option value={made.value}>{field === "site" ? say(locale, `Whole file: ${made.value.slice(1)}`, `ファイル全体：${made.value.slice(1)}`) : madeName(field, locale)}</option>}</select></td></tr>; })}</tbody></table>

@@ -74,7 +74,7 @@ test("the chat switch says what is sent for each type of dataset", () => {
   assert.match(ctd, /Allow in Ask OCEAN/); assert.match(ctd, /stations and cast names, dates, coordinates, depths, measurements with their units/); assert.match(ctd, /“Measured by” and your notes aren.*t sent/); assert.doesNotMatch(ctd, /species/);
   assert.match(edna, /species and read counts/); assert.doesNotMatch(edna, /casts?\b/);
   const logger = draw("logger", false, "en");
-  assert.match(logger, /daily or monthly temperatures with the number of readings/); assert.match(logger, /Single readings, “Measured by” and your notes aren.*t sent/); assert.doesNotMatch(logger, /species|casts?\b/); assert.match(draw("logger", false, "ja"), /個々の記録、「観測者・機関」、メモは送信されません/);
+  assert.match(logger, /daily or monthly temperatures with the number of readings/); assert.match(logger, /only daily or monthly values are sent: mean, lowest and highest\. With one reading a day, these are your readings\. “Measured by” and your notes aren.*t sent/); assert.doesNotMatch(logger, /species|casts?\b/); assert.match(draw("logger", false, "ja"), /記録が1日1回の場合は、記録そのものと同じ値になります。「観測者・機関」とメモは送信されません/);
   assert.match(draw("ctd", true, "ja"), /使用をやめる/); assert.match(draw("ctd", false, "ja"), /測定値とその単位.*「観測者・機関」とメモは送信されません/);
 });
 
@@ -108,6 +108,31 @@ test("a logger check counts loggers and readings, and says in which time zone da
   const en = render(page.Check, { report, locale: "en" }), ja = render(page.Check, { report, locale: "ja" });
   assert.match(en, /Loggers<\/dt><dd>2/); assert.match(en, /10 min – 1 h/); assert.match(en, /14 – 21 °C/); assert.match(en, /Days are counted in UTC\+09:00/); assert.match(ja, /10分 – 1時間/); assert.match(ja, /ロガー<\/dt><dd>2/);
   assert.deepEqual([1, 90, 86400, 172800].map(s => loggers.every(s, "en")), ["1 s", "90 s", "1 day", "2 days"]);
+});
+
+test("notes that change what the numbers mean are seen without opening anything", () => {
+  const note = (code: string, to?: string) => ({ code, level: "note", file: "temperatures", count: 1, examples: [], ...(to ? { to } : {}) });
+  const report = { ok: true, summary: {}, problems: [note("dates_read_as", "day/month/year"), note("converted_fahrenheit"), note("zone_from_name", "UTC"), note("site_for_all", "Bay")] };
+  const [open, closed] = render(page.Check, { report, locale: "en" }).split("<details");
+  assert.match(open, /Dates were read as day\/month\/year\. Check the first and last date/); assert.match(open, /converted from °F to °C/); assert.match(open, /time zone the column name states: UTC/);
+  assert.doesNotMatch(closed, /converted|Dates were|time zone/); assert.match(closed, /site you named: Bay/);
+  const ja = render(page.Check, { report: { ...report, problems: [note("dates_read_as", "month/day/year, day/month/year"), note("converted_fahrenheit")] }, locale: "ja" });
+  assert.match(ja, /月\/日\/年と日\/月\/年/); assert.match(ja, /°Fから°Cに換算/); assert.doesNotMatch(ja, /<details/);
+});
+
+test("with several temperature columns the choice of one is open", () => {
+  const report = { ok: false, summary: {}, problems: [{ code: "which_temperature", level: "error", file: "temperatures", count: 2, to: "“Air”, “Water”", examples: [] }], columns: { temperatures: { names: ["time", "Air", "Water"], fields: ["time", "temperature"], read: { time: "time" } } } };
+  assert.match(render(page.Check, { report, locale: "en" }), /2 temperature columns: “Air”, “Water”\. Choose the one with the water temperature/);
+  const table = render(page.ColumnTable, { report, locale: "en", busy: false, onColumns() {} });
+  assert.match(table, /<details[^>]* open=""/); assert.match(table, /class="is-open"><option value="" selected="">Choose a column/);
+});
+
+test("°F can be chosen for a logger, and a day with few readings is marked", () => {
+  const rows = [{ name: "temperature", column: "temp", unit: "°F", values: 3, stated: false, options: ["°C", "°F"] }], unit = render(page.UnitTable, { rows, locale: "en", busy: false, onUnit() {} });
+  assert.match(unit, /<option value="°F" selected="">/); assert.match(unit, /Values in °F are converted to °C/); assert.doesNotMatch(unit, /never converted/);
+  assert.match(render(page.UnitTable, { rows: [{ ...rows[0], unit: "°C", options: ["°C"] }], locale: "en", busy: false, onUnit() {} }), /never converted/);
+  const view = render(loggers.LoggerView, { data: { loggers: [logger], zone: "UTC", chosen: logger, days: 3, daily: days }, locale: "en" });
+  assert.equal(view.match(/class="is-part"/g)?.length, 1); assert.match(view, /1 day has fewer than half of the usual readings/);
 });
 
 test("columns can be chosen: open while one is missing, with every column of the file to pick from", () => {

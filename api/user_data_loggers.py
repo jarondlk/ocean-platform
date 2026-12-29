@@ -4,8 +4,8 @@ One table with a site, a time and a temperature in every row, for one logger or 
 HOBOware exports (a title, a row number, "Date Time, GMT+09:00", "Temp, °C (LGR S/N: …)" and columns of events).
 
 What the file doesn't say is asked for: the time zone, the unit and the site. Two things are worked out and always
-pointed out: °F stated in the column's name is converted, and the order of dates such as 06/01/24 is the only one
-in which the days of the file exist and follow each other. Nothing is removed from the file or filled in; values the
+pointed out: °F stated in the column's name, or chosen, is converted, and the order of dates such as 06/01/24 is the
+only one in which a logger's days exist. Where more than one is possible, the file is refused. Nothing is removed from the file or filled in; values the
 sea can't have are left out, as the check says.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from api.user_data_layouts import (CHOICES, MAX_COLUMNS, MAX_NAME, MAX_ROWS, MAX
 
 FILE = "temperatures"
 MAX_LOGGERS = 200  # in one dataset; more means that another column was taken for the site or the logger
-MAX_DEPTHS = 10  # at one site, up to which depths tell loggers without a name apart; more is a depth that was measured
+MAX_DEPTHS = 10  # at one site, up to which depths can tell loggers without a name apart; more is a depth that was measured
 MAX_DAYS = 4000  # sent for one chart, about 11 years
 LOW, HIGH = MEASUREMENTS["temperature"]["°C"][1:]
 FAHRENHEIT = {"f", "degf", "fahrenheit", "華氏"}
@@ -34,9 +34,21 @@ GAP_STEPS, GAP_LEAST = 3, 6 * 3600  # a gap is longer than both: intervals of th
 EDGE = 3 * 86400  # seconds from the start and the end in which a jump suggests a logger out of the water
 JUMP, JUMP_TIMES = 3.0, 5  # °C, and times the largest usual change between two readings: a jump is more than both
 NONE = 10**6  # minutes: no time zone stated
+NO_DAY = -(10**7)
+UNITS = ("°C", "°F")  # to choose from where the column's name states none
+WARMEST, COLDEST = 35, 0  # °C: beyond these for most values the unit is likely another one
 DAY = 86400
 
-_ZONE = re.compile(r"\b(?:GMT|UTC)\s*(?:([+\-−])\s*(\d{1,2})(?::?(\d{2}))?)?(?![A-Za-z\d])|\bJST\b|日本時間", re.I)
+# "DateTime_UTC", "DateTimeUTC" and "datetimeutc" state it too. A minus between two spaces is a dash, as in "GMT - 5 min mean".
+_ZONE = re.compile(r"(?:(?<![A-Za-z])(?i:GMT|UTC|JST)|(?i:(?<=time)|(?<=date)|(?<=stamp))(?i:GMT|UTC|JST)|(?<=[a-z])(?:GMT|UTC|JST))"
+                   r"(?:(?P<sign>\s*[+\-−]|[+\-−]\s*|\s[+\-−]\s(?=\d{1,2}:))(?P<hours>\d{1,2})(?::?(?P<minutes>\d{2}))?(?!\d|\s*(?i:min|sec|hour|[hms]\b)))?(?![A-Za-z\d])|日本時間")
+_NO_ZONE = re.compile(r"(?i:\bnot[\s_]*)$")
+_LOST_SIGN = re.compile(r"[\s._]+\d{1,2}[._:]\d{2}(?!\d)")  # "GMT.09.00": no telling whether it was ahead or behind
+_SERIAL_NUMBER = re.compile(r"S/N", re.I)
+_CHANNEL = re.compile(r"^\s*ch(?:annel)?[\s.:]*\d{1,3}\s*[-:]\s*", re.I)
+_UNIT = (r"°\s*{0}(?![A-Za-z])|(?<![A-Za-z])deg(?:rees?)?[\s._]*{0}(?![A-Za-z])|[(\[]\s*{0}\s*[)\]]|(?:temp(?:erature)?|sst|水温)[\s_.,/\-]*{0}(?![A-Za-z])")
+_FAHRENHEIT = re.compile(_UNIT.format("F") + "|fahrenheit|華氏", re.I)
+_CELSIUS = re.compile(_UNIT.format("C") + r"|celsius|centigrade|摂氏|(?:水温|[(\[])\s*度", re.I)
 _WHEN = re.compile(r"(\d{1,4})([-/.])(\d{1,2})\2(\d{1,4})(?:[T ] *(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)? ?([AP]M)? ?(Z|[+-]\d{2}:?\d{2})?)?", re.I)
 _EXCEL_DAY = re.compile(r"^(?:1899-12-3[01]|1900-01-0[01])[T ]\s*(?=\d)")  # before a cell that holds only a time, once saved as text
 _SERIAL = re.compile(r"LGR\s*S/N:\s*([^\s,;)]+)", re.I)
@@ -87,50 +99,87 @@ def _zone_in(name: str) -> tuple[str, int | None]:
     """A column's name without the time zone it states, and that zone in minutes ahead of UTC."""
     text = unicodedata.normalize("NFKC", name[:MAX_NAME])
     found = _ZONE.search(text)
-    if not found:
+    if not found or _NO_ZONE.search(text[:found.start()]) or not found["hours"] and _LOST_SIGN.match(text, found.end()):
         return name, None
-    minutes = 0
-    if found[2]:
-        minutes = (int(found[2]) * 60 + int(found[3] or 0)) * (1 if found[1] == "+" else -1)
-    elif not re.match("GMT|UTC", found[0], re.I):
-        minutes = 540
-    return (text[:found.start()].rstrip(" ,;([-"), minutes) if abs(minutes) <= 14 * 60 else (name, None)
+    minutes = 0 if re.match("(?i:GMT|UTC)", found[0]) else 540
+    if found["hours"]:
+        minutes = (int(found["hours"]) * 60 + int(found["minutes"] or 0)) * (1 if "+" in found["sign"] else -1)
+    rest = text[:found.start()].rstrip(" ,;([-_") or text[found.end():].lstrip(" ,;)]-_")
+    return (rest, minutes) if abs(minutes) <= 14 * 60 else (name, None)
+
+
+def _words(name: str) -> str:
+    """A temperature column's name with one kind of degree sign, and without what HOBOware writes behind it: "(LGR S/N: 1, LBL: Water (deep))"."""
+    text = unicodedata.normalize("NFKC", re.sub("[º˚∘\ufffd?]", "°", name))
+    kept, start, depth = "", 0, 0
+    for at, sign in enumerate(text):
+        if sign == "(":
+            if not depth:
+                kept, start = kept + text[start:at], at
+            depth += 1
+        elif sign == ")" and depth:
+            depth -= 1
+            if not depth:
+                kept, start = kept + ("" if _SERIAL_NUMBER.search(text[start:at]) else text[start:at + 1]), at + 1
+    return kept + ("" if depth and _SERIAL_NUMBER.search(text[start:]) else text[start:])
+
+
+def _unit_in(words: str) -> str | None:
+    """The unit stated anywhere in the name. None where it states none, or both."""
+    fahrenheit, celsius = _FAHRENHEIT.search(words), _CELSIUS.search(words)
+    return None if bool(fahrenheit) == bool(celsius) else "°F" if fahrenheit else "°C"
 
 
 def _temperature_in(name: str):
     """(how usual the name is, "°C", "°F", "?" for another unit, or None where the name states none), or None if it is no temperature."""
     if len(name) > MAX_NAME:
         return None
-    text = _bare(re.sub(r"\([^()]*S/N[^()]*\)", "", unicodedata.normalize("NFKC", name), flags=re.I))
+    words = _CHANNEL.sub("", _words(name))
+    text = _bare(words)
     for order, usual in enumerate(MEASURED_AS["temperature"]):
-        if text == usual:
-            return order, None
         if text.startswith(usual):
             unit = text[len(usual):]
-            for known, spellings in (("°C", MEASUREMENTS["temperature"]["°C"][0]), ("°F", FAHRENHEIT)):
-                if unit in spellings:
-                    return order, known
             if unit in ("k", "kelvin"):
                 return order, "?"
+            if not unit or unit in MEASUREMENTS["temperature"]["°C"][0] or unit in FAHRENHEIT:
+                return order, _unit_in(words)
     return None
 
 
-def _order(days: list[tuple], report, column, line, text) -> tuple | None:
-    """How to read dates such as 06/01/24, from the different ones in the order of the file. None, and reported, when it isn't clear."""
-    read = {name: [_ordinal(day, order) for day in days] for name, order in ORDERS.items()}
-    most = max(sum(d is not None for d in found) for found in read.values())
-    if not most:
-        return ORDERS["year/month/day"]  # no order gives a date: each row is pointed out
-    able = [name for name, found in read.items() if sum(d is not None for d in found) == most]
-    if len(able) > 1:
-        # A logger records day after day: read in a wrong order, the days jump by months or years.
-        follow = [name for name in able if (steps := [abs(b - a) for a, b in zip(read[name], read[name][1:]) if a is not None and b is not None]) and steps.count(1) * 2 >= len(steps)]
-        able = follow if len(follow) == 1 else able
-    if len(able) > 1:
-        report.add("date_order", FILE, column=column, row=line, value=text)
-        return None
-    report.add("dates_read_as", FILE, level="note", column=column, to=able[0], count=len(days), row=line, value=text)
-    return ORDERS[able[0]]
+def _stated_unit(name: str) -> str | None:
+    """The unit the name of the column states, whether OCEAN or the person took it for the temperature."""
+    return _unit_in(_words(name[:MAX_NAME]))
+
+
+def has_site(content: bytes, choices: dict | None) -> bool:
+    """Whether a file has a column for the site, so that a name typed for the file before it no longer stands for all of it."""
+    opened = _open(content, FILE, _Report(), choices)
+    return opened is not None and "site" in _columns([_zone_in(name)[0] for name in opened[0]], FILE, _Report())
+
+
+class _Dates:
+    """The different days of a file, and how dates such as 06/01/24 are read: for each logger by itself, only from its own values.
+
+    One day above 12 settles which number is the day. Days that follow each other don't: one visit a month looks the same."""
+
+    def __init__(self, days: list[tuple]):
+        self.open = np.array([len(day[0]) < 4 for day in days])
+        self.read = np.array([[NO_DAY if (found := _ordinal(day, ORDERS["year/month/day"] if len(day[0]) == 4 else order)) is None else found for day in days] for order in ORDERS.values()])
+        self.years = (self.read.astype("datetime64[D]").astype("datetime64[Y]")).astype(int)
+
+    def order(self, days) -> int | None:
+        """The one order for a logger's days written without a year of four digits, or None when more than one is possible."""
+        valid = self.read[:, days] != NO_DAY
+        most = int(valid.any(axis=0).sum())
+        if not most:
+            return 2  # no order gives a date: each row is pointed out
+        able = [at for at in range(3) if valid[at].sum() == most]
+        if len(able) > 1:
+            # Nobody visits on one date in each of five years or more: that is 13/06/24, 14/06/24 … read as year/month/day.
+            years = {at: len(np.unique(self.years[at, days][valid[at]])) for at in able}
+            fewest = min(years.values())
+            able = [at for at in able if not (years[at] >= max(5, 3 * fewest) and years[at] * 2 >= most)]
+        return able[0] if len(able) == 1 else None
 
 
 def _ordinal(day: tuple, order: tuple) -> int | None:
@@ -159,19 +208,21 @@ def _find_columns(header, report, chosen):
     columns = _columns(plain, FILE, report, chosen)
     taken = set(columns.values())
     if "temperature" not in chosen:
-        found = [(match[1] is None, match[0], at, match[1]) for at, name in enumerate(header) if at not in taken and (match := _temperature_in(name))]
-        for *_, at, unit in found:
+        found = [(at, match[1]) for at, name in enumerate(header) if at not in taken and (match := _temperature_in(name))]
+        for at, unit in found:
             if unit == "?":
                 report.add("unknown_unit", FILE, level="warning", column=header[at])
-        if found := [match for match in found if match[3] != "?"]:
-            columns["temperature"] = min(found)[2]
+        found = [at for at, unit in found if unit != "?"]
+        if len(found) == 1:
+            columns["temperature"] = found[0]
+        elif found:  # water and air, or two depths
+            report.add("which_temperature", FILE, count=len(found), to=", ".join(f"“{header[at][:60]}”" for at in found[:4]))
     if "depth_m" not in chosen:
         at = next((at for at, name in enumerate(header) if at not in {*taken, columns.get("temperature")} and (match := _measured(name)) and match[0] == "depth_m" and match[2] == "m"), None)
         if at is not None:
             columns["depth_m"] = at
     zones = [_zone_in(header[columns[name]])[1] for name in ("clock", "time") if name in columns]
-    match = _temperature_in(header[columns["temperature"]]) if "temperature" in columns else None
-    return columns, next((zone for zone in zones if zone is not None), None), match[1] if match and match[1] != "?" else None
+    return columns, next((zone for zone in zones if zone is not None), None), _stated_unit(header[columns["temperature"]]) if "temperature" in columns else None
 
 
 def read(files: dict, zone: str | None, units: dict | None, report=None) -> tuple[list[Logger], dict] | None:
@@ -191,16 +242,18 @@ def read(files: dict, zone: str | None, units: dict | None, report=None) -> tupl
             report.columns[FILE]["read"]["site"] = "=" + written
     missing = [name for name in ("site", "time", "temperature") if name not in columns and not (name == "site" and written)]
     good = _usable(header, columns, FILE, report)
+    asked = any(code == "which_temperature" for code, *_ in report.problems)
     for name in missing:
-        report.add("missing_column", FILE, column=name)
+        if name != "temperature" or not asked:
+            report.add("missing_column", FILE, column=name)
     events = {at for at, name in enumerate(header) if _bare(re.sub(r"\(.*$", "", name[:MAX_NAME])) in _EVENTS} - set(columns.values())
     if len(header) <= MAX_COLUMNS:
         usual = columns.get("temperature") is not None and _plain(header[columns["temperature"]]) == "temperaturec"  # the template's own name needs no remark
-        _explain(header, {name: at for name, at in columns.items() if not usual or name != "temperature"}, FILE, report, used=events | {columns.get("temperature"), columns.get("depth_m")})
+        _explain(header, {name: at for name, at in columns.items() if not usual or name != "temperature"}, FILE, report, used=events | {columns.get("temperature"), columns.get("depth_m")} | ({at for at, name in enumerate(header) if _temperature_in(name)} if asked else set()))
     if missing or not good:
         return None
-    named, match = {name: header[at] for name, at in columns.items()}, _temperature_in(header[columns["temperature"]])
-    if unit is None and (unit := (units or {}).get("temperature")) not in MEASUREMENTS["temperature"]:
+    named, unit_stated = {name: header[at] for name, at in columns.items()}, unit is not None
+    if unit is None and (unit := (units or {}).get("temperature")) not in UNITS:
         unit = None
         report.add("needs_unit", FILE, column=named["temperature"], to="temperature")
     serial = _SERIAL.search(named["temperature"][:MAX_NAME]) if "logger_id" not in columns else None
@@ -221,7 +274,7 @@ def read(files: dict, zone: str | None, units: dict | None, report=None) -> tupl
     if found is None:
         return None
     loggers, minutes = found
-    return loggers, {"spots": table.spots, "minutes": minutes, "unit": unit, "column": named["temperature"], "stated": bool(match and match[1])}
+    return loggers, {"spots": table.spots, "minutes": minutes, "unit": unit, "column": named["temperature"], "stated": unit_stated}
 
 
 class _Table:
@@ -235,7 +288,7 @@ class _Table:
         places, known, free = {}, {}, [at for at in range(len(header)) if at not in columns.values()]
         at_time, at_clock, at_value = columns["time"], columns.get("clock"), columns["temperature"]
         at_site, at_logger, at_depth, at_lat, at_lon = (columns.get(name) for name in ("site", "logger_id", "depth_m", "lat", "lon"))
-        width, usual, measured, impossible, marks = len(header), len(header), 0, 0, 0
+        width, usual, measured, impossible, marks, odd = len(header), len(header), 0, 0, 0, 0
 
         def cell(cells, at):
             return _cell(cells[at]) if at is not None and at < len(cells) else ""
@@ -265,6 +318,8 @@ class _Table:
             measured += 1
             if unit == "°F":
                 value = (value - 32) * 5 / 9
+            if not NO_READING.fullmatch(text):
+                odd += value > WARMEST or unit == "°F" and value < COLDEST
             if unit is not None and (not LOW <= value <= HIGH or NO_READING.fullmatch(text)):
                 impossible += 1
                 marks += bool(NO_READING.fullmatch(text))
@@ -320,6 +375,8 @@ class _Table:
             self.of.append(entry[0])
         if (impossible - marks) * 2 > measured - marks:
             report.add("unit_does_not_fit", FILE, column=named["temperature"], to=unit, count=impossible)
+        elif unit is not None and odd * 2 > measured - marks:
+            report.add("unit_may_be_wrong", FILE, level="warning", column=named["temperature"], to=unit, count=odd)
         if not self.values and self.count:
             report.add("empty_column", FILE, column=named["temperature"])
 
@@ -349,17 +406,11 @@ class _Table:
         if not self.values:
             return None
         column, days = self.named["time"], list(self.day_ids)
-        open_days = [day for day in days if len(day[0]) < 4]
-        order = ORDERS["year/month/day"]
-        if open_days:
-            first = self.days.index(self.day_ids[open_days[0]])
-            order = _order(open_days, report, column, self.lines[first], self.texts[first])
-            if order is None:
-                return None
-        read_days = np.array([-(10**7) if (found := _ordinal(day, ORDERS["year/month/day"] if len(day[0]) == 4 else order)) is None else found for day in days])
         lines, of, values = np.array(self.lines), np.array(self.of), np.array(self.values, dtype=float)
-        ordinals, seconds, offsets = read_days[self.days], np.array(self.seconds), np.array(self.offsets)
-        bad = np.flatnonzero(ordinals == -(10**7))
+        ordinals, seconds, offsets = self._days(days, of, report, column), np.array(self.seconds), np.array(self.offsets)
+        if ordinals is None:
+            return None
+        bad = np.flatnonzero(ordinals == NO_DAY)
         _many(report, "bad_date", lines[bad], [self.texts[i] for i in bad[:EXAMPLES]], column=column)
         alone = seconds < 0
         timed = not alone.all()
@@ -369,15 +420,16 @@ class _Table:
             _many(report, "read_as_midnight", lines[found], [self.texts[i] for i in found[:EXAMPLES]], level="note")
         seconds = np.where(alone, 0 if timed else DAY // 2, seconds)
         own = np.unique(offsets[offsets != NONE])
-        unknown = np.flatnonzero((offsets == NONE) & ~alone) if stated is None and chosen is None else []
+        # Beside times with one offset, a date alone has the same; beside several it can't be known.
+        unknown = np.flatnonzero((offsets == NONE) & (~alone | (timed and len(own) > 1))) if stated is None and chosen is None else []
         if len(unknown):
             _many(report, "needs_time_zone", lines[unknown], [self.texts[i] for i in unknown[:EXAMPLES]], column=column)
         if stated is not None:
             report.add("zone_from_name", FILE, level="note", to=zone_name(stated))
-        usual = stated if stated is not None else chosen if chosen is not None else 0
+        usual = stated if stated is not None else chosen if chosen is not None else int(own[0]) if len(own) == 1 else 0
         minutes = chosen if chosen is not None else stated if stated is not None else int(own[0]) if len(own) == 1 else 0
         times = ordinals * DAY + seconds - np.where(offsets == NONE, usual, offsets) * 60
-        keep = np.flatnonzero(ordinals != -(10**7))
+        keep = np.flatnonzero(ordinals != NO_DAY)
         keep = keep[np.lexsort((times[keep], of[keep]))]
         middle, result = {site: place(list(spots)) for site, spots in self.spots.items()}, []
         for (site, logger, _), (number, low, high) in self.keys.items():
@@ -387,14 +439,81 @@ class _Table:
         return _join_depths(result), minutes
 
 
+    def _days(self, days, of, report, column):
+        """The day of every reading, NO_DAY where there is no such date. None, and reported, when a logger's dates can be read in more than one way."""
+        dates, day_of, groups = _Dates(days), np.array(self.days), {}
+        group = np.array([groups.setdefault(key[:2], len(groups)) for key in self.keys])[of]
+        orders = np.full(len(groups), 2)
+        if dates.open.any():
+            pairs, first = np.unique(group * len(days) + day_of, return_index=True)
+            starts, seen, unclear = np.searchsorted(pairs, np.arange(len(groups) + 1) * len(days)), {}, False
+            for at in range(len(groups)):
+                mine = np.arange(starts[at], starts[at + 1])
+                mine = mine[dates.open[pairs[mine] % len(days)]]
+                if not len(mine):
+                    continue
+                order, line = dates.order(pairs[mine] % len(days)), int(first[mine].min())
+                if order is None:
+                    unclear = True
+                    report.add("date_order", FILE, column=column, row=self.lines[line], value=self.texts[line])
+                else:
+                    orders[at] = order
+                    seen.setdefault(order, []).append((self.lines[line], self.texts[line], len(mine)))
+            if unclear:
+                return None
+            for order, found in seen.items():
+                for row, value, count in found:
+                    report.add("dates_read_as", FILE, level="note", column=column, to=", ".join(list(ORDERS)[one] for one in sorted(seen)), count=count, row=row, value=value)
+        return dates.read[orders[group], day_of]
+
+
+def _steady(one: Logger) -> tuple[float, float]:
+    """(how much of the steps are the usual one, how much of the time between first and last reading they fill), up to 1."""
+    steps = np.diff(one.times)
+    usual = max(float(np.median(steps)), 1.0) if len(steps) else 1.0
+    return float((np.abs(steps - usual) <= usual / 10).mean()) if len(steps) else 1.0, min(len(one.times) / ((one.times[-1] - one.times[0]) / usual + 1), 1.0)
+
+
+def _apart(parts: list[Logger]) -> bool:
+    """Whether the depths at a site are loggers of their own: most read at the same times, or each has its own regular interval while the others record.
+    A depth measured with each reading is neither: the readings of one logger only take turns between its depths."""
+    times, label = np.concatenate([p.times for p in parts]), np.repeat(np.arange(len(parts)), [len(p.times) for p in parts])
+    order = np.lexsort((label, times))
+    times, label = times[order], label[order]
+    starts = np.flatnonzero(np.append(True, times[1:] != times[:-1]))
+    together = np.repeat(np.minimum.reduceat(label, starts) != np.maximum.reduceat(label, starts), np.diff([*starts, len(times)]))
+    sizes, steady = [len(p.times) for p in parts], [_steady(p) for p in parts]
+    if together[label != int(np.argmax(sizes))].mean() >= 0.5:
+        long = [(n, regular) for n, (regular, _) in zip(sizes, steady) if n > 3]
+        return not long or 2 * sum(n for n, regular in long if regular >= 0.5) >= sum(n for n, _ in long)
+    if sum(n for n, (regular, full) in zip(sizes, steady) if n > 2 and regular >= 0.8 and full >= 0.8) < 0.8 * len(times):
+        return False
+    end = None
+    for one in sorted(parts, key=lambda p: p.times[0]):
+        if end is not None and end - one.times[0] > (one.times[-1] - one.times[0]) / 10:
+            return True
+        end = one.times[-1] if end is None else max(end, one.times[-1])
+    return False
+
+
+def _depths_apart(parts: list[Logger]) -> bool:
+    if len(parts) > MAX_DEPTHS:
+        return False
+    known = [p for p in parts if p.depths]
+    if len(known) > 1:
+        return _apart(known)
+    # Rows without a depth are the same logger's, unless they were read at the same times.
+    return bool(np.isin(*sorted((p.times for p in parts), key=len)).mean() >= 0.5)
+
+
 def _join_depths(loggers: list[Logger]) -> list[Logger]:
-    """Loggers in the order of their names. Where a site without logger names has too many depths, they are one logger's own measurements."""
+    """Loggers in the order of their names. Where a site without logger names has depths that are no loggers of their own, they are one logger's measurements."""
     groups: dict[tuple, list[Logger]] = {}
     for one in loggers:
         groups.setdefault((one.site, one.logger), []).append(one)
     result = []
     for (site, logger), parts in groups.items():
-        if len(parts) > MAX_DEPTHS:
+        if len(parts) > 1 and not _depths_apart(parts):
             times = np.concatenate([p.times for p in parts])
             order, depths = np.argsort(times, kind="stable"), [d for p in parts for d in p.depths]
             parts = [Logger(site, logger, [min(depths), max(depths)] if depths else [], parts[0].spot, times[order],
@@ -472,7 +591,7 @@ def check_loggers(files: dict, zone: str | None, units: dict | None, report, now
         **({"mean": round(float(values.mean()), 2), "min": round(float(values.min()), 2), "max": round(float(values.max()), 2)} if about["unit"] else {}),
         # Listed only where the person has to say it: a stated unit is one of the notes if it matters.
         **({} if about["stated"] else {"measurements": [{"name": "temperature", "column": about["column"][:60], "unit": about["unit"], "values": len(values), "stated": False,
-                                                "options": list(MEASUREMENTS["temperature"])}]}))
+                                                "options": list(UNITS)}]}))
     _list_sites(sites, {site: list(found) for site, found in spots.items()}, {site: list(found.values()) for site, found in spots.items()}, FILE, report)
 
 

@@ -4,8 +4,8 @@ The owner always comes from the verified sign-in. A dataset takes part only whil
 owner has switched chat on; both are checked again when its files are read, so switching it off or
 deleting it takes effect at once. Files are read only if the assistant looks something up in them.
 Sent to the model: the dataset's name, the described method, and the rows a lookup returns, with satellite temperatures if they were looked up. Not sent:
-who collected the data, the notes, and file names. Of a temperature logger only daily or monthly summaries are sent, never single readings. CTD values are sent in the unit the person's file
-states or the person chose, never converted; a logger's temperatures are in °C, converted only from a stated °F.
+who collected the data, the notes, and file names. Of a temperature logger only daily or monthly values are sent (mean, lowest, highest and number of readings); with one reading a day these are the readings. CTD values are sent in the unit the person's file
+states or the person chose, never converted; a logger's temperatures are in °C, converted only from a stated or chosen °F.
 """
 from __future__ import annotations
 

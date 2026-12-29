@@ -471,14 +471,18 @@ Built on 2026-12-29, not deployed. A dataset of kind `logger` holds one file, `t
 
 **The file.** Excel, CSV or TSV. Required: `site`, `time`, `temperature_c`. Optional: `logger_id`, `depth_m`, `lat`, `lon`.
 
-- *No site column:* the person types one name for the whole file. It is kept with the column choices, so it stays when the file is replaced.
+- *No site column:* the person types one name for the whole file. It stays when the file is replaced, unless the new file has a site column.
 - *HOBO's CSV export:* the title line, the row-number column and the event columns are recognised, the logger's serial number is taken from the
   temperature column's name, and event rows without a temperature are counted and left out. **No real file has been tried.** The reader follows public descriptions
   ([im-hobo](https://im-hobo.readthedocs.io/en/master/includeREADME.html), [LoggerReadR](https://rdrr.io/github/nicholas512/LoggerReadR/src/R/HOBO.R),
   [Conserv](https://support.conserv.io/knowledge/import-data-from-hobo)); no specification by the maker was found. Files separated by semicolons are refused with a message.
-- *Time zone:* one stated in a row or in the column's name is used. Otherwise the person chooses; it is never guessed.
-- *Fahrenheit:* converted only when the column's name says °F, and the page says so. A name without a unit has to be confirmed as °C.
-- *Dates like 06/01/24:* the order is used only if the file's own days settle it, and is shown. If not, the file is refused with a message.
+- *Time zone:* one stated in a row or in the column's name (`GMT+09:00`, `datetime_utc`) is used. Otherwise the person chooses; it is never guessed.
+- *Fahrenheit:* a column whose name says °F anywhere is always converted, also when the person picked the column. If the name says no unit, the person chooses °C or °F.
+  If most values are unusual for the sea in that unit (above 35 °C, or below 0 °C after converting), this is pointed out; nothing is converted by itself.
+- *Several temperature columns:* the person is asked which one is the water.
+- *Dates like 06/01/24:* the order is used only if a day above 12 settles it, for each logger by itself. Days that follow each other are no proof. If not settled, the file is refused with a message.
+- *Date order, conversion and time zone* are shown openly in the check, not in the closed list.
+- *Depths without a logger name* mean separate loggers only if they were read at the same times, or each at its own regular interval while the others were recording. Otherwise it is one logger whose depth was measured or changed.
 
 **Checks.** Pointed out, nothing is removed from the file:
 
@@ -495,11 +499,13 @@ These thresholds are choices, not taken from a standard. At most 200 loggers in 
 
 - The dataset's page has a summary, the map, and a chart of one logger at a time: daily mean and daily range, with a table of the same numbers. Days are counted in the zone the page states.
   Only daily values are sent, at most the last 4,000 days.
+- A day with fewer than half of the usual readings has an open dot in the chart, and the page says how many there are.
 - A site of the person's own eDNA data shows the logger temperatures of its sampling days, if a logger dataset in use has the same site name (but not more than 10 km away)
   or lies within 1 km. The page says which. Days are counted in UTC there, like the samples. At most 3 datasets and 10 loggers are read; the page says if there are more.
+  Their files are read again on each visit: three of 290,000 rows take about 3 s on a laptop.
 
-**Ask OCEAN.** One tool, `my_logger_temperature`: daily or monthly summaries by site and period, only for datasets switched on. No single readings, notes or names of observers
-are sent. There are no charts in the chat. No question has been put to the model and the evaluation set has no logger question yet.
+**Ask OCEAN.** One tool, `my_logger_temperature`: daily or monthly summaries by site and period, only for datasets switched on. No notes or names of observers
+are sent. The daily or monthly mean, lowest and highest are; with one reading a day these are the readings, and the page says so. There are no charts in the chat. No question has been put to the model and the evaluation set has no logger question yet.
 
 **Going back to generation 141.** Tried on 2026-12-29 with its code (`15159972`) and a database holding logger datasets:
 

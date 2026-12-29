@@ -184,6 +184,7 @@ const ORDERS_JA: Record<string, string> = { "month/day/year": "月/日/年", "da
 const n = (count: number, one: string, many: string) => count === 1 ? one : many.replace("#", count.toLocaleString("en"));
 /** One problem from the check, in plain words. An unknown code still says something useful. */
 export function problemText(problem: Problem, locale: Locale): string {
+  const orders = (problem.to ?? "").split(", ");
   const { code, count, column = "" } = problem, to = measurementName(problem.to ?? "", locale), c = count.toLocaleString("en"), field = fieldName(problem.to ?? "", locale, problem.file), logger = problem.file === "temperatures";
   const rows = n(count, "1 row", "# rows");
   const text: Record<string, [string, string]> = {
@@ -235,6 +236,8 @@ export function problemText(problem: Problem, locale: Locale): string {
     two_depths: [`There is more than one depth column. “${column}” is used as the depth of each reading. If that's wrong, remove the other one and try again.`, `水深の列が複数あります。「${column}」を各測定値の水深として使用します。誤りの場合は、不要な列を削除してやり直してください。`],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
     needs_unit: [`Choose the unit of “${column}”.`, `「${column}」の単位を選んでください。`],
+    which_temperature: [`This file has ${count} temperature columns: ${problem.to}. Choose the one with the water temperature under Columns.`, `このファイルには温度の列が${count}つあります：${problem.to}。「列の対応」で水温の列を選んでください。`],
+    unit_may_be_wrong: [`Most values of “${column}” are unusual for the sea in ${problem.to}. Check the unit.`, `「${column}」の値の多くは、${problem.to}の海水温としては不自然です。単位を確認してください。`],
     unknown_unit: [`The unit in “${column}” isn't one OCEAN knows, so this column isn't used.`, `「${column}」の単位に対応していないため、この列は使用されません。`],
     no_measurements: ["No column holds a measurement OCEAN knows, such as temperature_c or salinity_psu.", "temperature_c や salinity_psu など、OCEANが対応する測定項目の列がありません。"],
     empty_column: [`The column “${column}” has no values.`, `「${column}」列に値がありません。`],
@@ -267,10 +270,11 @@ export function problemText(problem: Problem, locale: Locale): string {
     event_rows: [`${rows} that only note an event of the logger, such as “Stopped”. Left out.`, `ロガーの動作（「Stopped」など）だけを記録した行：${c}行。使用しません。`],
     site_for_all: [`Every reading is counted at the site you named: ${problem.to}.`, `すべての記録を、入力した地点「${problem.to}」のものとします。`],
     logger_from_name: [`The logger's serial number, ${problem.to}, was taken from the column name.`, `ロガーのシリアル番号（${problem.to}）を列名から読み取りました。`],
-    converted_fahrenheit: ["The column name says °F, so the temperatures were converted to °C. Your file isn't changed.", "列名に°Fとあるため、水温を°Cに換算しました。ファイルは変更されません。"],
+    converted_fahrenheit: ["Temperatures were converted from °F to °C. Your file isn't changed.", "水温を°Fから°Cに換算しました。ファイルは変更されません。"],
     zone_from_name: [`Times are read in the time zone the column name states: ${problem.to}. The time zone you choose only decides where a day begins.`, `時刻を、列名に記載されたタイムゾーン（${problem.to}）で読み取りました。選んだタイムゾーンは、日付の区切りにのみ使用します。`],
-    dates_read_as: [`Dates were read as ${problem.to}, the only order in which the days of this file follow each other. Check the first and last date.`, `日付を「${ORDERS_JA[problem.to ?? ""] ?? problem.to}」の順で読み取りました（日が連続する唯一の順序です）。最初と最後の日付を確認してください。`],
-    date_order: ["It isn't clear which number in the dates is the day and which is the month. Write dates like 2024-06-01 09:30.", "日付のどの数字が月で、どれが日かわかりません。2024-06-01 09:30 のように書いてください。"],
+    dates_read_as: orders.length > 1 ? [`Dates were read in different orders for different loggers: ${orders.join(" and ")}. Check the first and last date of each.`, `日付の順序はロガーごとに異なります（${orders.map(o => ORDERS_JA[o] ?? o).join("と")}）。各ロガーの最初と最後の日付を確認してください。`]
+      : [`Dates were read as ${problem.to}. Check the first and last date.`, `日付を「${ORDERS_JA[problem.to ?? ""] ?? problem.to}」の順で読み取りました。最初と最後の日付を確認してください。`],
+    date_order: ["The dates of a logger can be read in more than one order of day, month and year. Write dates like 2024-06-01 09:30.", "日付の年・月・日の順序が2通り以上に読み取れるロガーがあります。2024-06-01 09:30 のように書いてください。"],
     read_as_midnight: [`${rows} with a date only, read as 00:00 like Excel writes it.`, `日付のみのため、Excelの表記にならい00:00として読み取った行：${c}行`],
     duplicate_time: [`${rows} repeating a time of the same logger. All are kept. If they are from different loggers, add a logger_id column.`, `同じロガーで日時が重複している行：${c}行。すべて残します。別のロガーの記録の場合は、logger_id列を加えてください。`],
     time_gap: [`${n(count, "1 gap", "# gaps")} in the records, much longer than the usual time between readings.`, `記録の途切れ：${c}か所。通常の記録間隔より大幅に長い空白です。`],

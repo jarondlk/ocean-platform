@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 import math
+import re
 
 import pandas as pd
 
@@ -182,7 +183,9 @@ def _named(names, wanted: str, word: str) -> tuple[str | None, dict]:
     same = {name: _same(name) for name in names}
     found = [n for n, s in same.items() if s == _same(wanted)] or [n for n, s in same.items() if _same(wanted) in s]
     if len(found) != 1:
-        return None, {"error": f"Several of your {word}s match; name one." if found else f"No {word} of yours matches.", f"your_{word}s": sorted(found or same)[:30]}
+        names = sorted(found or same)
+        return None, {"error": f"Several of your {word}s match; name one." if found else f"No {word} of yours matches.", f"your_{word}s": names[:30],
+                      **({"not_shown": {f"your_{word}s": len(names) - 30, "note": f"your_{word}s: only the first 30 names by alphabet are listed."}} if len(names) > 30 else {})}
     return found[0], {word: found[0]}
 
 
@@ -328,6 +331,7 @@ class OwnTools:
         return {"type": "temperature loggers", "loggers": len(found), "sites": len({one["site"] for one in found}), "first": min(one["first"] for one in found),
                 "last": max(one["last"] for one in found), "unit": "°C", "days_counted_in": d.logger.zone,
                 "each_logger": [{**Loggers.about(one), **{k: one[k] for k in ("lat", "lon", "first", "last", "readings", "mean", "min", "max")}} for one in found[:30]],
+                **({"not_shown": {"each_logger": len(found) - 30, "note": "each_logger: only the first 30 loggers by site are listed."}} if len(found) > 30 else {}),
                 "method_as_described_by_the_person": d.method or None}
 
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
@@ -535,6 +539,8 @@ class OwnTools:
         """Water temperature in °C from the person's own temperature loggers, for a site and period, by month or day: mean, lowest and highest reading. Each logger is listed apart."""
         by = "day" if group_by == "day" else "month"
         since, until = (str(pd.Timestamp(day).date()) if day else None for day in (date_from, date_to))
+        if part := re.fullmatch(r"\s*(\d{4})(?:-(\d{1,2}))?\s*", date_to or ""):  # "until June" and "until 2024" include all of it
+            until = str((pd.Timestamp(f"{part[1]}-{part[2] or 12}-01") + pd.offsets.MonthEnd(0)).date())
         asked = min(max(len(self._picked(dataset, "logger")[0]), 1), MAX_DATASETS_SHOWN)
 
         def work(d):

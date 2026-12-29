@@ -80,6 +80,21 @@ def test_a_long_answer_is_cut_short_and_says_so(client, factory, ocean):  # noqa
     assert "not_shown" not in only(mine.my_logger_temperature())
 
 
+def test_until_a_month_includes_all_of_it(client, factory, ocean):  # noqa: F811
+    _, mine = own(client, factory, ocean, series(24 * 40))
+    assert only(mine.my_logger_temperature(date_to="2024-06"))["loggers"][0]["last"] == "2024-06-30"
+    assert only(mine.my_logger_temperature(date_to="2024"))["loggers"][0]["last"] == "2024-07-10"
+    assert only(mine.my_logger_temperature(date_to="2024-06-02"))["loggers"][0]["last"] == "2024-06-02"
+
+
+def test_lists_that_are_cut_say_so(client, factory, ocean):  # noqa: F811
+    _, mine = own(client, factory, ocean, "site,time,temperature_c\n" + "".join(f"P{i:02},2024-06-01 10:00,16\n" for i in range(40)))
+    row = only(mine.my_datasets())
+    assert len(row["each_logger"]) == 30 and row["loggers"] == 40 and row["not_shown"]["each_logger"] == 10
+    names = only(mine.my_logger_temperature(site="nowhere"))
+    assert len(names["your_sites"]) == 30 and names["not_shown"]["your_sites"] == 10
+
+
 def test_other_kinds_are_told_apart(client, factory, ocean):  # noqa: F811
     _, mine = own(client, factory, ocean, name="Bay loggers")
     both = OwnTools([*mine.datasets, edna_dataset()], ocean)

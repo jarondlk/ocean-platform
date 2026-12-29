@@ -34,8 +34,8 @@ export function SiteName({ report, locale, busy, onColumns }: { report: Report; 
 }
 
 const DAY = 86400e3, H = 240, L = 34, R = 10, T = 10, B = 22;
-/** The daily mean as a line and the daily range as a band. Days without readings are gaps. `step`: the usual days between two readings. */
-export function DailyChart({ daily, name, step = 1, locale }: { daily: Daily; name: string; step?: number; locale: Locale }) {
+/** The daily mean as a line and the daily range as a band. Days without readings are gaps. `step`: the usual days between two readings; `full`: the readings of a whole day. A day with fewer than half of them has an open dot. */
+export function DailyChart({ daily, name, step = 1, full = 1, locale }: { daily: Daily; name: string; step?: number; full?: number; locale: Locale }) {
   const [W, ref] = useWidth(280, 860, 360), [at, setAt] = useState<number | null>(null);
   const times = daily.date.map(d => Date.parse(d)), t0 = times[0], t1 = times.at(-1)!, span = Math.max(DAY, t1 - t0);
   const low = Math.min(...daily.min), high = Math.max(...daily.max), down = ticks(low, high, 5);
@@ -48,7 +48,7 @@ export function DailyChart({ daily, name, step = 1, locale }: { daily: Daily; na
     let near = 0; times.forEach((other, i) => { if (Math.abs(other - t) < Math.abs(times[near] - t)) near = i; });
     setAt(near);
   };
-  const ends = axisEnds(t0, t1, locale), few = times.length <= 60;
+  const ends = axisEnds(t0, t1, locale), few = times.length <= 60, part = (i: number) => daily.readings[i] * 2 < full;
   return <figure className="md-profile md-daily" ref={ref}><figcaption><span className="md-daily-keys"><i className="md-key-mean" aria-hidden="true" />{say(locale, "Daily mean", "日平均")}<i className="md-key-range" aria-hidden="true" />{say(locale, "Lowest to highest of the day", "日最低～日最高")}</span>
     <span aria-hidden="true">{at === null ? "\u00a0" : `${daily.date[at]} · ${daily.mean[at].toFixed(1)} °C (${daily.min[at].toFixed(1)} – ${daily.max[at].toFixed(1)})`}</span></figcaption>
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={say(locale, `Daily water temperature at ${name}, ${daily.date[0]} to ${daily.date.at(-1)}: ${low.toFixed(1)} to ${high.toFixed(1)} °C`, `${name}の日ごとの水温、${daily.date[0]}～${daily.date.at(-1)}：${low.toFixed(1)}～${high.toFixed(1)} °C`)}
@@ -58,7 +58,7 @@ export function DailyChart({ daily, name, step = 1, locale }: { daily: Daily; na
       {runs.map(run => run.length > 1 ? <polygon key={run[0]} className="md-range" points={[...line(run, daily.max), ...line(run, daily.min).reverse()].join(" ")} />
         : <line key={run[0]} className="md-range-one" x1={x(times[run[0]])} x2={x(times[run[0]])} y1={y(daily.max[run[0]])} y2={y(daily.min[run[0]])} />)}
       {runs.filter(run => run.length > 1).map(run => <polyline key={run[0]} points={line(run, daily.mean).join(" ")} />)}
-      {times.map((t, i) => few || runs.some(run => run.length === 1 && run[0] === i) ? <circle key={i} cx={x(t)} cy={y(daily.mean[i])} r={few ? 2.5 : 1.5} /> : null)}
+      {times.map((t, i) => few || part(i) || runs.some(run => run.length === 1 && run[0] === i) ? <circle key={i} className={part(i) ? "is-part" : undefined} cx={x(t)} cy={y(daily.mean[i])} r={few || part(i) ? 2.5 : 1.5} /> : null)}
       {at !== null && <><line className="md-at" x1={x(times[at])} x2={x(times[at])} y1={T} y2={H - B} /><circle className="md-at-dot" cx={x(times[at])} cy={y(daily.mean[at])} r={4.5} /></>}
     </svg></figure>;
 }
@@ -66,11 +66,13 @@ export function DailyChart({ daily, name, step = 1, locale }: { daily: Daily; na
 /** One logger: its days as a chart, and the same numbers as a table. */
 export function LoggerView({ data, locale }: { data: Loggers; locale: Locale }) {
   const [open, setOpen] = useState(false), { chosen, daily } = data, title = say(locale, "Numbers of each day", "日ごとの数値");
+  const full = chosen.interval ? 86400 / chosen.interval : 1, partial = daily.readings.filter(n => n * 2 < full).length;
   return <>
     <h3 className="md-cast-name" aria-live="polite">{fullName(chosen)}</h3>
     <p className="md-muted">{say(locale, `Days are counted in ${data.zone}. Values the sea can't have are left out.`, `日付は${data.zone}で数えます。海ではありえない値は除いています。`)}
       {data.days > daily.date.length && say(locale, ` The last ${count(daily.date.length)} of ${count(data.days)} days are shown.`, ` ${count(data.days)}日のうち、最後の${count(daily.date.length)}日を表示しています。`)}</p>
-    <DailyChart daily={daily} name={fullName(chosen)} step={Math.max(1, Math.ceil((chosen.interval ?? 0) / 86400 * 1.5))} locale={locale} />
+    {partial > 0 && <p className="md-muted">{say(locale, `${partial === 1 ? "1 day has" : `${count(partial)} days have`} fewer than half of the usual readings: open dots. Their mean may not stand for the whole day.`, `記録数が通常の半分未満の日が${count(partial)}日あります（白抜きの点）。その日の平均は、1日全体を表さない場合があります。`)}</p>}
+    <DailyChart full={full} daily={daily} name={fullName(chosen)} step={Math.max(1, Math.ceil((chosen.interval ?? 0) / 86400 * 1.5))} locale={locale} />
     <details onToggle={(event) => setOpen(event.currentTarget.open)}><summary>{title}</summary>
       {open && <div className="md-table" tabIndex={0} role="region" aria-label={title}><table><thead><tr>{[say(locale, "Day", "日付"), say(locale, "Mean (°C)", "平均（°C）"), say(locale, "Lowest", "最低"), say(locale, "Highest", "最高"), say(locale, "Readings", "記録数")].map(head => <th key={head} scope="col">{head}</th>)}</tr></thead>
         <tbody>{daily.date.map((date, i) => <tr key={date}><th scope="row">{date}</th><td>{daily.mean[i].toFixed(2)}</td><td>{daily.min[i].toFixed(2)}</td><td>{daily.max[i].toFixed(2)}</td><td>{count(daily.readings[i])}</td></tr>)}</tbody></table></div>}</details>

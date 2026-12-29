@@ -82,7 +82,7 @@ from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
 from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable, is_made
-from api.user_data_loggers import MAX_DAYS, beside, overview, read as read_loggers, zone_name
+from api.user_data_loggers import MAX_DAYS, UNITS as LOGGER_UNITS, beside, has_site, overview, read as read_loggers, zone_name
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
@@ -150,7 +150,7 @@ class Satellite(DatasetId):
 
 
 def _known_units(units):
-    if units is not None and any(name not in MEASUREMENTS or unit is not None and unit not in MEASUREMENTS[name] for name, unit in units.items()):
+    if units is not None and any(name not in MEASUREMENTS or unit is not None and unit not in MEASUREMENTS[name] and (name, unit) != ("temperature", "°F") for name, unit in units.items()):
         raise ValueError("Unknown unit")
     return units
 
@@ -400,6 +400,22 @@ def _answer(session, row, user_id):
     return {"dataset": {**_view(row, files), "replacement": waiting, "also_in": _also_in(session, row, files)}}
 
 
+def _units_fit(kind, units) -> bool:
+    """°F is only for loggers, whose temperatures are converted. CTD values stay as they are."""
+    return kind != "edna" and all(unit is None or unit in MEASUREMENTS[name] or kind == "logger" and unit in LOGGER_UNITS for name, unit in units.items())
+
+
+def _forget_site(row, content, replace):
+    """A site's name typed for a file without a column for it is not for a new file that has one."""
+    details = json.loads(row.details_json)
+    choices = details.get(CHOICES) or {}
+    if replace:
+        choices = details.get(WAITING_CHOICES, choices)
+    chosen = choices.get("temperatures", {})
+    if (chosen.get("site") or "").startswith("=") and has_site(content, chosen):
+        row.details_json = _dump({**details, WAITING_CHOICES if replace else CHOICES: _with_columns(choices, {"temperatures": {"site": None}})})
+
+
 def _with_units(units, change) -> dict:
     return {name: unit for name, unit in {**(units or {}), **change}.items() if unit is not None}
 
@@ -549,6 +565,9 @@ async def upload_file(request: Request):
             stored.filename, stored.size_bytes, stored.uploaded_at = filename, len(part), now
             stored.sha256, stored.content_gzip = hashlib.sha256(part).hexdigest(), gzip.compress(part, 6, mtime=0)
         session.flush()
+        if body.role == "temperatures":
+            _forget_site(row, content, body.replace)
+            details = json.loads(row.details_json)
         if not body.replace:
             row.updated_at = now
             _recheck(session, row, _contents(session, row))
@@ -616,6 +635,8 @@ async def replace_files(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None or row.status == "draft":
             return _error(*NOT_FOUND)
+        if body.units and not _units_fit(row.kind, body.units):
+            return _error(422, "invalid_request", "This type of dataset has no such setting")
         waiting = _replacement(session, row, _files(session, user_id, body.id))
         if waiting is None:  # used or cancelled in another tab: the answer shows how it is now
             return _answer(session, row, user_id)
@@ -664,7 +685,7 @@ async def update_dataset(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
-        if row.kind != "edna" and body.names or row.kind == "edna" and body.units or body.columns and not set(body.columns) <= set(KINDS[row.kind]):
+        if row.kind != "edna" and body.names or body.units and not _units_fit(row.kind, body.units) or body.columns and not set(body.columns) <= set(KINDS[row.kind]):
             return _error(422, "invalid_request", "This type of dataset has no such setting")
         if body.token is not None and row.status == "draft":
             details = json.loads(row.details_json)
