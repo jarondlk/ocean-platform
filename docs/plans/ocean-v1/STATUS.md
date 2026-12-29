@@ -1,6 +1,6 @@
 # OCEAN v1 — current status
 
-As of **2026-12-29 JST**. This page is kept short and replaced, not appended: when a
+As of **2026-12-30 JST**. This page is kept short and replaced, not appended: when a
 release is recorded, the row it replaces moves unchanged to [STATUS_HISTORY.md](STATUS_HISTORY.md).
 How to release, go back, read logs and restore the database: **[docs/RUNBOOK.md](../../RUNBOOK.md)**.
 Open work and owners: [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
@@ -9,9 +9,11 @@ Open work and owners: [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 | Part | State |
 |---|---|
-| Site | `https://oceaninfobio.com`, Google sign-in, invite-only. Generation 141, code on `main` at `15159972` (PR #268). `beta.oceaninfobio.com` and `www.` answer 301 to the same path on `oceaninfobio.com`. The legacy site runs at `https://legacy.oceaninfobio.com` (release `v0.7.8-legacy`, language-model features off) |
-| Wider file checks, error pages, accessibility, faster start | Since Dec 29 (generation 141, revision `ocean-v1-beta-serving-recheck-a475ed7`): frontend `frontend@sha256:f9d9a272…` and API `snapshot-api@sha256:68ff00c2…`, the digests on dev (generation 51); `main` at `15159972`. PRs #263 to #267, released with #268: more ways of writing dates, times, names and depths are read, and what can't be read is reported; clearer sign-in, error and not-found pages; limits on request size; keyboard and screen-reader improvements. The service's startup checks run more often and startup CPU boost is on ([details](../../../deploy/gcp-v1/OPERATIONS.md#starting-for-the-first-visitor)). Checked signed in on dev and live with invented files, since deleted; no errors logged. Not tested: a real screen reader, and an ANEMONE folder on dev or live after #267. Way back: route to generation 140 (`ocean-v1-beta-serving-ctdkeep-d6abd45`), which checks saved datasets again by its own rules, so some files read since may show problems there. |
-| Dev environment | `https://dev.oceaninfobio.com`, service `ocean-v1-dev-serving`, generation 51, the same images as live; revision name not recorded. Own database and accounts. [How it works](../../../deploy/gcp-v1/dev-environment/README.md) |
+| Site | `https://oceaninfobio.com`, Google sign-in, invite-only. Generation 144, code on `main` at `84e835ab` (PR #286). `beta.oceaninfobio.com` and `www.` answer 301 to the same path on `oceaninfobio.com`. The legacy site runs at `https://legacy.oceaninfobio.com` (release `v0.7.8-legacy`, language-model features off) |
+| Unknown species names in Ask OCEAN | Since Dec 30 (generation 144, revision `ocean-v1-beta-serving-names-10f1892`): frontend `frontend@sha256:292ff00e…` (as in 143) and API `snapshot-api@sha256:1ee25a2b…`; `main` at `84e835ab`. PR #285, released with #286: when no taxon has the name asked about, the answer says so instead of counting zero. Two chat questions were right on dev; none was asked on live. Way back: generation 143 |
+| Temperature loggers in My data | Since Dec 30 (generation 143, revision `ocean-v1-beta-serving-loggers-dc44d40`): frontend `frontend@sha256:292ff00e…` and API `snapshot-api@sha256:480e9037…`, the digests on dev (generation 54); `main` at `4a1b9139`. PR #279, released with #284. Checked signed in with an invented file, since deleted. Not tested with a real logger file. Way back: generation 142; there, logger datasets stay stored but can't be opened or deleted on the website |
+| Corrected lookups, current packages | Dec 30 (generation 142, revision `ocean-v1-beta-serving-numbers-64dd9b2`): frontend `frontend@sha256:b9643293…` and API `snapshot-api@sha256:1ae8da29…`. PRs #275 to #278 and #280, released with #281. 32 varied chat questions checked against the tables on live |
+| Dev environment | `https://dev.oceaninfobio.com`, service `ocean-v1-dev-serving`, generation 55, the same images as live. Own database and accounts. [How it works](../../../deploy/gcp-v1/dev-environment/README.md) |
 | Database | `ocean_v1_beta` (live) and `ocean_v1_dev` on instance `ocean-v1-beta-sql`, both at `20261223_0024`. Versions up to generation 119 can't start on it |
 | Limits | 50 questions per person and 300 for the site per day; 6 per person per minute |
 | System evaluation | Job `ocean-v1-beta-evaluation`, run on request only (owner decision, Dec 3); each run is billed. The latest result shows at `/admin#evaluation` |
@@ -23,7 +25,7 @@ Open work and owners: [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 - Ask questions about eDNA samples, fish detected, places, satellite SST and CTD in English or Japanese, with follow-ups.
 - Browse the catalogue by collection, folder, search and filters.
 - Open a page for each eDNA site, taxon and CTD station, and compare two sites or two taxa.
-- Researchers and administrators: add their own eDNA and CTD files under My data, see them beside OCEAN's, look up satellite temperatures for them and, if they allow it, ask about them in the chat ([plan and limits](MY_DATA_PLAN.md)).
+- Researchers and administrators: add their own eDNA, CTD and temperature-logger files under My data, see them beside OCEAN's, look up satellite temperatures for them and, if they allow it, ask about them in the chat ([plan and limits](MY_DATA_PLAN.md)).
 - Keep many chats with rename, archive and delete; they are saved to the account and appear on any device.
 - Report a problem by email from the app menu or the About page.
 - Administrators: manage people and see the system evaluation at `/admin`.
@@ -31,7 +33,7 @@ Open work and owners: [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 ## What does not work yet
 
 - AI answers are not scientifically reviewed, and the site says so. The data itself counts as internally reviewed (owner decision Dec 23; no reviewer or date recorded).
-- CTD (2024-01 to 2026-11) and eDNA (2017-12 to 2023-12) do not overlap in time.
+- CTD (2024-01 to 2026-11) and eDNA (2017-12 to 2023-09; negative controls to 2023-12) do not overlap in time.
 - Most answers take 5–15 s (median about 8 s, 95th percentile about 23 s in the latest cloud evaluation); multi-lookup comparisons take longer.
 - The first eDNA dataset page on a new instance takes about 12 s (its data is decoded on first use).
 

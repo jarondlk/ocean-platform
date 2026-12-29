@@ -36,6 +36,7 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   my_sst_summary: ["Summarized satellite temperature at your samples", "自分の試料の衛星海面水温を集計"],
   compare_my_samples_by_sst: ["Compared your samples from warmer and cooler water", "自分の試料を高水温・低水温で比較"],
   compare_my_site: ["Compared your site with OCEAN's nearby", "自分の地点を近くのOCEANの地点と比較"],
+  my_logger_temperature: ["Summarized your loggers' temperatures", "自分のロガーの水温を集計"],
   my_casts: ["Listed your CTD casts", "自分のCTD観測を一覧"], my_ctd_profiles: ["Summarized your CTD measurements", "自分のCTD測定値を集計"],
 };
 export const EXAMPLES: readonly (readonly [string, string])[] = [
@@ -46,6 +47,7 @@ export const EXAMPLES: readonly (readonly [string, string])[] = [
   ["Can eDNA read counts tell us how many fish were present?", "環境DNAのリード数から魚の数はわかりますか？"],
 ];
 const LIMIT_REACHED = ["The daily question limit has been reached. Please try again tomorrow.", "本日の質問数の上限に達しました。明日もう一度お試しください。"] as const;
+const TOO_FAST = ["Too many questions in a short time. Please wait a minute and try again.", "短時間に質問が集中しています。1分ほど待ってからもう一度お試しください。"] as const;
 /** "Looking at the data… · about 6 s left", refreshed every second. */
 function Thinking({ locale, estimate }: { locale: Locale; estimate: Estimate | null }) {
   const [now, setNow] = useState(() => Date.now());
@@ -278,7 +280,9 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
         body: JSON.stringify({ messages: [...prior, { role: "user", text: question.slice(0, 8000) }], locale }) });
       if (response.status === 401 || response.status === 403) { onAccessLost?.(); throw new Error("access"); }
       if (response.status === 429) {
-        update(chatId, last => ({ ...last, status: "error", text: say(locale, LIMIT_REACHED[0], LIMIT_REACHED[1]) }));
+        const refused = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+        const [english, japanese] = refused?.error?.code === "daily_limit" ? LIMIT_REACHED : TOO_FAST;
+        update(chatId, last => ({ ...last, status: "error", text: say(locale, english, japanese) }));
         return;
       }
       if (!response.ok || !response.body) throw new Error("unavailable");

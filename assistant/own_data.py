@@ -4,7 +4,7 @@ One `OwnTools` is made per question, for one person, and thrown away afterwards;
 shared or cached between people. The caller (api/user_data_chat.py) decides which datasets belong
 to the person and reads them. Counting is done by the same code as for OCEAN's data, so the rules
 are the same, but every result is labelled with the dataset it came from, and datasets are never
-added to each other or to OCEAN's numbers. eDNA and CTD datasets have their own lookups, and only
+added to each other or to OCEAN's numbers. eDNA, CTD and temperature logger datasets have their own lookups, and only
 those for the kinds of data the person switched on are offered to the model.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pandas as pd
 
 from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
-from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _listed, _records
+from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _listed, _records, last_day
 
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
@@ -42,6 +42,8 @@ SST_LIMITS = [
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
 ]
+NAME_MISSING = ("No detection in this dataset has this name, in any sample. Say so instead of a bare zero: it wasn't detected, or the file writes it differently "
+                "(another spelling, or a common instead of a scientific name).")
 COMPARE_COUNTING = ("Counted the same way on both sides, with a taxon and without: a name counts every detection with it or inside it, "
                     "so a genus or family includes the species in it, and one detection can count under several names.")
 CTD_LIMITS = [
@@ -50,6 +52,12 @@ CTD_LIMITS = [
     "A mean covers every depth, station and cast in its group, so groups measured at other depths or stations are not directly comparable.",
     "A difference between these casts and OCEAN's may come from the instrument and its calibration, the depth, the season or the place, so it is not proof of a real difference.",
 ]
+LOGGER_LIMITS = [
+    "These are the person's own files as uploaded. OCEAN has not reviewed them.",
+    "Values the sea can't have are left out. All others are included, also from days when a logger may have been out of the water, such as when it was set out or taken in.",
+    "Each logger is one point at one depth, so it does not show how warm the water is elsewhere at the site.",
+]
+LOGGER_GROUPS, LOGGERS_SHOWN = 150, 20  # days or months in one answer, shared between the datasets and loggers asked about
 # The person's measurements under the names and units of OCEAN's ctd_profiles.
 OCEAN_VARIABLES = {"temperature": "temperature_c", "salinity": "salinity", "oxygen": "do_mg_l", "oxygen_saturation": "do_percent", "chlorophyll": "chl_a",
                    "turbidity": "turbidity", "density": "density", "sigma_t": "sigma_t", "ph": "pH"}
@@ -102,6 +110,18 @@ class Casts:
         return [{"variable": name, "unit": unit or "no unit"} for name, unit in self.units.items()]
 
 
+class Loggers:
+    """One temperature logger dataset. `daily` gives the days of one of `loggers`, by its position, counted in the time zone `zone`."""
+
+    def __init__(self, loggers: list[dict], daily: Callable[[int], dict], zone: str):
+        self.loggers, self.daily, self.zone = loggers, daily, zone
+
+    @staticmethod
+    def about(one: dict) -> dict:
+        low, high = one["depths"] or (None, None)
+        return {"site": one["site"], "logger": one["logger"] or None, "depth_m": low if low == high else f"{low:g}-{high:g}"}
+
+
 def _same(text: str) -> str:
     """A site name for comparing: letter case and the kind or number of spaces don't matter."""
     return " ".join(str(text).split()).casefold()
@@ -126,13 +146,16 @@ class _Counts(Tools):
         # The name as the person wrote it finds the same rows as OCEAN's name for it.
         return Tools._taxon_mask(frame, taxon) | (frame.written.str.lower() == taxon.strip().lower())
 
+    def _name_known(self, taxon) -> bool:
+        return True  # counted as zero, with NAME_MISSING beside it
+
 
 @dataclass
 class OwnDataset:
     id: str
     name: str
     method: str
-    load: Callable[[], Frames | Casts]
+    load: Callable[[], Frames | Casts | Loggers]
     kind: str = "edna"
     satellite: bool = False  # whether satellite temperatures were found for any of its samples
 
@@ -142,6 +165,10 @@ class OwnDataset:
 
     @cached_property
     def ctd(self) -> Casts:
+        return self.load()
+
+    @cached_property
+    def logger(self) -> Loggers:
         return self.load()
 
     @property
@@ -162,20 +189,28 @@ def _km(lat, lon, lats, lons):
     return [one(a, b) for a, b in zip(lats, lons)]
 
 
+def _named(names, wanted: str, word: str) -> tuple[str | None, dict]:
+    """The one of the person's stations or sites meant, and what to tell the model: which was used, or why there is none."""
+    same = {name: _same(name) for name in names}
+    found = [n for n, s in same.items() if s == _same(wanted)] or [n for n, s in same.items() if _same(wanted) in s]
+    if len(found) != 1:
+        return None, _listed({"error": f"Several of your {word}s match; name one." if found else f"No {word} of yours matches."},
+                             f"your_{word}s", sorted(found or same), 30, "the first 30 names by alphabet")
+    return found[0], {word: found[0]}
+
+
 def _at(frame: pd.DataFrame, station: str | None, date_from: str | None, date_to: str | None) -> tuple[pd.DataFrame, dict]:
     """The rows of one station and period, and what to tell the model: which station was used, or why there is none."""
     told = {}
     if station:
-        names = {name: _same(name) for name in frame.station.unique()}
-        found = [n for n, same in names.items() if same == _same(station)] or [n for n, same in names.items() if _same(station) in same]
-        if len(found) != 1:
-            return frame[:0], {"error": "Several of your stations match; name one." if found else "No station of yours matches.",
-                               "your_stations": sorted(found or names)[:30]}
-        frame, told = frame[frame.station == found[0]], {"station": found[0]}
+        found, told = _named(frame.station.unique(), station, "station")
+        if found is None:
+            return frame[:0], told
+        frame = frame[frame.station == found]
     if date_from:
         frame = frame[frame.date >= pd.Timestamp(date_from)]
     if date_to:
-        frame = frame[frame.date <= pd.Timestamp(date_to)]
+        frame = frame[frame.date <= last_day(date_to)]
     return frame, told
 
 
@@ -215,13 +250,14 @@ def _by_depth(groups: pd.DataFrame) -> dict:
 class OwnTools:
     def __init__(self, datasets: list[OwnDataset], ocean: Tools):
         self.datasets, self.ocean = datasets, ocean
-        self.edna, self.ctd = (sum(d.kind == kind for d in datasets) for kind in ("edna", "ctd"))
+        self.edna, self.ctd, self.logger = (sum(d.kind == kind for d in datasets) for kind in ("edna", "ctd", "logger"))
         self.satellite = any(d.satellite for d in datasets)
-        names = ("my_datasets", *(EDNA_TOOLS if self.edna else ()), *(SST_TOOLS if self.satellite else ()), *(CTD_TOOLS if self.ctd else ()))
+        names = ("my_datasets", *(EDNA_TOOLS if self.edna else ()), *(SST_TOOLS if self.satellite else ()), *(CTD_TOOLS if self.ctd else ()), *(LOGGER_TOOLS if self.logger else ()))
         self.functions = {name: getattr(self, name) for name in names}
         # What the model is told a lookup does, where its docstring speaks of eDNA only.
         self.descriptions = {"my_datasets": "The person's own datasets switched on for this chat, each with its type. eDNA: samples, dates, sites with coordinates, "
-                                            "taxa and method. CTD: casts, dates, stations, depths, measurements with their units, and method."} if self.ctd else {}
+                                            "taxa and method. CTD: casts, dates, stations, depths, measurements with their units, and method."
+                                            + (" Temperature loggers: sites, loggers, dates, depths, range and average, and method." if self.logger else "")} if self.ctd or self.logger else {}
 
     # -- helpers ---------------------------------------------------------
     def _picked(self, dataset: str | None, kind: str | None) -> tuple[list[OwnDataset], dict | None]:
@@ -235,9 +271,10 @@ class OwnTools:
             return [d for d in among if d.name.casefold() == wanted] or [d for d in among if wanted in d.name.casefold()]
         if found := named(fitting):
             return found, None
-        other = {"edna": "This dataset holds CTD casts, not eDNA samples. Use my_casts or my_ctd_profiles.",
-                 "ctd": "This dataset holds eDNA samples, not CTD casts. Use my_samples or my_detection_frequency."}
-        return [], {"error": other[kind] if kind and named(self.datasets) else "No dataset with this name is switched on for chat.",
+        holds = {"edna": ("eDNA samples", "my_samples or my_detection_frequency"), "ctd": ("CTD casts", "my_casts or my_ctd_profiles"),
+                 "logger": ("temperature logger data", "my_logger_temperature")}
+        other = named(self.datasets) if kind else []
+        return [], {"error": f"This dataset holds {holds[other[0].kind][0]}, not {holds[kind][0]}. Use {holds[other[0].kind][1]}." if other else "No dataset with this name is switched on for chat.",
                     "datasets_available": [d.name for d in fitting]}
 
     def _each(self, dataset: str | None, work, limits=OWN_LIMITS, kind: str | None = "edna") -> dict:
@@ -271,12 +308,21 @@ class OwnTools:
         result["notes"] = [n.replace("ANEMONE site names", "the dataset's own site names") for n in result.get("notes", [])]
         return result
 
+    @staticmethod
+    def _unnamed(d: OwnDataset, taxon: str | None, result: dict) -> dict:
+        """The result, with a remark if no detection anywhere in the dataset has the name asked for."""
+        if taxon and not _Counts._taxon_mask(d.counts.data.detections, taxon).any():
+            result["name_not_in_dataset"] = NAME_MISSING
+        return result
+
     # -- tools ------------------------------------------------------------
     def my_datasets(self) -> dict:
         """The person's own datasets switched on for this chat: samples, dates, sites with coordinates, taxa and method."""
         def work(d):
             if d.kind == "ctd":
                 return self._ctd_overview(d)
+            if d.kind == "logger":
+                return self._logger_overview(d)
             data = d.counts.data
             s, det = data.samples, data.detections
             sites = (s.groupby("site").agg(samples=("sample_id", "size"), lat=("lat", "median"), lon=("lon", "median"),
@@ -291,7 +337,7 @@ class OwnTools:
                     "last": str(s.collected_utc.max().date()) if len(s) else None,
                     "taxa": int(det.taxon.nunique()), **cut,
                     "site_count": len(sites), "method_as_described_by_the_person": d.method or None}
-        return self._each(None, work, [*dict.fromkeys([*(OWN_LIMITS if self.edna else ()), *(CTD_LIMITS if self.ctd else ())])], None)
+        return self._each(None, work, [*dict.fromkeys([*(OWN_LIMITS if self.edna else ()), *(CTD_LIMITS if self.ctd else ()), *(LOGGER_LIMITS if self.logger else ())])], None)
 
     @staticmethod
     def _ctd_overview(d: OwnDataset) -> dict:
@@ -303,6 +349,15 @@ class OwnTools:
                 "max_depth_m": _clean(float(casts.max_depth.max())), "measurements": d.ctd.measurements, "station_count": len(stations),
                 **_listed({}, "stations", [{**row, "first": _day(row["first"]), "last": _day(row["last"])} for row in _records(stations, len(stations))],
                           30, "the stations with the most casts"),
+                "method_as_described_by_the_person": d.method or None}
+
+    @staticmethod
+    def _logger_overview(d: OwnDataset) -> dict:
+        found = d.logger.loggers
+        return {"type": "temperature loggers", "loggers": len(found), "sites": len({one["site"] for one in found}), "first": min(one["first"] for one in found),
+                "last": max(one["last"] for one in found), "unit": "°C", "days_counted_in": d.logger.zone,
+                **_listed({}, "each_logger", [{**Loggers.about(one), **{k: one[k] for k in ("lat", "lon", "first", "last", "readings", "mean", "min", "max")}} for one in found],
+                          30, "the first 30 loggers by site"),
                 "method_as_described_by_the_person": d.method or None}
 
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
@@ -320,7 +375,7 @@ class OwnTools:
                     row.update(satellite_sst_c=sst, satellite_cell_km=km)
                 for absent in ("is_control", "source_url"):
                     row.pop(absent)
-            return {**result, "satellite": product}
+            return {**result, "days_counted_in": "UTC", "satellite": product}
         return self._each(dataset, work)
 
     def my_sample_taxa(self, sample_id: str, dataset: str | None = None) -> dict:
@@ -343,17 +398,17 @@ class OwnTools:
                                months: list[int] | None = None, years: list[int] | None = None,
                                group_by: str | None = None, top: int = 10) -> dict:
         """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site."""
-        return self._each(dataset, lambda d: self._notes(d.counts.detection_frequency(
-            taxon, place, date_from, date_to, months, years, group_by, top)))
+        return self._each(dataset, lambda d: {**self._unnamed(d, taxon, self._notes(d.counts.detection_frequency(
+            taxon, place, date_from, date_to, months, years, group_by, top))), "days_counted_in": "UTC"})
 
-    def _by_satellite(self, dataset, place, months, years, work, limits) -> dict:
+    def _by_satellite(self, dataset, place, months, years, work, limits, taxon=None) -> dict:
         def one(d):
             product = _product(d)
             if product is None:
                 return {"error": "No satellite temperature has been looked up for this dataset. The person can do that on the dataset's page in My data."}
             frame, _ = d.counts._select(place, months=months, years=years)
             same = product is SATELLITE_PRODUCTS["mur"]
-            return {**self._notes(work(d.counts)), "satellite": product, "samples_without_satellite_value": int(frame.sst_c.isna().sum()),
+            return {**self._unnamed(d, taxon, self._notes(work(d.counts))), "satellite": product, "samples_without_satellite_value": int(frame.sst_c.isna().sum()),
                     "beside_ocean": "OCEAN's samples have temperatures from the same product." if same else
                     "OCEAN's samples have temperatures from another product, MUR; the two can differ by a degree or so near the coast, so say so when comparing."}
         return self._each(dataset, one, limits)
@@ -367,7 +422,7 @@ class OwnTools:
                                   years: list[int] | None = None, threshold_c: float | None = None) -> dict:
         """Detection frequency of a taxon in the warmer versus the cooler of the person's own samples, by satellite temperature. Counted like compare_by_sst."""
         return self._by_satellite(dataset, place, months, years, lambda counts: counts.compare_by_sst(taxon, place, months, years, threshold_c),
-                                  OWN_LIMITS + SST_LIMITS + LIMITS["comparison"])
+                                  OWN_LIMITS + SST_LIMITS + LIMITS["comparison"], taxon)
 
     def compare_my_site(self, site: str, taxon: str | None = None, dataset: str | None = None, radius_km: float = 25,
                         months: list[int] | None = None, same_months: bool = False) -> dict:
@@ -420,6 +475,7 @@ class OwnTools:
                 theirs_name = same.iloc[0] if len(same) else taxon
                 found = set(their_det[Tools._taxon_mask(their_det, theirs_name)].sample_id)
                 result["taxon"] = taxon
+                self._unnamed(d, taxon, result)
                 result["yours"] = share(set(mine_det[_Counts._taxon_mask(mine_det, taxon)].sample_id), len(hit))
                 result["ocean_nearby"] = share(found, len(theirs))
                 whole = self.ocean.data.detections
@@ -509,8 +565,49 @@ class OwnTools:
                     "beside_ocean": _ocean_variable(mine, unit)}
         return self._each(dataset, work, CTD_LIMITS, "ctd")
 
+    def my_logger_temperature(self, dataset: str | None = None, site: str | None = None, date_from: str | None = None,
+                              date_to: str | None = None, group_by: str = "month") -> dict:
+        """Water temperature in °C from the person's own temperature loggers, for a site and period, by month or day: mean, lowest and highest reading. Each logger is listed apart."""
+        by = "day" if group_by == "day" else "month"
+        since = str(pd.Timestamp(date_from).date()) if date_from else None
+        until = str(last_day(date_to).date()) if date_to else None
+        asked = min(max(len(self._picked(dataset, "logger")[0]), 1), MAX_DATASETS_SHOWN)
+
+        def work(d):
+            data, told = d.logger, {}
+            if site:
+                name, told = _named(dict.fromkeys(one["site"] for one in data.loggers), site, "site")
+                if name is None:
+                    return told
+            found = []
+            for at, one in enumerate(data.loggers):
+                if site and one["site"] != name or until and one["first"] > until or since and one["last"] < since:
+                    continue
+                days = pd.DataFrame(data.daily(at))
+                days = days[(days.date >= since if since else True) & (days.date <= until if until else True)] if since or until else days
+                if len(days):
+                    found.append((one, days))
+            if not found:
+                return {"error": "No logger readings of yours match.", **told, "first": min(o["first"] for o in data.loggers), "last": max(o["last"] for o in data.loggers)}
+            room, result, short = max(LOGGER_GROUPS // asked // min(len(found), LOGGERS_SHOWN), 1), [], 0
+            for one, days in found[:LOGGERS_SHOWN]:
+                # A month's mean counts every reading once, not every day.
+                groups = (days.assign(period=days.date.str[:7] if by == "month" else days.date, total=days["mean"] * days.readings).groupby("period")
+                          .agg(days=("date", "size"), readings=("readings", "sum"), total=("total", "sum"), min=("min", "min"), max=("max", "max")).reset_index())
+                groups.insert(1, "mean", (groups.total / groups.readings).round(2))
+                groups = groups.drop(columns=["total", *(["days"] if by == "day" else [])]).round(2)
+                short += max(len(groups) - room, 0)
+                result.append({**Loggers.about(one), "mean": round(float((days["mean"] * days.readings).sum() / days.readings.sum()), 2), "min": round(float(days["min"].min()), 2),
+                               "max": round(float(days["max"].max()), 2), "first": days.date.min(), "last": days.date.max(), "days_with_readings": len(days),
+                               "readings": int(days.readings.sum()), "groups": _records(groups, room)})
+            left = {**({"groups": short} if short else {}), **({"loggers": len(found) - LOGGERS_SHOWN} if len(found) > LOGGERS_SHOWN else {})}
+            return {**told, "unit": "°C", "group_by": by, "days_counted_in": data.zone, "loggers": result,
+                    **({"not_shown": {**left, "note": "Only the oldest are listed. Ask for one site, a shorter period, or months."}} if left else {})}
+        return self._each(dataset, work, LOGGER_LIMITS, "logger")
+
 
 EDNA_TOOLS = ("my_samples", "my_sample_taxa", "my_detection_frequency", "compare_my_site")
 SST_TOOLS = ("my_sst_summary", "compare_my_samples_by_sst")  # only when a dataset has satellite temperatures
 CTD_TOOLS = ("my_casts", "my_ctd_profiles")
-OWN_TOOL_NAMES = ("my_datasets", *EDNA_TOOLS, *SST_TOOLS, *CTD_TOOLS)
+LOGGER_TOOLS = ("my_logger_temperature",)
+OWN_TOOL_NAMES = ("my_datasets", *EDNA_TOOLS, *SST_TOOLS, *CTD_TOOLS, *LOGGER_TOOLS)

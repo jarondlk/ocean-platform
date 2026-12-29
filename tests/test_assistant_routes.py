@@ -110,3 +110,16 @@ def test_each_turn_writes_one_usage_line_without_text(client, capsys):
     turn = [line for line in lines if line["message"] == "assistant_turn"]
     assert len(turn) == 1 and turn[0]["severity"] == "INFO" and turn[0]["input_tokens"] == 10
     assert "secret question text" not in json.dumps(lines) and "216 distinct" not in json.dumps(lines)
+
+
+def test_a_question_that_cannot_be_counted_is_not_called_a_reached_limit(client):
+    from api.rate_limit import Uncounted
+
+    http, _ = client
+
+    class Broken:
+        def retry_after(self, **_):
+            return Uncounted(86400)
+    http.app.state.assistant_limiter = Broken()
+    answer = ask(http, [{"role": "user", "text": "Q"}])
+    assert answer.status_code == 503 and answer.json()["error"]["code"] == "limits_unavailable"

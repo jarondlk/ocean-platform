@@ -50,7 +50,7 @@ test("the account's saved chats are forwarded; only a chat save may carry a larg
   assert.deepEqual(seen, ["http://127.0.0.1:8000/research/assistant/chats/save"]);
 });
 test("a person's own files may be large, going up and coming back; other requests about them may not", async () => {
-  for (const name of ["list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace", "casts", "stations", "station", "station-cast"]) { assert(proxyPath(`/my-data/${name}`, "POST")); assert.equal(proxyPath(`/my-data/${name}`, "GET"), false); }
+  for (const name of ["list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace", "casts", "logger", "stations", "station", "station-cast"]) { assert(proxyPath(`/my-data/${name}`, "POST")); assert.equal(proxyPath(`/my-data/${name}`, "GET"), false); }
   assert.equal(proxyPath("/my-data/export", "POST"), false);
   const large = "x".repeat(9 * 1024 * 1024); let calls = 0;
   const fetcher = (async () => { calls++; return new Response(large, { headers: { "Content-Type": "application/json" } }); }) as typeof fetch;
@@ -64,8 +64,8 @@ test("a person's own files may be large, going up and coming back; other request
 test("requests that read a person's files get more time", async t => {
   const given: number[] = [], fetcher = (async () => new Response("{}")) as typeof fetch;
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => { given.push(milliseconds); return new AbortController().signal; });
-  for (const path of ["get", "update", "replace", "sites", "site", "taxon", "casts", "stations", "station", "station-cast", "list"]) await proxyRequest(post("/my-data/" + path), SETTINGS, session, fetcher);
-  assert.deepEqual(given, [...Array(10).fill(60_000), 15_000]);
+  for (const path of ["get", "update", "replace", "sites", "site", "taxon", "casts", "logger", "stations", "station", "station-cast", "list"]) await proxyRequest(post("/my-data/" + path), SETTINGS, session, fetcher);
+  assert.deepEqual(given, [...Array(11).fill(60_000), 15_000]);
 });
 test("people administration is forwarded as POST only, and nothing else under /admin", () => {
   for (const path of ["/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke", "/admin/evaluation/latest"]) {

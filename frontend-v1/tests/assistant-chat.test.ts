@@ -83,8 +83,8 @@ test("the height limit of My data's tables does not reach an answer's table", ()
 
 test("every assistant tool has a plain label in both languages", () => {
   const tools = /TOOL_NAMES = \(([^)]+)\)/.exec(readFileSync(new URL("../../assistant/tools.py", import.meta.url), "utf8"))![1].match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
-  const own = [...readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8").matchAll(/(?:EDNA_TOOLS|CTD_TOOLS|OWN_TOOL_NAMES) = \(([^)]+)\)/g)].map(m => m[1]).join().match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
-  assert.equal(own.length, 7);
+  const own = [...readFileSync(new URL("../../assistant/own_data.py", import.meta.url), "utf8").matchAll(/(?:EDNA_TOOLS|CTD_TOOLS|LOGGER_TOOLS|OWN_TOOL_NAMES) = \(([^)]+)\)/g)].map(m => m[1]).join().match(/"([a-z_]+)"/g)!.map(t => t.slice(1, -1));
+  assert.equal(own.length, 8);
   for (const name of [...tools, ...own]) for (const locale of ["en", "ja"]) assert.notEqual(chat.toolLabel(name, locale), name, `${name} ${locale}`);
 });
 test("a person's own dataset is named as theirs among the sources", () => {

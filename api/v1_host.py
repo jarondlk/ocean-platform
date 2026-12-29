@@ -46,7 +46,7 @@ from api import user_data_routes
 from api import user_data_station_routes
 from api import v1_admin_routes as admin_routes
 from api import v1_evaluation_routes as evaluation_routes
-from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, policy_for_request
+from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, Uncounted, policy_for_request
 from api.v1_runtime_routes import V1RuntimeConfiguration, router as runtime_router
 from db.app_models import AppUser
 from orchestration.catalogue_browser import CatalogueBrowser
@@ -296,6 +296,8 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             policy = policy_for_request(request.method, request.url.path) or RateLimitPolicy('v1_read', 240)
             retry = await run_in_threadpool(limiter.retry_after, subject=str(user.id), policy=policy)
             await checkpoint()
+            if isinstance(retry, Uncounted):
+                return _failure(503, 'limits_unavailable', 'Requests cannot be counted just now')
             if retry is not None:
                 response = _failure(429, 'rate_limited', 'Request rate limit exceeded')
                 response.headers['Retry-After'] = str(retry)

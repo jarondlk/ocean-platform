@@ -1,6 +1,6 @@
 # Running OCEAN: what to do when
 
-As of **2026-12-29 JST** (generation 141). This is the one current page for
+As of **2026-12-30 JST** (generation 144). This is the one current page for
 operating oceaninfobio.com. If another page disagrees, this one and
 [STATUS.md](plans/ocean-v1/STATUS.md) are right. Update both with every release.
 
@@ -19,9 +19,9 @@ operating oceaninfobio.com. If another page disagrees, this one and
 |---|---|---|
 | Address | `https://oceaninfobio.com` | `https://dev.oceaninfobio.com` |
 | Cloud Run service | `ocean-v1-beta-serving` | `ocean-v1-dev-serving` |
-| Generation | 141 | 51 |
-| Revision | `ocean-v1-beta-serving-recheck-a475ed7` | not recorded |
-| Images | `frontend@sha256:f9d9a272…`, `snapshot-api@sha256:68ff00c2…` | the same |
+| Generation | 144 | 55 |
+| Revision | `ocean-v1-beta-serving-names-10f1892` | `ocean-v1-dev-serving-names-10f1892` |
+| Images | `frontend@sha256:292ff00e…`, `snapshot-api@sha256:1ee25a2b…` | the same |
 | Database, both on `ocean-v1-beta-sql` | `ocean_v1_beta` | `ocean_v1_dev` |
 | Database version | `20261223_0024` | `20261223_0024` |
 
@@ -41,11 +41,11 @@ To see what is live now, whatever this page says:
 
 ## Going back
 
-**The one safe way back is generation 140.** It uses the same database. Anyone allowed
+**The safe way back is generation 143.** It uses the same database. Anyone allowed
 to use the script can do it:
 
 ```bash
-./scripts/gcloud_beta.sh run services update-traffic ocean-v1-beta-serving --to-revisions=ocean-v1-beta-serving-ctdkeep-d6abd45=100 --region asia-northeast1 --project ocean-v1-beta-20261101
+./scripts/gcloud_beta.sh run services update-traffic ocean-v1-beta-serving --to-revisions=ocean-v1-beta-serving-loggers-dc44d40=100 --region asia-northeast1 --project ocean-v1-beta-20261101
 ```
 
 Then check that `/login` opens, that a signed-in person can open a catalogue page, and that
@@ -53,25 +53,25 @@ the logs show no errors.
 
 What to know:
 
-- Generation 140 checks saved My data datasets again by its own, older rules. Files that
-  only generation 141 can read may show problems there. The files are kept, and are
-  checked again when 141 or later is back.
-- Traffic then stays on 140. A new release gets no visitors until traffic is sent
+- The only difference: asked about a species name OCEAN doesn't have, the chat of generation 143
+  counts zero instead of saying that the name isn't in the data.
+- Traffic then stays on 143. A new release gets no visitors until traffic is sent
   to it: see step 6 of [Releasing](#releasing).
-- **Not confirmed:** that the images of generation 140 still exist. Images are removed
-  by hand; never remove those of the live version or of its way back.
+- The images of generations 139 to 144 and both emergency pairs below existed on Dec 30. Images are
+  removed by hand; never remove those of the live version or of its way back.
 - If the API image changed, the evaluation job should follow it (step 7 of Releasing).
 
-**Don't go further back.** Older rollback commands in the history are not safe any more:
+**Going further back has a cost.** Older rollback commands in the history are not safe any more:
 
 | Going back to | What happens |
 |---|---|
-| 124 to 139 | Starts, but handles some saved datasets and chats wrongly, more of them the older it is. Read its row, and that of every version after it, in [STATUS_HISTORY.md](plans/ocean-v1/STATUS_HISTORY.md) first |
+| 141 and 142 | Starts. Temperature-logger datasets are kept, but can't be opened, downloaded or deleted on the website until 143 or later is back. 141 also has the chat lookups that 142 corrected |
+| 124 to 140 | Starts, but handles some saved datasets and chats wrongly, more of them the older it is. Logger datasets as above. 140 and older check saved files again by older rules, so files read since may show problems there. Read its row, and that of every version after it, in [STATUS_HISTORY.md](plans/ocean-v1/STATUS_HISTORY.md) first |
 | 120 to 123 | Mishandles saved CTD datasets |
 | 119 and older | Doesn't start: it doesn't know database version `0024` |
 
-Two emergency pairs of images exist for a problem that 140 has too. They need a normal
-deployment, not a change of traffic. **Not confirmed:** that the images still exist.
+Two emergency pairs of images exist for a problem that 143 has too. They need a normal
+deployment, not a change of traffic.
 
 | Pair | Frontend | API | Tried |
 |---|---|---|---|
@@ -120,7 +120,9 @@ requests. **Not confirmed:** that the backup alert is still on.
 1. Merge the change into `dev` by pull request. Every CI job must say success;
    a skipped or cancelled job is not a pass.
 2. Build the images from that commit and deploy them to `ocean-v1-dev-serving`.
-3. Check the change on dev, signed in. Use invented data and delete it afterwards.
+3. Check the change on dev, signed in. Use invented data and delete it afterwards. When chat lookups
+   changed, also run the tests of the released tables, which CI skips because it doesn't have them:
+   with `data/assistant` in place, `python -m pytest tests/test_assistant_data_manifest.py tests/test_system_evaluation.py tests/test_user_data_chat.py`.
 4. Merge `dev` into `main` by pull request.
 5. Deploy **the same image digests** to live. Don't build again. Read the service first:
    its other settings must stay as they are.

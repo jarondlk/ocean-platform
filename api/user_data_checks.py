@@ -17,7 +17,7 @@ from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MAX_TEXT, MEASUREMENTS, NINES, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 9  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, and rows without a depth
+RULES = 10  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, rows without a depth, 10: "1_5" is no number, and more names of a logger's site
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
 LEVELS = ("error", "warning", "note")
@@ -27,7 +27,7 @@ MAX_NAMES_TEXT = 90_000
 MAX_SITES_TEXT = 20_000
 MAX_PLACES_TEXT = 12_000  # over 500 sites; any after that are only listed, not on the map
 FAR_KM = 50  # from the middle of its site: a bay can be wide, but a digit typed wrong moves a sample 100 km
-KINDS = {"edna": ("samples", "detections"), "ctd": ("profiles",)}
+KINDS = {"edna": ("samples", "detections"), "ctd": ("profiles",), "logger": ("temperatures",)}
 NUMBERS = ("water_temp_c", "salinity", "volume_ml")
 # What the sea can have; anything else is a mark for missing data, such as -999, or a fault. As for CTD casts.
 POSSIBLE = {"water_temp_c": (-3, 45), "salinity": (-0.5, 50)}
@@ -94,11 +94,16 @@ def _far(point, middle) -> bool:
     return math.hypot(north, east) * 111.2 > FAR_KM
 
 
-def parse_time(text: str, zone: str | None):
-    """(UTC time, None), or (None, why). A date without a time is read as midday on that day."""
+def western(text: str) -> str:
+    """A date and time with 年月日 and 時分, or as 20240601, in the usual order with separators."""
     text = unicodedata.normalize("NFKC", text).strip()
     text = re.sub(r"(\d{1,2})時(\d{1,2})分", lambda m: f"{m[1]}:{int(m[2]):02d}", re.sub(r"(\d{4})年(\d{1,2})月(\d{1,2})日", r"\1/\2/\3 ", text)).strip()
-    match = DATE.fullmatch(re.sub(r"^(\d{4})(\d{2})(\d{2})(?=$|[T ])", r"\1-\2-\3", text))
+    return re.sub(r"^(\d{4})(\d{2})(\d{2})(?=$|[T ])", r"\1-\2-\3", text)
+
+
+def parse_time(text: str, zone: str | None):
+    """(UTC time, None), or (None, why). A date without a time is read as midday on that day."""
+    match = DATE.fullmatch(western(text))
     if match is None:
         return None, "bad_date"
     year, _, month, day, hour, minute, second, offset = match.groups()
@@ -346,7 +351,7 @@ def _profiles(table, stated, zone, units, report, now):
 def check(kind: str, files: dict[str, bytes], zone: str | None = None, units: dict[str, str] | None = None, *, now: datetime | None = None) -> dict:
     """Check every file of a dataset together. `ok` is false while anything must be fixed or is missing.
 
-    `units`: what the person chose for CTD columns whose name states no unit. The columns they chose come with the files, as CHOICES.
+    `units`: what the person chose for measured columns whose name states no unit. The columns they chose come with the files, as CHOICES.
     """
     choices = files.get(CHOICES, {})
     if kind not in KINDS:
@@ -359,6 +364,11 @@ def check(kind: str, files: dict[str, bytes], zone: str | None = None, units: di
     if kind == "ctd":
         if "profiles" in files and (read := read_profiles(files["profiles"], report, choices.get("profiles"))):
             _profiles(*read, zone, units or {}, report, now)
+        return report.result()
+    if kind == "logger":
+        from api.user_data_loggers import check_loggers  # it imports this module
+        if "temperatures" in files:
+            check_loggers(files, zone, units, report, now)
         return report.result()
     table = read_samples(files["samples"], report, choices.get("samples")) if "samples" in files else None
     samples = _samples(table, zone, report, now) if table else None

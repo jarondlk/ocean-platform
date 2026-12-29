@@ -16,9 +16,8 @@ is built from. Read this page first; `README.md` is the public overview of v1
 
 The site runs `api/v1_host.py` as the `api` container of the Cloud Run
 service `ocean-v1-beta-serving`. It still imports parts of `orchestration/`,
-`retrieval/`, `preprocessing/`, `ingestion/`, `schema/` and `db/`; modules
-nothing in v1 imports were removed on Dec 3, so anything left there is in use
-(or is a fixture for a test of code in use).
+`retrieval/`, `preprocessing/`, `ingestion/`, `schema/` and `db/`. Not everything
+left there is in use: some modules are used only by tests.
 
 ## What OCEAN v1 is
 
@@ -36,7 +35,7 @@ An invite-only site for Miyagi coastal monitoring data, signed in with Google:
   sites or two taxa (`assistant/edna_pages.py`).
   The About page lists data release notes
   (`catalogue_sources/data_releases.json`).
-- **My data** — researchers and administrators add their own eDNA and CTD files,
+- **My data** — researchers and administrators add their own eDNA, CTD and temperature-logger files,
   see them beside OCEAN's data and, if they allow it, ask about them in the chat
   ([MY_DATA_PLAN.md](docs/plans/ocean-v1/MY_DATA_PLAN.md)).
 - **Admin** — People & access (invitations, roles, suspension) and System
@@ -74,9 +73,7 @@ npm --prefix frontend-v1 test
 npm --prefix frontend-v1 run typecheck
 ```
 
-To try the chat with the real assistant and data and a fixed test user, start
-the `assistant-api` and `assistant-ui` entries in `.claude/launch.json`, or by
-hand:
+To try the chat with the real assistant and data and a fixed test user:
 
 ```bash
 OCEAN_ASSISTANT_DATA=data/assistant .venv/bin/python -m assistant.dev_server

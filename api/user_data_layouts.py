@@ -24,7 +24,7 @@ MAX_TEXT = 300  # characters in a cell that every row needs
 MAX_NAME = 200  # characters in the name of a measured column
 MAX_CELLS = 20_000  # in one line; Excel itself writes up to 16,384, most of them empty
 REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads"),
-            "profiles": ("cast_id", "station", "date", "depth_m")}
+            "profiles": ("cast_id", "station", "date", "depth_m"), "temperatures": ("site", "time", "temperature")}
 # Column names as `_plain` writes them. The first one present is used; the template's own name always comes first.
 SAMPLE_ID = ("sampleid", "sample", "samplename", "sampname", "eventid", "materialsampleid",
              "試料番号", "試料id", "試料名", "試料", "サンプル番号", "サンプルid", "サンプル名", "サンプル", "検体番号")
@@ -58,12 +58,21 @@ NAMES = {
     },
 }
 RANKS = ("genus", "family", "order", "class")  # most exact first
-INTERNAL = {"time", "quantity_type", "variant", *RANKS}
+INTERNAL = {"time", "clock", "quantity_type", "variant", *RANKS}
 CHOICES = "columns"  # beside a dataset's files: {file: {template column: the person's own column name, or "" for none}}
 SHEET = "sheet"  # beside those template columns: the name of the Excel sheet to read, where a file has several
 # What a person can choose for a CTD table that lacks one of these columns, in place of a column's name. Offered, never done unasked.
 MADE = {"station": "=cast_id", "cast_id": "=station+date"}
+DATE_ORDER = "date_order"  # beside them for a logger's file: "=" and one of these, for dates such as 06/01/24 whose order the file doesn't settle
+DATE_ORDERS = ("month/day/year", "day/month/year", "year/month/day")
 MAX_CHOICE = 200  # characters of a column name that can be chosen
+
+
+def is_made(file: str, target: str, name: str) -> bool:
+    """Whether a choice is no column of the file: made from others, or for a logger's file "=" and the name of its one site, as the person wrote it, or the order of its dates."""
+    return name == MADE.get(target) or file == "temperatures" and (target == "site" and name.startswith("=") or target == DATE_ORDER and name[:1] == "=" and name[1:] in DATE_ORDERS)
+
+
 MAX_CHOICES_TEXT = 5_000  # of the names offered for one file
 # Usual extra columns of these tables, which need no remark.
 QUIET = {"", *NAMES["detections"]["variant"], "domain", "kingdom", "superkingdom", "phylum", "和名", "commonname",
@@ -95,6 +104,8 @@ def _plain(text: str) -> str:
 
 
 def number(text: str):
+    if "_" in text:  # Python reads "1_5" as 15
+        return None
     try:
         value = float(text)
     except ValueError:
@@ -102,8 +113,13 @@ def number(text: str):
     return value if math.isfinite(value) else None
 
 
-@lru_cache(maxsize=4096)
 def _is_unnamed(text: str) -> bool:
+    # Only short texts are remembered: a cell may be as long as a file.
+    return _names_nothing(text) if len(text) <= 60 else _names_nothing.__wrapped__(text)
+
+
+@lru_cache(maxsize=4096)
+def _names_nothing(text: str) -> bool:
     return re.sub(r"\s", "", text).casefold() in UNNAMED
 
 
@@ -168,7 +184,10 @@ def _grid(text: str):
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
     # Excel writes these where the comma is the decimal sign. Reading them would mean guessing what "38,3" is.
-    if len(start) > 1 and all(line.count(";") > 1 for line in start[:2]) and not re.search(r"[,\t]", start[0]):
+    # HOBOware's title says nothing about the columns, and its column names hold commas of their own.
+    hobo = start[1:] if start and start[0].strip('" ').casefold().startswith("plot title:") else []
+    if (len(start) > 1 and all(line.count(";") > 1 for line in start[:2]) and not re.search(r"[,\t]", start[0])
+            or len(hobo) > 1 and all(line.count(";") > 1 for line in hobo[:2])):
         raise _Broken("semicolons", None)
     mark, ended, held = "\t" if tabs else ",", False, []  # `held`: the lines of the row being read
 
@@ -242,8 +261,8 @@ def _open(content: bytes, file: str, report, choices=None):
         else:
             rows = _grid(text)
         for line, cells in rows:
-            # A lone cell above the table is its title or a comment.
-            if sum(bool(cell.strip()) for cell in cells) == 1 and len(titles) < 5:
+            # A lone cell above the table is its title or a comment. HOBOware's title can hold commas.
+            if (sum(bool(cell.strip()) for cell in cells) == 1 or not titles and cells[0].strip().casefold().startswith("plot title:")) and len(titles) < 5:
                 titles.append((line, cells))
                 continue
             if titles:
@@ -265,7 +284,8 @@ def _open(content: bytes, file: str, report, choices=None):
 def choosable(file: str) -> tuple[str, ...]:
     """The template columns a person can choose their own column for."""
     return {"samples": tuple(NAMES["samples"]), "detections": REQUIRED["detections"],
-            "profiles": tuple(dict.fromkeys((*NAMES["profiles"], *MEASUREMENTS)))}[file]
+            "profiles": tuple(dict.fromkeys((*NAMES["profiles"], *MEASUREMENTS))),
+            "temperatures": ("site", "time", "clock", "temperature", "logger_id", "depth_m", "lat", "lon", DATE_ORDER)}[file]
 
 
 def _chosen(header, file, report, choices) -> dict[str, int | None]:
@@ -274,7 +294,7 @@ def _chosen(header, file, report, choices) -> dict[str, int | None]:
     for target, name in (choices or {}).items():
         if target == SHEET:
             continue
-        if name == MADE.get(target):
+        if name and is_made(file, target, name):
             found[target] = None  # made from other columns: see _make
             continue
         if name and name not in header:
@@ -288,7 +308,7 @@ def _offer(header, columns, file, report):
     """What the page needs to let the person choose columns. Not for tables with hundreds of them, whose columns are samples or species."""
     names = [name for name in header if name and len(name) <= MAX_CHOICE]
     if len(header) <= MAX_COLUMNS and sum(map(len, names)) <= MAX_CHOICES_TEXT:
-        report.columns[file] = {"names": names, "fields": list(choosable(file)), "read": {target: header[at] for target, at in columns.items() if target in choosable(file) and header[at] in names}}
+        report.columns[file] = {"names": names, "fields": [name for name in choosable(file) if name != DATE_ORDER], "read": {target: header[at] for target, at in columns.items() if target in choosable(file) and header[at] in names}}
 
 
 _MIDNIGHT = re.compile(r"(?<=\d)[T ]\s*0?0:00(?::00(?:\.0*)?)?$")
@@ -446,15 +466,26 @@ def _lineage(text: str) -> str:
         return ""
     species = []
     while parts and (_BINOMIAL.fullmatch(parts[-1]) or species and parts[-1] == "…"):
-        species.insert(0, parts.pop())
+        species.append(parts.pop())
+    species.reverse()
     if len(set(species)) > 1:
-        names = list(dict.fromkeys(species))
-        while len("; ".join(names)) > MAX_TEXT - 20 and len(names) > 2:
-            # The last one stays, so that two long lists that end differently are not taken for one.
-            names = [*names[:-2 - ("…" in names)], "…", names[-1]]
-        return "; ".join(names)
+        return _shortened(list(dict.fromkeys(species)))
     parts += species[:1]
     return f"{parts[-2]} {parts[-1]}" if len(parts) > 1 and _is_epithet(parts[-1]) else parts[-1]
+
+
+def _shortened(names: list[str]) -> str:
+    """The names as one text, with "…" for those in the middle that don't fit."""
+    if len(names) <= 2 or sum(map(len, names)) + 2 * (len(names) - 1) <= MAX_TEXT - 20:
+        return "; ".join(names)
+    # The last one stays, so that two long lists that end differently are not taken for one.
+    last, first, room = names[-1], [], MAX_TEXT - 20 - len("; …; ") + 2 - len(names[-1])
+    for name in names[:-1]:
+        room -= len(name) + 2
+        if name == "…" or room < 0:
+            break
+        first.append(name)
+    return "; ".join([*first, "…", last])
 
 
 def _is_epithet(text: str) -> bool:
@@ -724,6 +755,16 @@ NAMES["profiles"] = {
     "time": ("time", "casttime", "観測時刻", "測定時刻", "時刻"),
     "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
 }
+# A temperature logger's file; what holds the temperature and the depth is found by api/user_data_loggers.py. "clock" is the time of day in a column of its own.
+NAMES["temperatures"] = {
+    "site": NAMES["samples"]["site"] + ("観測点", "観測点名", "測点", "測点名", "place", "sitecode", "stationid", "stationcode", "stn", "st"),
+    "time": ("datetime", "timestamp", "datetimelocal", "localtime", "日時", "測定日時", "観測日時", "記録日時", "計測日時",
+             "date", "日付", "測定日", "観測日", "年月日", "time"),
+    "clock": ("time", "timeofday", "時刻", "測定時刻", "観測時刻", "時間"),
+    "logger_id": ("loggerid", "logger", "loggername", "loggerno", "loggernumber", "loggersn", "loggers/n", "serialnumber", "serialno", "s/n", "deviceid", "device",
+                  "sensorid", "ロガー", "ロガーid", "ロガー番号", "ロガー名", "機器番号"),
+    "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
+}
 NO_READING = re.compile(r"[-+]?(?:9{3,}|99)(?:\.[09]*)?|[-+]?9\.990*e-?\d+", re.I)  # usual marks for a missing measurement
 NINES = re.compile(r"9{4}(?:\.[09]*)?")
 NO_VALUE = {"", "na", "n/a", "nan", "null", "none", "-", "--"}
@@ -756,17 +797,21 @@ def _measured(name: str):
 
 
 _DAY = r"(?:19|20)\d\d(?:([-_./])(?:0?[1-9]|1[0-2])(?:\1(?:0[1-9]|[12]\d|3[01])(?!\d))?|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))"
-_DATED = re.compile(rf"{_DAY}[-_ ./]+(?P<after>.*[^\W_].*)|(?P<before>.*[^\W_].*?)[-_ ./]+{_DAY.replace(chr(92) + '1', chr(92) + '4')}")
+_AFTER = re.compile(rf"{_DAY}[-_ ./]++(?=[\W_]*+[^\W_])(?P<after>.*)")
+_LAST_DAY = re.compile(_DAY)
 
 
 def station_in(cast: str) -> str:
     """The station in a cast's name, which is the rest of it beside a date at its start or end: "2024-01-O-s1" gives "O-s1". "" if there is none."""
-    found = _DATED.fullmatch(cast)
-    if not found:
-        return ""
-    rest = (found["after"] or found["before"]).strip("-_ ./")
-    # After a year and month alone, a lone number may be the day; after a date, "09:30" is a time. Neither is a station.
-    day = re.fullmatch(r"\d{4}([-_./]?)\d{1,2}", cast[:found.start("after")].strip("-_ ./")) if found["after"] else None
+    if found := _AFTER.fullmatch(cast):
+        rest = found["after"].strip("-_ ./")
+        # After a year and month alone, a lone number may be the day; after a date, "09:30" is a time. Neither is a station.
+        day = re.fullmatch(r"\d{4}([-_./]?)\d{1,2}", cast[:found.start("after")].strip("-_ ./"))
+    else:
+        # A date at the end, after at least one separator.
+        starts = (at for at in range(len(cast) - 4, max(len(cast) - 11, 0), -1) if cast[at - 1] in "-_ ./" and _LAST_DAY.fullmatch(cast, at))
+        rest = next((name for at in starts if (name := cast[:at].strip("-_ ./")) and "\n" not in name and re.search(r"[^\W_]", name)), "")
+        day = None
     return "" if day and re.match(r"\d{1,2}(?:[-_ ./]|$)", rest) or re.match(r"\d{1,2}[:時]", rest) else rest
 
 
@@ -814,6 +859,9 @@ def read_profiles(content: bytes, report, choices=None):
     if opened is None:
         return None
     header, rows = opened
+    if len(header) > MAX_COLUMNS:
+        _usable(header, {}, file, report)
+        return None
     chosen, stated = _chosen(header, file, report, choices), {}
     columns = _columns(header, file, report, {target: at for target, at in chosen.items() if target not in MEASUREMENTS})
     chosen = {target: at for target, at in chosen.items() if target in MEASUREMENTS}

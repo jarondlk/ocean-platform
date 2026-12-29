@@ -11,7 +11,7 @@ from api import assistant_routes, user_data_routes
 from api import user_data_satellite as satellite
 from api.user_data_chat import frames, switched_on
 from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system
-from assistant.own_data import COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
+from assistant.own_data import LOGGER_TOOLS, COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
 from assistant.figures import build_own
 from evaluation.system import own as survey
 from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
@@ -329,7 +329,7 @@ def test_both_kinds_together_drop_the_question_the_casts_make_unclear():
     root = Path("data/assistant")
     ids = {own: {q.id for q in survey.own_questions(Data(root), own)} for own in survey.KINDS}
     assert ids["edna"] | ids["ctd"] == ids["both"] | {"own-salinity-en", "own-salinity-ja"} and len(ids["both"]) == 32
-    assert set(survey.tools(Tools(OceanData(root)), "both").functions) == set(OWN_TOOL_NAMES)
+    assert set(survey.tools(Tools(OceanData(root)), "both").functions) == set(OWN_TOOL_NAMES) - set(LOGGER_TOOLS)
 
 
 @pytest.mark.skipif(not Path("data/assistant/ctd_profiles.parquet").is_file(), reason="assistant data not present")
@@ -348,3 +348,11 @@ def test_a_run_can_ask_only_about_the_invented_casts(tmp_path, monkeypatch):
     assert document["run"]["questions"]["version"].endswith("+own-ctd-only") and document["run"]["limited"] is True
     with pytest.raises(SystemExit):
         run.main(["--only-own"])
+
+
+def test_a_name_the_dataset_does_not_have_comes_with_a_remark(mine):
+    missing = only(mine.my_detection_frequency("Mugil cefalus"))
+    assert missing["samples_with_taxon"] == 0 and "bare zero" in missing["name_not_in_dataset"]
+    known = only(mine.my_detection_frequency("Mugil cephalus"))
+    assert "name_not_in_dataset" not in known and known["days_counted_in"] == "UTC"
+    assert only(mine.my_samples())["days_counted_in"] == "UTC"

@@ -98,5 +98,5 @@ def site_page(files: dict[str, bytes], zone: str | None, site: str, names, satel
                         "last": _day(max(days[i] for i in ids)), "own": key[1]} for key, ids in rows[:MAX_TAXA]],
         "taxa_listed": min(len(rows), MAX_TAXA),
         "temperature": [{"date": _day(time), "water_temp_c": water, "sst_c": None if sst is None else round(sst, 2)} for time, water, sst in warmth],
-        "unmatched": len(unmatched),
+        "unmatched": len(unmatched), "sample_days": sorted({_day(d) for d in dates}),
     }

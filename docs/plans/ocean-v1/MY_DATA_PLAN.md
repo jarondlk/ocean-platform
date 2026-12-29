@@ -1,6 +1,6 @@
 # My data: people add their own data to OCEAN
 
-Status: approved by the owner on 2026-12-23, with all six recommended choices. Phase 0 started.
+Status: approved by the owner on 2026-12-23, with all six recommended choices. Everything planned is built and live; temperature loggers since 2026-12-30.
 
 ## Goal
 
@@ -59,7 +59,8 @@ A new main tab, **My data** (マイデータ), between Context Catalog and the a
 | CTD depth profiles | Yes, three areas | One chat tool and a basic catalogue page | **Second**, together with CTD station pages, which do not exist yet |
 | Satellite sea-surface temperature | Yes | Pages and chat | Not uploaded. OCEAN looks it up for each uploaded sample, if the person agrees |
 | Metagenome genus tables | Catalogue only; no page or chat tool uses it | Nothing | Later. An upload would have nowhere to go |
-| Temperature loggers, other tables | No | Nothing | Later, one type at a time |
+| Temperature loggers | No | The person's own pages and one chat tool | **Third.** Live since 2026-12-30 (generation 143), see [Temperature loggers](#temperature-loggers) |
+| Other tables | No | Nothing | Later, one type at a time |
 
 ### eDNA format
 
@@ -432,7 +433,7 @@ Samples whose folder has no species file count as samples without fish, and the 
 layout, and with the one real species file in `tests/fixtures/anemone`: the same 41 groups and reads as in OCEAN's own data. By the retained file lists each of the 10 projects fits the
 limits, the largest with 824 samples. No complete real folder has been tried: ANEMONE's downloads need a password.
 
-**5. Later, by demand.** Sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
+**5. Later, by demand.** Sharing with named people, metagenome data, proposing a dataset for OCEAN's
 collection with review.
 
 **A CTD file without a station or cast column (live since 2026-12-28, generation 139).** OCEAN's own Onagawa source file was refused: its label, `2024-01-O-s1`, holds the station.
@@ -463,6 +464,62 @@ collection with review.
 | A cast of the large CTD dataset | 3.1 s |
 
 Meanwhile other requests to OCEAN from the same browser took at most 0.7 s, against 0.2 s otherwise. A file with more than 300,000 rows is refused with a message.
+
+## Temperature loggers
+
+Live since 2026-12-30 (generation 143). Not tried with a real logger file. A dataset of kind `logger` holds one file, `temperatures`. No migration is needed: kind and role are free text.
+
+**The file.** Excel, CSV or TSV. Required: `site`, `time`, `temperature_c`. Optional: `logger_id`, `depth_m`, `lat`, `lon`.
+
+- *No site column:* the person types one name for the whole file. It stays when the file is replaced, unless the new file has a site column.
+- *HOBO's CSV export:* the title line, the row-number column and the event columns are recognised, the logger's serial number is taken from the
+  temperature column's name, and event rows without a temperature are counted and left out. **No real file has been tried.** The reader follows public descriptions
+  ([im-hobo](https://im-hobo.readthedocs.io/en/master/includeREADME.html), [LoggerReadR](https://rdrr.io/github/nicholas512/LoggerReadR/src/R/HOBO.R),
+  [Conserv](https://support.conserv.io/knowledge/import-data-from-hobo)); no specification by the maker was found. Files separated by semicolons are refused with a message.
+- *Time zone:* one stated in a row or in the column's name (`GMT+09:00`, `datetime_utc`) is used. Otherwise the person chooses; it is never guessed.
+  Hours beside `UTC` are read only when they are certain (`UTC + 9`, `+09:00 UTC`, `Etc/GMT-9`). With `UTC plus 9`, `UTC_9` or `not UTC` no zone is taken from the name: the person's choice counts, and the page says so.
+- *Fahrenheit:* a column whose name says °F anywhere is always converted, also when the person picked the column. If the name says no unit, the person chooses °C or °F.
+  If most values are unusual for the sea in that unit (above 35 °C, or below 0 °C after converting), this is pointed out; nothing is converted by itself.
+- *Several temperature columns:* the person is asked which one is the water, also when one has a name OCEAN doesn't know but a unit of temperature. A column named as air is never taken unasked.
+- *Dates like 06/01/24:* the order is used only if days above 12 settle it, for each logger by itself. Days that follow each other are no proof, and neither is a single odd date.
+  If not settled, the person chooses the order on the page. The choice is for that file only, and what the dates themselves settle comes first. Two loggers that need different orders can't be chosen for in one file.
+- *Date order, conversion and time zone* are shown openly in the check, not in the closed list.
+- *Depths without a logger name* mean separate loggers only if they were read at the same times, or each at its own regular interval while the others were recording. Otherwise it is one logger whose depth was measured or changed, and the page says so openly.
+  Depths more than 5 m apart (from one depth to the next) are never joined. If the joined depths would reach over more than 5 m in all, a `logger_id` column is asked for.
+- *Known limits:* a typed site name still covers a new file whose site column has a name OCEAN doesn't know (`観測点`, `place`); the page says that the column isn't used.
+  Some ways to write °F are not understood (`Temp in F`, `T_F`); the person is then asked for the unit.
+- *Later:* offer the order of dates also when it seems settled but the years have two digits: two or more mistyped dates among a few visits can still turn the others.
+  Depths up to 5 m apart are still taken as one logger when the loggers have no names and one has gaps; the page says so. Choose the order of dates for each logger, not only for the file.
+
+**Checks.** Pointed out, nothing is removed from the file:
+
+| Check | Rule |
+|---|---|
+| Impossible value | Below -3 or above 45 °C. Not used in means or charts |
+| Repeated time | Same logger, same time. All readings count |
+| Gap | More than 3 times the logger's usual interval, and more than 6 hours |
+| Maybe out of the water | Within 3 days of the start or end, a step of more than 3 °C that is also more than 5 times the logger's large steps (99th percentile) |
+
+These thresholds are choices, not taken from a standard. At most 200 loggers in a file. 300,000 rows are checked in 1.4 to 2.9 s on a laptop; not measured on Cloud Run.
+
+**Pages.**
+
+- The dataset's page has a summary, the map, and a chart of one logger at a time: daily mean and daily range, with a table of the same numbers. Days are counted in the zone the page states.
+  Only daily values are sent, at most the last 4,000 days.
+- A day with fewer than half of the usual readings has an open dot in the chart, and the page says how many there are.
+- A site of the person's own eDNA data shows the logger temperatures of its sampling days, if a logger dataset in use has the same site name (but not more than 10 km away)
+  or lies within 1 km. The page says which. Days are counted in UTC there, like the samples. At most 3 datasets and 10 loggers are read; the page says if there are more.
+  Their files are read again on each visit: three of 290,000 rows take about 3 s on a laptop.
+
+**Ask OCEAN.** One tool, `my_logger_temperature`: daily or monthly summaries by site and period, only for datasets switched on. No notes or names of observers
+are sent. The daily or monthly mean, lowest and highest are; with one reading a day these are the readings, and the page says so. There are no charts in the chat. Three questions about loggers were right on dev (2026-12-30); the evaluation set has no logger question yet.
+
+**Going back to generation 142 or older.** Tried on 2026-12-29 with generation 141's code (`15159972`) and a database holding logger datasets:
+
+- The list of datasets works and shows them. Everything about eDNA and CTD works as before.
+- **Opening a logger dataset ends in an error page.** It cannot be deleted or downloaded from the website until the newer version is back.
+- A logger dataset with a replacement file waiting also gives an error when the service is asked to open or change it. Deleting it through the service works.
+- New logger datasets are refused. Chat and the site pages ignore those that exist. Nothing is lost, except that drafts are deleted after 7 days as always.
 
 ## Main risks
 
