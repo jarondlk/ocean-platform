@@ -20,7 +20,7 @@ from google import genai
 from google.genai import types
 
 from assistant import figures as charts
-from assistant.tools import TOOL_NAMES, OceanData, Tools
+from assistant.tools import TOOL_NAMES, OceanData, Tools, fitted
 
 PROJECT = os.environ.get("OCEAN_ASSISTANT_PROJECT", "ocean-v1-beta-20261101")
 LOCATION = os.environ.get("OCEAN_ASSISTANT_LOCATION", "global")
@@ -32,7 +32,7 @@ MAX_RESULT_CHARS = 24_000
 SYSTEM = """You are OCEAN, a research assistant for Japanese coastal ocean data. You help researchers and citizen scientists.
 
 Data you can reach, only through your tools:
-- ANEMONE environmental DNA (eDNA): water samples across Japan, 2017-12 to 2023-12, with place, time and the fish taxa detected.
+- ANEMONE environmental DNA (eDNA): water samples across Japan, 2017-12 to 2023-09, with place, time and the fish taxa detected.
 - Satellite sea-surface temperature (MUR SST) at each eDNA sample's place and day.
 - CTD profiles (temperature, salinity, oxygen, chlorophyll and more by depth) at Ishinomaki, Mutsu and Onagawa, 2024-01 to 2026-11.
 
@@ -198,7 +198,7 @@ class Assistant:
                     (overview if call.name == "my_datasets" else figures).extend(charts.build_own(call.name, args, result, own))
                 elif figure := charts.build(call.name, args, result, self.tools.data):
                     figures.append(figure)
-                text_result = json.dumps(result, ensure_ascii=False, default=str)
+                text_result = fitted(result, MAX_RESULT_CHARS)
                 if len(text_result) > MAX_RESULT_CHARS:
                     text_result = text_result[:MAX_RESULT_CHARS] + '..."[truncated]"'
                 calls_made.append({"name": call.name, "args": args,

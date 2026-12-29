@@ -1,0 +1,66 @@
+"""My data answers within its limits, and in seconds, for files far from any real one. All data invented."""
+import base64
+import json
+import lzma
+import time
+
+import pytest
+
+from api import user_data_anemone as anemone, user_data_excel as excel
+from api.user_data_checks import check
+from tests.excel_files import workbook
+
+SECONDS = 10  # each takes under 2 on a laptop
+
+
+@pytest.fixture(autouse=True)
+def in_time():
+    start = time.process_time()
+    yield
+    assert time.process_time() - start < SECONDS
+
+
+def codes(report):
+    return {problem["code"] for problem in report["problems"]}
+
+
+def folder(**files):
+    return json.dumps({f"run/{name}.tsv.xz": base64.b64encode(lzma.compress(text.encode())).decode() for name, text in files.items()}).encode()
+
+
+def refused(bundle):
+    with pytest.raises(anemone.Unreadable) as found:
+        anemone.convert(bundle)
+    return found.value.code
+
+
+@pytest.mark.parametrize("table", [
+    "station,date,depth_m,temperature_c\nS,2024-06-01" + " " * 120_000 + "x,1,5\n",
+    "cast_id,date,depth_m,temperature_c\n2024-01-01-" + "a " * 60_000 + "é_,2024-06-01,1,5\n",
+])
+def test_nothing_is_made_from_a_very_long_cell(table):
+    assert "missing_column" in codes(check("ctd", {"profiles": table.encode()}))
+
+
+def test_a_chosen_cast_is_not_made_from_very_long_cells():
+    table = "station,date,depth_m,temperature_c\n" + ("S,2024-06-01" + " " * 100_000 + "x,1,5\n") * 50
+    report = check("ctd", {"profiles": table.encode(), "columns": {"profiles": {"cast_id": "=station+date"}}})
+    assert not report["ok"] and "nothing_to_make" in codes(report)
+
+
+def test_the_lines_of_an_anemone_folder_have_a_limit(monkeypatch):
+    monkeypatch.setattr(anemone, "MAX_LINES", 5)
+    lines, fish = "samplename\tkey\tvalue\ns1\tsamp_name\tA\n", "samplename\tspecies\tnreads\n" + "s1\tMugil cephalus\t1\n" * 2
+    assert anemone.convert(folder(sample=lines + "s1\tnote\tx\n" * 2, community_qc3nn_target=fish))[2]["samples"] == 1
+    assert refused(folder(sample=lines + "s1\tnote\tx\n" * 3, community_qc3nn_target=fish)) == "anemone_too_large"  # both files count
+
+
+def test_an_anemone_file_of_many_samples_or_columns_is_refused():
+    assert refused(folder(sample="samplename\tkey\tvalue\n" + "".join(f"s{i}\tk\tv\n" for i in range(400_000)))) == "anemone_too_large"
+    assert refused(folder(sample="samplename\tkey\tvalue" + "\tx" * 1_000_000 + "\n" + "a\n" * 2_000_000)) == "anemone_too_large"
+
+
+def test_hidden_columns_listed_many_times_count_once():
+    columns = "<cols>" + '<col min="4" max="16384" hidden="1"/>' * 60_000 + "</cols>"
+    sheet = excel.open_sheet(workbook({"rows": [["sample_id", "site", "collected_at", "salinity"], ["A1", "Bay", "2024-06-01", 33]], "columns": columns}))
+    assert len(list(sheet.rows)) == 2 and len(sheet.hidden_columns) == 1

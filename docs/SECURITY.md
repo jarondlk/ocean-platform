@@ -1,5 +1,9 @@
 # Application Security Model
 
+> **Not current.** This was written for the old site (v0.7) and is kept for reference;
+> parts of it, such as the tables and routes, differ on oceaninfobio.com. To operate
+> that site, use [the runbook](RUNBOOK.md).
+
 ## Scope
 
 OCEAN Platform is an invite-only research application. It stores user

@@ -18,7 +18,7 @@ import pandas as pd
 
 from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
-from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _records
+from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _listed, _records
 
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
@@ -42,6 +42,8 @@ SST_LIMITS = [
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
 ]
+COMPARE_COUNTING = ("Counted the same way on both sides, with a taxon and without: a name counts every detection with it or inside it, "
+                    "so a genus or family includes the species in it, and one detection can count under several names.")
 CTD_LIMITS = [
     "These are the person's own files as uploaded. OCEAN has not reviewed them.",
     "Values are as recorded, in the unit given, and are not converted or corrected. Marks for no value and values the sea can't have are left out and counted under left_out.",
@@ -106,13 +108,18 @@ def _same(text: str) -> str:
 
 
 class _Counts(Tools):
-    def _select(self, place=None, *rest, **more):
-        # The person's own site of this name comes before one of OCEAN's named areas.
-        own = self.data.samples.site.map(_same) == _same(place) if place else None
-        if own is None or not own.any():
-            return super()._select(place, *rest, **more)
-        frame, notes = super()._select(None, *rest, **more)
-        return frame[own.loc[frame.index]], [f"'{place}' matched against ANEMONE site names.", *notes]
+    COUNTRY_NOTE = "read as no filter by place: every sample is included, also any taken outside Japan."
+
+    def _exact_site(self, place):
+        # The person's own names as they wrote them: a year in front is part of the name.
+        return self.data.samples.site.map(_same) == _same(place)
+
+    def _sites(self, frame):
+        return frame
+
+    @staticmethod
+    def _named_mask(frame, taxon):
+        return Tools._named_mask(frame, taxon) | (frame.written.str.lower() == taxon.strip().lower())
 
     @staticmethod
     def _taxon_mask(frame, taxon):
@@ -186,6 +193,12 @@ def _ocean_variable(name: str, unit: str) -> dict:
         also = " and as a saturation in %" if name == "oxygen" else ""
         return {"note": f"OCEAN records this in {stated}{also}, not in {unit or 'the same unit'}, so the numbers can't be compared."}
     return {"ctd_profiles_variable": other, "unit": stated or ("no unit" if name == "ph" else "not stated in OCEAN's files, so it may differ")}
+
+
+def _inside_counts(det: pd.DataFrame) -> dict[str, int]:
+    """For every name (lower case) the samples with a detection of it or inside it, as Tools._taxon_mask counts one name."""
+    names = pd.concat([pd.DataFrame({"sample_id": det.sample_id, "name": det[column].str.lower()}) for column in ("taxon", "species", "genus", "family")])
+    return names.groupby("name").sample_id.nunique().to_dict()
 
 
 def _by_depth(groups: pd.DataFrame) -> dict:
@@ -270,12 +283,14 @@ class OwnTools:
                                            first=("collected_utc", "min"), last=("collected_utc", "max"))
                      .reset_index().sort_values(["samples", "site"], ascending=[False, True]))
             product = _product(d)
+            cut = _listed({}, "taxa_not_matched", sorted(det[det.not_matched].taxon.unique().tolist()), 30, "the first 30 names by alphabet")
+            _listed(cut, "sites", sites, 30, "the sites with the most samples")
             return {**({"satellite_temperature": {"product": product["name"], "samples_with_value": int(s.sst_c.notna().sum())}} if product else {}),
                     "samples": len(s), "samples_without_detections": int((~s.sample_id.isin(det.sample_id)).sum()),
                     "first": str(s.collected_utc.min().date()) if len(s) else None,
                     "last": str(s.collected_utc.max().date()) if len(s) else None,
-                    "taxa": int(det.taxon.nunique()), "taxa_not_matched": sorted(det[det.not_matched].taxon.unique().tolist())[:30],
-                    "site_count": len(sites), "sites": _records(sites, 30), "method_as_described_by_the_person": d.method or None}
+                    "taxa": int(det.taxon.nunique()), **cut,
+                    "site_count": len(sites), "method_as_described_by_the_person": d.method or None}
         return self._each(None, work, [*dict.fromkeys([*(OWN_LIMITS if self.edna else ()), *(CTD_LIMITS if self.ctd else ())])], None)
 
     @staticmethod
@@ -286,7 +301,8 @@ class OwnTools:
                     .reset_index().sort_values(["casts", "station"], ascending=[False, True]))
         return {"type": "CTD casts", "casts": len(casts), "first": _day(casts.date.min()), "last": _day(casts.date.max()),
                 "max_depth_m": _clean(float(casts.max_depth.max())), "measurements": d.ctd.measurements, "station_count": len(stations),
-                "stations": [{**row, "first": _day(row["first"]), "last": _day(row["last"])} for row in _records(stations, 30)],
+                **_listed({}, "stations", [{**row, "first": _day(row["first"]), "last": _day(row["last"])} for row in _records(stations, len(stations))],
+                          30, "the stations with the most casts"),
                 "method_as_described_by_the_person": d.method or None}
 
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
@@ -318,7 +334,8 @@ class OwnTools:
             product = _product(d)
             columns = ["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity", *(["sst_c"] if product else [])]
             return {"satellite": product, "sample": _records(sample[columns].rename(columns={"sst_c": "satellite_sst_c"}))[0],
-                    "taxa_total": int(taxa.taxon.nunique()), "taxa": _records(taxa[["taxon", "written", "rank", "family", "reads", "not_matched"]], MAX_ROWS)}
+                    "taxa_total": int(taxa.taxon.nunique()),
+                    **_listed({}, "taxa", taxa[["taxon", "written", "rank", "family", "reads", "not_matched"]], MAX_ROWS, "the rows with the most reads")}
         return self._each(dataset, work)
 
     def my_detection_frequency(self, taxon: str | None = None, dataset: str | None = None, place: str | None = None,
@@ -367,8 +384,8 @@ class OwnTools:
             if months:
                 hit = hit[hit.month.isin(months)]
             if hit.site.nunique() != 1:
-                return {"error": "No samples of yours match this site." if hit.empty else "Several of your sites match; name one.",
-                        "your_sites": sorted((hit if len(hit) else mine).site.unique().tolist())[:30]}
+                return _listed({"error": "No samples of yours match this site." if hit.empty else "Several of your sites match; name one."},
+                               "your_sites", sorted((hit if len(hit) else mine).site.unique().tolist()), 30, "the first 30 names by alphabet")
             lat, lon = hit.lat.median(), hit.lon.median()
             result = {"your_site": {"site": hit.site.iloc[0], "lat": _clean(float(lat)), "lon": _clean(float(lon)), "samples": len(hit),
                                     "months_sampled": sorted(int(m) for m in hit.month.unique()),
@@ -411,21 +428,23 @@ class OwnTools:
                     found = None
             else:
                 rows = []
-                top = mine_det.groupby("taxon").sample_id.nunique().sort_values(ascending=False, kind="stable").head(15)
+                unknown, their_counts = mine_det.groupby("taxon").not_matched.first(), _inside_counts(their_det)
+                counts = _inside_counts(mine_det)
+                top = pd.Series({name: counts[name.lower()] for name in unknown.index}, dtype=int).sort_values(ascending=False, kind="stable")
                 for name in top.index:
-                    unmatched = bool(mine_det[mine_det.taxon == name].not_matched.iloc[0])
-                    n = their_det[their_det.taxon == name].sample_id.nunique()
+                    unmatched, n = bool(unknown[name]), their_counts.get(name.lower(), 0)
                     rows.append({"taxon": name, "your_samples_with_taxon": int(top[name]), "your_frequency": round(top[name] / len(hit), 3),
                                  **({"ocean": "not in OCEAN's list of taxa; not a zero"} if unmatched else
                                     {"ocean_samples_with_taxon": int(n), "ocean_frequency": round(n / len(theirs), 3) if len(theirs) else None})})
-                result["your_taxa"] = rows
+                _listed(result, "your_taxa", rows, 15, "the taxa in the most of your samples")
+            result["counting"] = COMPARE_COUNTING
             sites = []
-            for place, row in near.head(20).iterrows():
+            for place, row in near.iterrows():
                 ids = theirs[theirs.place == place].sample_id
                 sites.append({"site": place, "km": round(float(row.km), 1), "samples": len(ids),
                               **({"samples_with_taxon": int(ids.isin(found).sum())} if found is not None else {})})
-            result.update(ocean_samples=len(theirs), ocean_site_count=len(near), ocean_sites=sites)
-            return result
+            result.update(ocean_samples=len(theirs), ocean_site_count=len(near))
+            return _listed(result, "ocean_sites", sites, 20, "the nearest sites")
         result = self._each(dataset, work, OWN_LIMITS + COMPARE_LIMITS)
         if result.get("datasets") and any("ocean_sites" in r for r in result["datasets"]):
             result["data_from"] = "the person's own datasets, beside OCEAN's data; the two are counted separately"
@@ -439,9 +458,10 @@ class OwnTools:
             found, told = _at(d.ctd.casts, station, date_from, date_to)
             if "error" in told:
                 return told
-            shown = _records(found.rename(columns={"depths": "depths_measured", "max_depth": "max_depth_m"}), min(max(int(limit), 1), MAX_ROWS))
-            return {**told, "total": len(found), "shown": len(shown), "measurements": d.ctd.measurements,
-                    "casts": [{**row, "date": _day(row["date"])} for row in shown]}
+            found = found.rename(columns={"depths": "depths_measured", "max_depth": "max_depth_m"})
+            listed = _listed({}, "casts", found, min(max(int(limit), 1), MAX_ROWS), "the oldest casts")
+            listed["casts"] = [{**row, "date": _day(row["date"])} for row in listed["casts"]]
+            return {**told, "total": len(found), "shown": len(listed["casts"]), "measurements": d.ctd.measurements, **listed}
         return self._each(dataset, work, CTD_LIMITS, "ctd")
 
     def my_ctd_profiles(self, variable: str = "temperature", dataset: str | None = None, station: str | None = None,

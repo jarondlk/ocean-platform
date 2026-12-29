@@ -1,5 +1,8 @@
 # Beta deployment continuation — 2026-11-26 JST
 
+> **Not current.** This log ends in November 2026 and covers the research path, removed
+> on Dec 2. Don't use its commands or versions; use [the runbook](../../../RUNBOOK.md).
+
 ## November 26 — Counts-only outbox observer qualified locally
 
 The read-only observer counts current active explorations and answers with

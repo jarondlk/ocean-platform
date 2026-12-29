@@ -1406,6 +1406,7 @@
       "type": "object"
     },
     "ScopeCompatibility": {
+      "additionalProperties": false,
       "properties": {
         "analysis_id": {
           "anyOf": [
@@ -1459,6 +1460,7 @@
       "type": "object"
     },
     "ScopeEvidence": {
+      "additionalProperties": false,
       "properties": {
         "field": {
           "title": "Field",

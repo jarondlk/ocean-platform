@@ -85,10 +85,17 @@ def test_oxygen_in_another_unit_names_both_of_oceans(mine):
 
 def test_missing_marks_and_impossible_values_are_left_out_and_counted(mine):
     salt = only(mine.my_ctd_profiles("salinity"))
-    assert (salt["observations"], salt["left_out"], salt["groups"][1]["max"]) == (4, {"no_value": 1, "impossible_value": 1}, 33.6)
+    assert (salt["observations"], salt["left_out"], salt["groups"][1]["max"]) == (4, {"no_value": 2, "impossible_value": 0}, 33.6)  # an empty cell and 99999
     assert only(mine.my_ctd_profiles("oxygen"))["left_out"] == {"no_value": 1, "impossible_value": 0}
     none = only(mine.my_ctd_profiles("salinity", date_from="2024-07-01", depth_max_m=1))
-    assert none["error"] and none["left_out"] == {"no_value": 0, "impossible_value": 1}
+    assert none["error"] and none["left_out"] == {"no_value": 1, "impossible_value": 0}
+
+
+def test_marks_for_no_value_are_told_apart_from_numbers_the_sea_cant_have():
+    rows = "".join(f"A,Pier,2024-06-01,{i},{cell}\n" for i, cell in enumerate((*["33.1"] * 40, "-999", "9999", "-9.990e-29", "n/a", "88", "-3")))
+    own = OwnTools([ctd(content=f"cast_id,station,date,depth_m,salinity\n{rows}".encode(), units={"salinity": "PSU"})], None)
+    found = only(own.my_ctd_profiles("salinity"))
+    assert (found["observations"], found["left_out"]) == (40, {"no_value": 4, "impossible_value": 2})
 
 
 def test_counts_are_the_same_as_for_oceans_casts():
@@ -103,7 +110,7 @@ def test_counts_are_the_same_as_for_oceans_casts():
             a, b = theirs.ctd_profiles(group_by=by, **more), only(own.my_ctd_profiles("temperature", group_by=by, **more))
             assert all(a[k] == b[k] for k in ("observations", "casts", "dates"))
             plain = [{k: g[k] for k in (by, "observations", "mean", "min", "max")} for g in b["groups"]]
-            assert sorted(plain, key=lambda g: g[by]) == a["groups"]
+            assert plain == a["groups"]
 
 
 def test_a_unit_is_always_given_and_only_the_same_unit_is_offered_for_comparison(mine):

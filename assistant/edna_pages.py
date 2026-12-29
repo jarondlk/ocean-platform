@@ -9,18 +9,13 @@ from __future__ import annotations
 
 from functools import cached_property
 import math
-import re
 
 import pandas as pd
 
+from assistant.places import site_id
 from assistant.tools import LIMITS, SOURCES, OceanData
 
-_YEAR_PREFIX = re.compile(r"^\d{4}-")
 MAX_SITE_TAXA = 2000  # above any site today (576), so two sites can be compared without gaps
-
-
-def site_id(name: str) -> str:
-    return _YEAR_PREFIX.sub("", name or "").strip()
 
 
 def _num(value, digits: int | None = None):

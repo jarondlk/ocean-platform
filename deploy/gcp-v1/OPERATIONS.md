@@ -1,5 +1,10 @@
 # C24 operator runbook and live gates
 
+> **Not current,** except
+> [Starting for the first visitor](#starting-for-the-first-visitor). The research controller, queue and worker
+> described here were deleted on Dec 2, 2026. To operate the site, use
+> [the runbook](../../docs/RUNBOOK.md).
+
 Status: configuration-only. This runbook does not authorize or perform cloud
 changes. All gates in a rendered manifest start `not_run`; there is no CLI
 option which marks them passed or enables dispatch. Scheduled messages remain
@@ -101,11 +106,12 @@ showed 20.6 seconds for nearly every such request:
   compiled. Python can't keep compiled files at run time (read-only files).
 - The API logs how long the catalogue check took (`Stored catalogue checked in …`), so the
   12.4 seconds can be split before anything more is changed there.
-- The startup checks should run every second for `sql-proxy` (timeout 1 s, 120
+- Since 2026-12-29 the startup checks on dev and live run every second for `sql-proxy` (timeout 1 s, 120
   failures) and every 2 seconds for `frontend` (timeout 2 s, 90 failures): the same
-  total time before giving up as before. Startup CPU boost should be on. Change these
+  total time before giving up as before. Startup CPU boost is on. An ordinary image update keeps these settings. Change them
   on an exported service description: `gcloud run services update --startup-probe`
   can't set the `Host` headers the website's check needs.
+- With both, one first visit to dev took 15.4 seconds (four before: about 20.5). Live is not timed yet.
 - Only a minimum of one instance removes the wait altogether; it is billed all day.
 
 ## 4. Drain, uncertainty and recovery

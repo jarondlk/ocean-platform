@@ -1,5 +1,8 @@
 # Planning Hub instructions
 
+> **Not current.** These instructions served the building of components C01 to C27,
+> which is finished. Start from START_HERE.md at the top of the repository.
+
 Work in the existing checkout on overhaul. The legacy production site and main
 remain unchanged. The initial setup receipt is historical; the current plan has
 28 specifications (P00 plus C01–C27) and 84 prompts.

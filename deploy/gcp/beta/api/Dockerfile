@@ -1,6 +1,7 @@
 # Generated context only: prepare_context.py refuses uncommitted source bytes.
-# Official library/python index read from registry-1.docker.io on 2026-11-02 JST.
-FROM python:3.12.15-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70
+# Official library/python index. The slim API build (deploy/gcp/beta/assistant/prepare_slim_context.py)
+# starts from this image too, so a new digest here renews its system packages and Python.
+FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DEPLOYMENT_ENV=production ENABLE_V1_RESEARCH_CONTROLLER=false \
     ENABLE_V1_RESEARCH_DISPATCH=false ENABLE_V1_SYNTHESIS=false \
