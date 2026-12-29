@@ -286,7 +286,7 @@ def test_only_uploads_may_be_large(client):
 
 
 @pytest.mark.parametrize("name, body", [
-    ("create", {"name": " ", "kind": "edna"}), ("create", {"name": "a", "kind": "logger"}), ("create", {"name": "a", "kind": "edna", "user_id": "x"}),
+    ("create", {"name": " ", "kind": "edna"}), ("create", {"name": "a", "kind": "metagenome"}), ("create", {"name": "a", "kind": "edna", "user_id": "x"}),
     ("get", {"id": "../x"}), ("upload", {"id": "0" * 32, "role": "original", "filename": "a", "content": "YQ=="}), ("list", {"user_id": "x"}),
 ])
 def test_malformed_requests_are_refused(client, name, body):
@@ -572,7 +572,7 @@ def test_a_site_page_has_the_fields_of_oceans_own():
     from api.user_data_sites import site_page
     page = site_page({"samples": SAMPLES, "detections": DETECTIONS}, "Asia/Tokyo", "Bay", {})
     source = inspect.getsource(EdnaPages.site) + inspect.getsource(EdnaPages._site_rows.func)
-    for field in set(page) - {"unmatched"} | set(page["taxa_found"][0]) - {"own"}:
+    for field in set(page) - {"unmatched", "sample_days"} | set(page["taxa_found"][0]) - {"own"}:
         assert f'"{field}"' in source, field
 
 

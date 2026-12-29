@@ -9,7 +9,7 @@ const MAX_FILE_BODY = 13_985_109, FILE_DEADLINE = 60_000, FILE_UPLOAD_PATH = "/m
 // One batch of satellite temperatures waits for NOAA's server.
 const SATELLITE_PATH = "/my-data/satellite", REPLACE_PATH = "/my-data/replace";
 // These may read or check the person's files again, which takes seconds for large ones.
-const SLOW_PATHS = new Set([FILE_UPLOAD_PATH, FILE_DOWNLOAD_PATH, SATELLITE_PATH, REPLACE_PATH, "/my-data/get", "/my-data/update", "/my-data/sites", "/my-data/site", "/my-data/taxon", "/my-data/casts", "/my-data/stations", "/my-data/station", "/my-data/station-cast"]);
+const SLOW_PATHS = new Set([FILE_UPLOAD_PATH, FILE_DOWNLOAD_PATH, SATELLITE_PATH, REPLACE_PATH, "/my-data/get", "/my-data/update", "/my-data/sites", "/my-data/site", "/my-data/taxon", "/my-data/casts", "/my-data/logger", "/my-data/stations", "/my-data/station", "/my-data/station-cast"]);
 // Catalogue reads and the account's saved chats. The data assistant streams
 // through its own route (research/assistant/chat); old research paths are no
 // longer forwarded.
@@ -21,7 +21,7 @@ const ALLOWED_PATHS = new Set([
   "/catalogue/ctd/stations", "/catalogue/ctd/station", "/catalogue/ctd/cast",
   "/research/assistant/chats/list", "/research/assistant/chats/get", CHAT_SAVE_PATH, "/research/assistant/chats/delete",
   "/admin/users/list", "/admin/users/update", "/admin/users/activity", "/admin/invitations/create", "/admin/invitations/revoke", "/admin/evaluation/latest",
-  "/my-data/list", "/my-data/create", FILE_UPLOAD_PATH, "/my-data/get", "/my-data/update", FILE_DOWNLOAD_PATH, "/my-data/delete", "/my-data/sites", "/my-data/site", "/my-data/taxon", REPLACE_PATH, SATELLITE_PATH, "/my-data/casts",
+  "/my-data/list", "/my-data/create", FILE_UPLOAD_PATH, "/my-data/get", "/my-data/update", FILE_DOWNLOAD_PATH, "/my-data/delete", "/my-data/sites", "/my-data/site", "/my-data/taxon", REPLACE_PATH, SATELLITE_PATH, "/my-data/casts", "/my-data/logger",
   "/my-data/stations", "/my-data/station", "/my-data/station-cast",
 ]);
 export function proxyPath(path: string, method: string): boolean {

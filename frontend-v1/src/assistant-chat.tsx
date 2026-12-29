@@ -36,6 +36,7 @@ const TOOL_LABELS: Record<string, readonly [string, string]> = {
   my_sst_summary: ["Summarized satellite temperature at your samples", "自分の試料の衛星海面水温を集計"],
   compare_my_samples_by_sst: ["Compared your samples from warmer and cooler water", "自分の試料を高水温・低水温で比較"],
   compare_my_site: ["Compared your site with OCEAN's nearby", "自分の地点を近くのOCEANの地点と比較"],
+  my_logger_temperature: ["Summarized your loggers' temperatures", "自分のロガーの水温を集計"],
   my_casts: ["Listed your CTD casts", "自分のCTD観測を一覧"], my_ctd_profiles: ["Summarized your CTD measurements", "自分のCTD測定値を集計"],
 };
 export const EXAMPLES: readonly (readonly [string, string])[] = [

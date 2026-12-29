@@ -8,6 +8,7 @@ import csv
 from datetime import datetime, timedelta
 import io
 import lzma
+import math
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -120,3 +121,26 @@ for k, (i, s, d, t, a, o, w, c) in enumerate(SAMPLES):
     for file, rows in (("sample", [["samplename", "key", "value"], *([full, key, value] for key, value in facts.items() if value is not None)]),
                        ("community_qc3nn_target", [RANKS, *([row.get(column, "") for column in RANKS] for row in found)])):
         (FOLDER / full / f"{file}.tsv.xz").write_bytes(lzma.compress("".join("\t".join(map(str, row)) + "\n" for row in rows).encode()))
+
+# 11. Temperature loggers at the survey's two places, for its days: OCEAN's template, HOBOware's CSV export as publicly documented, and mistakes.
+START = datetime(2024, 5, 31, 12)
+
+
+def water(at, warmer=0.0):
+    """An invented temperature: warming through June, warmest in the afternoon."""
+    days = (at - START).total_seconds() / 86400
+    return round(15.8 + 0.15 * days + 0.6 * math.sin((at.hour + at.minute / 60 - 9) / 24 * 2 * math.pi) + warmer, 2)
+
+
+hours = [START + timedelta(hours=h) for h in range(24 * 32)]
+write("11-loggers", "template.csv", [["site", "time", "temperature_c", "logger_id", "depth_m", "lat", "lon"]] + [
+    [s, f"{t:%Y-%m-%d %H:%M}", water(t, more), logger, 2, a, o] for s, logger, more, a, o in (("Mock Bay", "ML-1", 0, 38.31, 141.52), ("Mock Cape", "ML-2", -0.7, 38.25, 141.60)) for t in hours])
+# In the air until it was set out, as the check must point out; the last rows are what the logger notes itself.
+half = [START + timedelta(minutes=30 * k) for k in range(48 * 32)]
+for file, unit, value in (("hobo-export.csv", "°C", lambda v: v), ("hobo-fahrenheit.csv", "°F", lambda v: round(v * 9 / 5 + 32, 2))):
+    write("11-loggers", file, [["#", "Date Time, GMT+09:00", f"Temp, {unit} (LGR S/N: 10000001, SEN S/N: 10000001)", "Coupler Attached (LGR S/N: 10000001)", "End Of File (LGR S/N: 10000001)"]] + [
+        [k + 1, f"{t:%m/%d/%y %I:%M:%S %p}", value(water(t) + (7 if k < 5 else 0)), "", ""] for k, t in enumerate(half)] + [
+        [len(half) + 1, f"{half[-1] + timedelta(minutes=9):%m/%d/%y %I:%M:%S %p}", "", "Logged", ""], [len(half) + 2, f"{half[-1] + timedelta(minutes=9):%m/%d/%y %I:%M:%S %p}", "", "", "Logged"]],
+          title=[["Plot Title: MOCK 10000001"]])
+write("11-loggers", "mistakes.csv", [["site", "time", "temp", "lat"]] + [["Mock Bay", when, value, 38.31] for when, value in (
+    ("2024-06-01 07:00", 16.0), ("2024-06-01 08:00", 16.1), ("2024-06-01 09:00", 16.2), ("2024-06-01 10:00", "warm"), ("2024-06-01 10:00", 16.4), ("2024-06-01 10:00", 16.4), ("2024-06-01 25:00", 16.5), ("2024-06-01 12:00", ""), ("2024-06-04 12:00", -999), ("2024-06-05 12:00", 17.1))])

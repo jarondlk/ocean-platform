@@ -37,8 +37,8 @@ def policy_for_request(method: str, path: str) -> Optional[RateLimitPolicy]:
         return RateLimitPolicy('my_data_files', 20)
     if method == 'POST' and path in {'/my-data/site', '/my-data/taxon'}:
         return RateLimitPolicy('my_data_site', 30)  # reads the datasets' files each time
-    if method == 'POST' and path == '/my-data/casts':
-        return RateLimitPolicy('my_data_casts', 60)  # one for each cast opened; reads the file each time
+    if method == 'POST' and path in {'/my-data/casts', '/my-data/logger'}:
+        return RateLimitPolicy('my_data_casts', 60)  # one for each cast or logger opened; reads the file each time
     if method == 'POST' and path in {'/my-data/get', '/my-data/update', '/my-data/replace'}:
         return RateLimitPolicy('my_data_checks', 60)  # each may check the files again
     if method == 'POST' and path == '/my-data/station':

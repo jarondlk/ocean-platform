@@ -11,7 +11,7 @@ from api.user_data_checks import check
 from api.user_data_sites import site_page
 
 MOCK = Path(__file__).parent / "fixtures" / "my_data_mock"
-LAYOUTS = sorted(p.name for p in MOCK.iterdir() if p.is_dir() and not p.name.startswith(("8", "10")))  # 10 is a folder tree: test_user_data_anemone.py
+LAYOUTS = sorted(p.name for p in MOCK.iterdir() if p.is_dir() and not p.name.startswith(("8", "10", "11")))  # 10 is a folder tree: test_user_data_anemone.py; 11 is loggers: test_user_data_loggers.py
 SAMPLES = b"sample_id,site,collected_at\nA1,Bay,2024-06-01\nA2,Bay,2024-06-02\n"
 
 

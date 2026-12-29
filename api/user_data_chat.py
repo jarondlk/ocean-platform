@@ -4,8 +4,8 @@ The owner always comes from the verified sign-in. A dataset takes part only whil
 owner has switched chat on; both are checked again when its files are read, so switching it off or
 deleting it takes effect at once. Files are read only if the assistant looks something up in them.
 Sent to the model: the dataset's name, the described method, and the rows a lookup returns, with satellite temperatures if they were looked up. Not sent:
-who collected the data, the notes, and file names. CTD values are sent in the unit the person's file
-states or the person chose, never converted.
+who collected the data, the notes, and file names. Of a temperature logger only daily or monthly values are sent (mean, lowest, highest and number of readings); with one reading a day these are the readings. CTD values are sent in the unit the person's file
+states or the person chose, never converted; a logger's temperatures are in °C, converted only from a stated or chosen °F.
 """
 from __future__ import annotations
 
@@ -20,13 +20,14 @@ from api import user_data_satellite as satellite
 from api.user_data_casts import cast_list
 from api.user_data_checks import _number, measured
 from api.user_data_layouts import NO_VALUE, reading
+from api.user_data_loggers import overview, zone_name
 from api.user_data_sites import _read
-from assistant.own_data import Casts, Frames, OwnDataset, Unavailable
+from assistant.own_data import Casts, Frames, Loggers, OwnDataset, Unavailable
 from db.app_models import UserDataset
 
 
 def _switched_on(row) -> bool:
-    return row.kind in ("edna", "ctd") and row.status == "ready" and json.loads(row.details_json).get("chat") is True
+    return row.kind in ("edna", "ctd", "logger") and row.status == "ready" and json.loads(row.details_json).get("chat") is True
 
 
 def frames(files: dict[str, bytes], zone: str | None, names, sst_source: str | None = None) -> Frames:
@@ -83,7 +84,7 @@ def switched_on(session_factory, user_id) -> list[OwnDataset]:
 
 
 def _loader(session_factory, user_id, dataset_id):
-    def load() -> Frames | Casts:
+    def load() -> Frames | Casts | Loggers:
         try:
             with session_factory() as session:
                 row = datasets._one(session, user_id, dataset_id)
@@ -94,6 +95,11 @@ def _loader(session_factory, user_id, dataset_id):
                 known = datasets.known_names() if kind == "edna" else None
                 if kind == "edna" and known is None:
                     raise Unavailable
+                if kind == "logger":
+                    if not (found := datasets._loggers_of(session, row)):
+                        raise Unavailable
+                    loggers, minutes = found
+                    return Loggers([overview(one, minutes) for one in loggers], lambda at: loggers[at].daily(minutes), zone_name(minutes))
                 contents, details = datasets._contents(session, row), json.loads(row.details_json)
                 zone = details.get("time_zone")
         except SQLAlchemyError:

@@ -4,21 +4,26 @@ import { mySiteId, parseSite, type EdnaSitePage, type OwnTaxon } from "./edna-mo
 import { parseCast, parseStation, type CtdCast, type CtdStationPage, type OwnStationRow } from "./ctd-model.ts";
 import templates from "./my-data-templates.json" with { type: "json" };
 
-export type Kind = "edna" | "ctd";
-export type Role = "samples" | "detections" | "profiles";
+export type Kind = "edna" | "ctd" | "logger";
+export type Role = "samples" | "detections" | "profiles" | "temperatures";
 /** The files each type of dataset has. */
-export const ROLES: Readonly<Record<Kind, readonly Role[]>> = { edna: ["samples", "detections"], ctd: ["profiles"] };
+export const ROLES: Readonly<Record<Kind, readonly Role[]>> = { edna: ["samples", "detections"], ctd: ["profiles"], logger: ["temperatures"] };
 export const TEMPLATES: Readonly<Record<Role, string>> = templates;
 export type Problem = { code: string; level: "error" | "warning" | "note"; file: Role; column?: string; to?: string; count: number; examples: { row: number; value?: string }[] };
 export type Summary = { samples?: number; sites?: number; controls?: number; with_coordinates?: number; first?: string | null; last?: string | null;
   detections?: number; taxa?: number; reads?: number; samples_without_detections?: number;
-  casts?: number; stations?: number; depths?: number; max_depth?: number | null; measurements?: Measurement[] };
-/** One measured column of a CTD file. `stated`: its name says the unit; otherwise the person chooses from `options`. */
+  casts?: number; stations?: number; depths?: number; max_depth?: number | null; measurements?: Measurement[];
+  readings?: number; loggers?: number; /** The shortest and longest usual time between two readings, in seconds. */ interval?: [number, number] | null; mean?: number; min?: number; max?: number; /** The time zone in which the days are counted. */ zone?: string };
+/** One measured column of a CTD or logger file. `stated`: its name says the unit; otherwise the person chooses from `options`. */
 export type Measurement = { name: string; column: string; unit: string | null; stated: boolean; values: number; options?: string[] };
 export type Units = Record<string, string | null>;
 export type Cast = { key: string; cast: string; station: string; date: string | null; lat: number | null; lon: number | null; depths: number; max_depth: number };
 /** `every`: only each nth depth is given, for casts with more depths than a chart can show. */
 export type Profile = Cast & { every: number; depthsAt: number[]; measurements: { name: string; unit: string | null; values: (number | null)[] }[] };
+export type Logger = { key: string; site: string; logger: string; /** The shallowest and the deepest, or none. */ depths: number[]; readings: number; interval: number | null; first: string; last: string; mean: number; min: number; max: number };
+export type Daily = { date: string[]; readings: number[]; mean: number[]; min: number[]; max: number[] };
+/** `daily`: of the chosen logger, the last days of `days` where there are too many. */
+export type Loggers = { loggers: Logger[]; zone: string; chosen: Logger; days: number; daily: Daily };
 export type Casts = { casts: Cast[]; total: number; profile: Profile };
 export type Details = { time_zone: "Asia/Tokyo" | "UTC" | null; collected_by: string; method: string; notes: string };
 /** The public services satellite temperature can come from (api/user_data_satellite.py), the usual one first. */
@@ -42,7 +47,7 @@ export type CheckedSite = { key?: string; site: string; samples: number; lat?: n
 export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; /** The files the person chose columns for. */ columns_chosen?: Role[]; report: Report; files: StoredFile[]; /** The person's other datasets that hold the same file. */ also_in?: { role: Role; id: string; name: string }[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 /** What the person can choose in one file: its column names, what OCEAN looks for, and which column is read as what. */
-export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null } };
+export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null }; /** The orders in which dates such as 06/01/24 can be read, where the file doesn't settle it, and the one chosen. */ orders?: { options: string[]; read: string | null } };
 /** The sheets of an Excel file with something in them, when there are several, and the one read. */
 export type FileSheets = { names: string[]; read: string | null };
 /** The person's choices, with the sheet under "sheet": "" for "not in this file", null for what OCEAN recognises by itself. */
@@ -123,6 +128,11 @@ export function createMyDataClient(fetcher: Fetcher) {
       const p = v.profile, lists = p && Array.isArray(p.depth_values) && Array.isArray(p.measurements);
       return Array.isArray(v.casts) && lists ? { casts: v.casts, total: v.total, profile: { ...p, depthsAt: p.depth_values } } : undefined;
     }),
+    /** A logger dataset's loggers, with the daily temperatures of one: the first unless `key` says which. */
+    logger: (id: string, key?: string) => call<Loggers>(fetcher, "logger", { id, ...(key ? { key } : {}) }, v => {
+      const chosen = Array.isArray(v.loggers) && v.loggers.find((one: Logger) => one.key === v.chosen);
+      return chosen && (["date", "readings", "mean", "min", "max"] as const).every(name => Array.isArray(v.daily?.[name])) ? { ...v, chosen } : undefined;
+    }),
     stations: () => call<OwnStationRow[]>(fetcher, "stations", {}, v => Array.isArray(v.stations) ? v.stations : undefined),
     station: (id: string, key: string) => call<CtdStationPage>(fetcher, "station", { id, key }, v => {
       const address = mySiteId(id, key);
@@ -158,22 +168,25 @@ export function placeFrom(search: string): Place {
 export function fileSize(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
-export const roleName = (role: Role, locale: Locale) => role === "samples" ? say(locale, "Samples", "試料") : role === "detections" ? say(locale, "Detections", "検出") : say(locale, "Profiles", "鉛直プロファイル");
-export const kindName = (kind: Kind, locale: Locale) => kind === "ctd" ? say(locale, "CTD depth profiles", "CTDの鉛直プロファイル") : say(locale, "eDNA samples and detections", "環境DNAの試料と検出");
+export const roleName = (role: Role, locale: Locale) => role === "samples" ? say(locale, "Samples", "試料") : role === "detections" ? say(locale, "Detections", "検出") : role === "profiles" ? say(locale, "Profiles", "鉛直プロファイル") : say(locale, "Temperatures", "水温の記録");
+export const kindName = (kind: Kind, locale: Locale) => kind === "ctd" ? say(locale, "CTD depth profiles", "CTDの鉛直プロファイル") : kind === "logger" ? say(locale, "Temperature loggers", "水温ロガー") : say(locale, "eDNA samples and detections", "環境DNAの試料と検出");
 const MEASURED: Record<string, [string, string]> = { depth_m: ["Depth", "水深"], temperature: ["Temperature", "水温"], salinity: ["Salinity", "塩分"], oxygen: ["Dissolved oxygen", "溶存酸素"],
   oxygen_saturation: ["Oxygen saturation", "酸素飽和度"], chlorophyll: ["Chlorophyll", "クロロフィル"], turbidity: ["Turbidity", "濁度"], density: ["Density", "密度"], sigma_t: ["Sigma-t", "シグマt（σt）"], ph: ["pH", "pH"] };
 const FIELDS: Record<string, [string, string]> = { sample_id: ["Sample ID", "試料ID"], site: ["Site", "地点"], collected_at: ["Collection date", "採水日"], time: ["Time of day", "時刻"], lat: ["Latitude", "緯度"], lon: ["Longitude", "経度"],
   water_temp_c: ["Water temperature (°C)", "水温（°C）"], volume_ml: ["Filtered volume (mL)", "ろ過量（mL）"], device: ["Device", "採水器具"], is_control: ["Negative control", "陰性対照"], project: ["Project", "プロジェクト"],
-  taxon: ["Species or group", "種・分類群"], reads: ["Reads", "リード数"], cast_id: ["Cast ID", "キャストID"], station: ["Station", "観測点"], date: ["Date", "観測日"] };
+  taxon: ["Species or group", "種・分類群"], reads: ["Reads", "リード数"], cast_id: ["Cast ID", "キャストID"], station: ["Station", "観測点"], date: ["Date", "観測日"], clock: ["Time of day, if separate", "時刻（別の列の場合）"], logger_id: ["Logger", "ロガー"] };
 /** What a column holds, in words. */
-export const fieldName = (name: string, locale: Locale) => FIELDS[name]?.[locale === "en" ? 0 : 1] ?? measurementName(name, locale);
+export const fieldName = (name: string, locale: Locale, role?: Role) => role === "temperatures" && name === "time" ? say(locale, "Date and time", "日時") : FIELDS[name]?.[locale === "en" ? 0 : 1] ?? measurementName(name, locale);
 /** A measurement in words; the template's other column names stay as they are. */
 export const measurementName = (name: string, locale: Locale) => MEASURED[name]?.[locale === "en" ? 0 : 1] ?? name;
 
+const ORDERS_JA: Record<string, string> = { "month/day/year": "月/日/年", "day/month/year": "日/月/年", "year/month/day": "年/月/日" };
+export const dateOrder = (order: string, locale: Locale) => locale === "ja" ? ORDERS_JA[order] ?? order : order;
 const n = (count: number, one: string, many: string) => count === 1 ? one : many.replace("#", count.toLocaleString("en"));
 /** One problem from the check, in plain words. An unknown code still says something useful. */
 export function problemText(problem: Problem, locale: Locale): string {
-  const { code, count, column = "" } = problem, to = measurementName(problem.to ?? "", locale), c = count.toLocaleString("en"), field = fieldName(problem.to ?? "", locale);
+  const orders = (problem.to ?? "").split(", ");
+  const { code, count, column = "" } = problem, to = measurementName(problem.to ?? "", locale), c = count.toLocaleString("en"), field = fieldName(problem.to ?? "", locale, problem.file), logger = problem.file === "temperatures";
   const rows = n(count, "1 row", "# rows");
   const text: Record<string, [string, string]> = {
     missing_file: ["This file hasn't been added yet.", "このファイルはまだ追加されていません。"],
@@ -198,11 +211,12 @@ export function problemText(problem: Problem, locale: Locale): string {
     two_times: [`${rows} where the date holds one time and the time column another. The date's time is used.`, `日付に含まれる時刻と時刻の列が異なる行：${c}行。日付の時刻を使用します。`],
     time_unread: [`${rows} with a time that couldn't be read, so only the date is used. Write times as 14:30.`, `時刻を読み取れず、日付のみを使用する行：${c}行。時刻は「14:30」の形式で入力してください。`],
     no_depth: [`${rows} with 9999 as depth, a marker for missing data. ${count === 1 ? "It is" : "They are"} left out.`, `水深が欠測値（9999）のため、使用しない行：${c}行`],
-    sites_not_listed: [`There are too many sites to list them all: ${n(count, "1 is", "# are")} left out of the site lists and the map. Their samples still count.`, `地点が多すぎるため、地点の一覧と地図に含まれない地点：${c}地点。試料は集計に含まれます。`],
+    sites_not_listed: [`There are too many sites to list them all: ${n(count, "1 is", "# are")} left out of the site lists and the map. Their ${logger ? "readings" : "samples"} still count.`, `地点が多すぎるため、地点の一覧と地図に含まれない地点：${c}地点。${logger ? "記録" : "試料"}は集計に含まれます。`],
     no_rows: ["This file has no rows below its column names.", "列名の下にデータの行がありません。"],
     too_many_rows: ["This file has more than 300,000 rows. Split it into smaller datasets.", "30万行を超えています。複数のデータセットに分けてください。"],
     too_many_columns: ["This file has too many columns: up to 60, or 3,000 when each sample or species has its own column.", "列が多すぎます。上限は60列、試料または種ごとに列がある表では3,000列です。"],
-    missing_column: [`The column “${column}” is missing.`, `「${column}」列がありません。`],
+    missing_column: logger ? column === "site" ? ["This file has no column for the site. Type the site's name below, or choose a column.", "このファイルに地点の列がありません。下に地点名を入力するか、列を選んでください。"]
+      : [`No column was recognised as “${fieldName(column, "en", problem.file)}”. Choose it under “Columns”.`, `「${fieldName(column, "ja", problem.file)}」の列が見つかりません。「列の対応」で選んでください。`] : [`The column “${column}” is missing.`, `「${column}」列がありません。`],
     duplicate_column: [`The column “${column}” appears more than once.`, `「${column}」列が重複しています。`],
     nothing_to_make: column === "station" ? [`${rows} whose cast ID has no date with a station beside it, so the station can't be taken from it.`, `キャストIDが「日付＋観測点」の形でないため、観測点を読み取れない行：${c}行`]
       : [`${rows} without a station or a date, so the cast isn't clear.`, `観測点または日付がなく、観測を区別できない行：${c}行`],
@@ -216,25 +230,27 @@ export function problemText(problem: Problem, locale: Locale): string {
     duplicate_sample: [`${rows} repeating a sample_id. Each sample needs its own.`, `sample_idが重複している行：${c}行。試料ごとに異なるIDが必要です。`],
     bad_date: [`${rows} with a date that couldn't be read. Write dates like 2024-06-01 09:30.`, `日時を読み取れない行：${c}行。2024-06-01 09:30 のように書いてください。`],
     future_date: [`${rows} with a date in the future.`, `未来の日付の行：${c}行`],
-    needs_time_zone: problem.file === "profiles" ? ["Choose the time zone of the cast times.", "観測時刻のタイムゾーンを選んでください。"] : ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
+    needs_time_zone: logger ? ["Choose the time zone of the recorded times.", "記録時刻のタイムゾーンを選んでください。"] : problem.file === "profiles" ? ["Choose the time zone of the cast times.", "観測時刻のタイムゾーンを選んでください。"] : ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
     coordinates_not_numbers: [`${rows} where latitude or longitude isn't a plain number. Write 38.31, with a decimal point and without ° or N, or leave both empty.`, `緯度または経度が数値ではない行：${c}行。38.31 のように小数点を使い、°やNを付けずに書くか、両方とも空にしてください。`],
     semicolons: ["The columns are separated by semicolons. Save the file with commas or tabs between columns, and a decimal point in numbers.", "列がセミコロンで区切られています。列の区切りをカンマまたはタブにし、数値には小数点（ピリオド）を使って保存してください。"],
     maybe_not_species: [column === "…" ? `${c} more columns read as species don't look like species names.` : `“${column}” was read as a species. If it isn't one, remove this column.`, column === "…" ? `ほかにも、種名には見えない列が${c}列あります。` : `「${column}」列を種として読み取りました。種でない場合は、この列を削除してください。`],
     two_depths: [`There is more than one depth column. “${column}” is used as the depth of each reading. If that's wrong, remove the other one and try again.`, `水深の列が複数あります。「${column}」を各測定値の水深として使用します。誤りの場合は、不要な列を削除してやり直してください。`],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
     needs_unit: [`Choose the unit of “${column}”.`, `「${column}」の単位を選んでください。`],
+    which_temperature: [`This file has ${count} temperature columns: ${problem.to}. Choose the one with the water temperature under Columns.`, `このファイルには温度の列が${count}つあります：${problem.to}。「列の対応」で水温の列を選んでください。`],
+    unit_may_be_wrong: [`Most values of “${column}” are unusual for the sea in ${problem.to}. Check the unit.`, `「${column}」の値の多くは、${problem.to}の海水温としては不自然です。単位を確認してください。`],
     unknown_unit: [`The unit in “${column}” isn't one OCEAN knows, so this column isn't used.`, `「${column}」の単位に対応していないため、この列は使用されません。`],
     no_measurements: ["No column holds a measurement OCEAN knows, such as temperature_c or salinity_psu.", "temperature_c や salinity_psu など、OCEANが対応する測定項目の列がありません。"],
     empty_column: [`The column “${column}” has no values.`, `「${column}」列に値がありません。`],
     negative_depth: [`${rows} with a negative depth. Write depths below the surface as positive numbers, and remove rows measured in the air.`, `水深が負の値の行：${c}行。海面からの深さを正の数で書き、空気中で測定した行は削除してください。`],
     too_deep: [`${rows} with a depth the sea doesn't have: over 11,000 m, or a marker for missing data such as 9999.`, `海ではありえない水深（11,000 m超、または9999などの欠測値）の行：${c}行`],
     maybe_no_value: [`“${column}” is exactly 999 in ${rows}. If that marks missing data, leave the cell empty.`, `「${column}」がちょうど999の行：${c}行。欠測を示す値の場合は、セルを空にしてください。`],
-    impossible_value: [`“${column}” has ${n(count, "1 value", "# values")} the sea can't have, such as a marker for missing data. Left out of the charts.`, `「${column}」に海ではありえない値が${c}件あります（欠測を示す値など）。グラフには表示しません。`],
+    impossible_value: logger ? [`“${column}” has ${n(count, "1 value", "# values")} the sea can't have: below -3 or above 45 °C, or a marker for missing data. Left out.`, `「${column}」に海ではありえない値（-3 °C未満、45 °C超、または欠測を示す値）が${c}件あります。使用しません。`] : [`“${column}” has ${n(count, "1 value", "# values")} the sea can't have, such as a marker for missing data. Left out of the charts.`, `「${column}」に海ではありえない値が${c}件あります（欠測を示す値など）。グラフには表示しません。`],
     unit_does_not_fit: [`Most values of “${column}” are impossible in its unit. Check the unit and the column.`, `「${column}」の値の多くが、この単位ではありえない値です。単位と列を確認してください。`],
     cast_two_stations: [`${rows} where one cast_id is at two stations. Each cast needs its own cast_id.`, `同じcast_idが2つの観測点にある行：${c}行。観測ごとに異なるcast_idが必要です。`],
     cast_two_dates: [`${rows} where one cast_id is on different days. Each cast needs its own cast_id.`, `同じcast_idが異なる日にある行：${c}行。観測ごとに異なるcast_idが必要です。`],
     duplicate_depth: [`${rows} repeating a depth of the same cast. All are kept. If two casts share a cast_id, give each its own.`, `同じ観測で水深が重複している行：${c}行。すべて残します。2回の観測が同じcast_idの場合は、それぞれ別のIDにしてください。`],
-    far_from_site: problem.file === "profiles" ? [`${rows} more than 50 km from the station's other casts. Check the coordinates and the station name.`, `同じ観測点のほかの観測から50 km以上離れている行：${c}行。座標と観測点名を確認してください。`] : [`${rows} more than 50 km from the other samples of the same site. Check the coordinates and the site name.`, `同じ地点のほかの試料から50 km以上離れている行：${c}行。座標と地点名を確認してください。`],
+    far_from_site: logger ? [`${rows} more than 50 km from the site's other coordinates. Check the coordinates and the site name.`, `同じ地点のほかの座標から50 km以上離れている行：${c}行。座標と地点名を確認してください。`] : problem.file === "profiles" ? [`${rows} more than 50 km from the station's other casts. Check the coordinates and the station name.`, `同じ観測点のほかの観測から50 km以上離れている行：${c}行。座標と観測点名を確認してください。`] : [`${rows} more than 50 km from the other samples of the same site. Check the coordinates and the site name.`, `同じ地点のほかの試料から50 km以上離れている行：${c}行。座標と地点名を確認してください。`],
     bad_number: [`“${column}” isn't a number in ${rows}.`, `「${column}」が数値ではない行：${c}行`],
     bad_flag: [`${rows} where is_control isn't yes or no.`, `is_controlが yes / no ではない行：${c}行`],
     unknown_sample: [`${rows} with a sample_id that isn't in the samples file.`, `試料ファイルにないsample_idの行：${c}行`],
@@ -251,6 +267,23 @@ export function problemText(problem: Problem, locale: Locale): string {
     maybe_control: [`${n(count, "1 sample looks", "# samples look")} like a blank or control but ${count === 1 ? "isn't" : "aren't"} marked as one. If so, add an is_control column with “yes”: otherwise ${count === 1 ? "it counts" : "they count"} as ${count === 1 ? "a water sample" : "water samples"}.`,
       `ブランクや対照のように見えますが、そう記載されていない試料：${c}件。対照の場合は、is_control列に「yes」と記入してください。記入しないと、通常の試料として数えます。`],
     sample_not_covered: [`${n(count, "1 sample has", "# samples have")} no column or row in the detections file, so ${count === 1 ? "it counts" : "they count"} as having no detections. Check that this is right.`, `検出ファイルに列または行がない試料：${c}件。検出なしとして数えます。正しいか確認してください。`],
+    no_temperature: [`${rows} without a temperature. Left out.`, `水温がない行：${c}行。使用しません。`],
+    event_rows: [`${rows} that only note an event of the logger, such as “Stopped”. Left out.`, `ロガーの動作（「Stopped」など）だけを記録した行：${c}行。使用しません。`],
+    site_for_all: [`Every reading is counted at the site you named: ${problem.to}.`, `すべての記録を、入力した地点「${problem.to}」のものとします。`],
+    logger_from_name: [`The logger's serial number, ${problem.to}, was taken from the column name.`, `ロガーのシリアル番号（${problem.to}）を列名から読み取りました。`],
+    converted_fahrenheit: ["Temperatures were converted from °F to °C. Your file isn't changed.", "水温を°Fから°Cに換算しました。ファイルは変更されません。"],
+    zone_from_name: [`Times are read in the time zone the column name states: ${problem.to}. The time zone you choose only decides where a day begins.`, `時刻を、列名に記載されたタイムゾーン（${problem.to}）で読み取りました。選んだタイムゾーンは、日付の区切りにのみ使用します。`],
+    dates_read_as: orders.length > 1 ? [`Dates were read in different orders for different loggers: ${orders.join(" and ")}. Check the first and last date of each.`, `日付の順序はロガーごとに異なります（${orders.map(o => ORDERS_JA[o] ?? o).join("と")}）。各ロガーの最初と最後の日付を確認してください。`]
+      : [`Dates were read as ${problem.to}. Check the first and last date.`, `日付を「${ORDERS_JA[problem.to ?? ""] ?? problem.to}」の順で読み取りました。最初と最後の日付を確認してください。`],
+    date_order: ["The dates of a logger can be read in more than one order of day, month and year. Choose the order below.", "日付の年・月・日の順序が2通り以上に読み取れるロガーがあります。下で順序を選んでください。"],
+    zone_unclear: [`“${column}” may state a time zone that OCEAN can't read for certain. The time zone you choose is used.`, `「${column}」にはタイムゾーンが書かれている可能性がありますが、確実には読み取れません。選んだタイムゾーンを使用します。`],
+    depths_joined: ["Readings at different depths of a site were taken as one logger. If they are from different loggers, add a logger_id column.", "同じ地点の異なる水深の記録を、1台のロガーのものとしました。別のロガーの記録の場合は、logger_id列を加えてください。"],
+    depths_unclear: ["Readings at a site are from depths more than 5 m apart, and it isn't clear which logger each belongs to. Add a logger_id column.", "同じ地点に水深の差が5 mを超える記録があり、どのロガーのものか判断できません。logger_id列を加えてください。"],
+    read_as_midnight: [`${rows} with a date only, read as 00:00 like Excel writes it.`, `日付のみのため、Excelの表記にならい00:00として読み取った行：${c}行`],
+    duplicate_time: [`${rows} repeating a time of the same logger. All are kept. If they are from different loggers, add a logger_id column.`, `同じロガーで日時が重複している行：${c}行。すべて残します。別のロガーの記録の場合は、logger_id列を加えてください。`],
+    time_gap: [`${n(count, "1 gap", "# gaps")} in the records, much longer than the usual time between readings.`, `記録の途切れ：${c}か所。通常の記録間隔より大幅に長い空白です。`],
+    out_of_water: [`${n(count, "1 sudden change", "# sudden changes")} near the start or end of a record. The logger may have been out of the water. Nothing is removed: if so, delete those rows from your file.`, `記録の開始または終了付近での急な水温の変化：${c}か所。ロガーが水中になかった可能性があります。自動では削除しません。該当する場合は、ファイルからその行を削除してください。`],
+    too_many_loggers: [`This file has more than ${c} loggers. Check that the right columns are read as the site and the logger, or split the file.`, `ロガーが${c}台を超えています。地点とロガーの列が正しいか確認するか、ファイルを分けてください。`],
     title_row: ["Text above the column names was skipped.", "列名より上の行は読み飛ばしました。"],
     total_row: ["Rows of totals were left out.", "合計の行は除外しました。"],
     read_as: [`“${column}” was read as ${to}.`, `「${column}」を${to}として読み取りました。`],
