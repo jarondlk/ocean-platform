@@ -280,23 +280,37 @@ Run the backend suite and the same coverage boundary used by CI:
 AUTH_MODE=disabled DEPLOYMENT_ENV=test PERSIST_LOCAL_CHAT=false \
 python -m pytest tests/ -q --tb=short \
   --cov=api \
+  --cov=assistant \
   --cov=config \
   --cov=db \
   --cov=preprocessing \
   --cov=ingestion \
+  --cov=model_runtime \
   --cov=orchestration \
+  --cov=retrieval \
   --cov=schema \
   --cov=evaluation \
   --cov-report=term-missing \
   --cov-fail-under=70
 ```
 
+The large catalogue tests use a few thousand datasets. Run them at full size
+(100,000) after changing the catalogue's listing, search or paging; about two
+minutes:
+
+```bash
+OCEAN_FULL_SCALE=1 python -m pytest \
+  tests/test_catalogue_service_scale.py \
+  tests/test_context_catalogue_fixtures.py \
+  tests/test_frozen_scientific_catalogue.py -q
+```
+
 Run the active Python lint boundary:
 
 ```bash
 python -m ruff check \
-  api config.py db evaluation ingestion orchestration preprocessing \
-  retrieval schema scripts tests
+  api assistant config.py db deploy evaluation ingestion migrations \
+  model_runtime.py orchestration preprocessing retrieval schema scripts tests
 ```
 
 The lint configuration in `pyproject.toml` covers active Python code. Archived
