@@ -8,8 +8,10 @@ import { Markdown } from "./markdown";
 import { keepFigures, laterFigures, parseFigures, type StoredFigure } from "./answer-figures";
 import { AnswerFigures } from "./answer-figures-view";
 import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
-import { datasetUrl, jump, listUrl, ownSource, type MyDataClient } from "./my-data";
+import { datasetUrl, listUrl, ownSource, type MyDataClient } from "./my-data";
 import type { Locale } from "./model";
+import { useFocusBoundary } from "./application-shell";
+import { openElsewhere, useRefocus } from "./page-hooks";
 import "./assistant-chat.css";
 
 type Tool = { name: string; args?: Record<string, unknown> };
@@ -95,23 +97,24 @@ function when(time: number, locale: Locale, now = Date.now()) {
   return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ja-JP", sameDay ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" }).format(date);
 }
 
-function ChatRow({ chat, active, locale, editing, confirming, disabled, onOpen, onRename, onStartRename, onCancelRename, onArchive, onAskDelete, onDelete, onCancelDelete }: {
+function ChatRow({ chat, active, locale, editing, confirming, disabled, onOpen, onRename, onStartRename, onCancelRename, onBack, onArchive, onAskDelete, onDelete, onCancelDelete }: {
   chat: Chat; active: boolean; locale: Locale; editing: boolean; confirming: boolean; disabled: boolean;
-  onOpen(): void; onRename(title: string): void; onStartRename(): void; onCancelRename(): void; onArchive(): void; onAskDelete(): void; onDelete(): void; onCancelDelete(): void;
+  onOpen(): void; onRename(title: string): void; onStartRename(): void; onCancelRename(): void; /** The row is about to be shown as usual again, by key. */ onBack(): void; onArchive(): void; onAskDelete(): void; onDelete(): void; onCancelDelete(): void;
 }) {
   const title = chat.title || say(locale, "New chat", "新しいチャット");
-  if (confirming) return <li className="chat-row confirming">
-    <span>{say(locale, "Delete this chat? This cannot be undone.", "このチャットを削除しますか？元に戻せません。")}</span>
-    <div><button type="button" className="button chat-delete" onClick={onDelete}>{say(locale, "Delete", "削除")}</button>
-      <button type="button" className="button subtle" onClick={onCancelDelete}>{say(locale, "Cancel", "キャンセル")}</button></div>
+  if (confirming) return <li key="ask" className="chat-row confirming">
+    <span id={`ask-${chat.id}`}>{say(locale, "Delete this chat? This cannot be undone.", "このチャットを削除しますか？元に戻せません。")}</span>
+    <div><button type="button" className="button chat-delete" aria-describedby={`ask-${chat.id}`} onClick={onDelete}>{say(locale, "Delete", "削除")}</button>
+      <button type="button" className="button subtle" autoFocus aria-describedby={`ask-${chat.id}`} onClick={() => { onBack(); onCancelDelete(); }}>{say(locale, "Cancel", "キャンセル")}</button></div>
   </li>;
-  if (editing) return <li className="chat-row editing">
+  if (editing) return <li key="edit" className="chat-row editing">
     <input aria-label={say(locale, "Chat name", "チャット名")} defaultValue={chat.title} maxLength={80} autoFocus onFocus={event => event.currentTarget.select()}
-      onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) onRename(event.currentTarget.value); else if (event.key === "Escape") onCancelRename(); }}
+      onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { onBack(); onRename(event.currentTarget.value); }
+        else if (event.key === "Escape") { event.nativeEvent.stopImmediatePropagation(); onBack(); onCancelRename(); } }} // not also the list's Escape
       onBlur={event => onRename(event.currentTarget.value)} />
   </li>;
   return <li className={`chat-row${active ? " active" : ""}`}>
-    <button type="button" className="chat-open" aria-current={active ? "true" : undefined} onClick={onOpen} title={title}>
+    <button type="button" id={`chat-${chat.id}`} className="chat-open" aria-current={active ? "true" : undefined} onClick={onOpen} title={title}>
       <span className="chat-title">{title}</span><span className="chat-when">{when(chat.updated, locale)}</span>
     </button>
     <div className="chat-tools">
@@ -129,7 +132,7 @@ export function OwnInUse({ datasets, locale }: { datasets: { id: string; name: s
   const url = datasets.length === 1 ? datasetUrl(datasets[0].id) : listUrl();
   return <p className="assistant-own">{say(locale, "Answers can also use your data: ", "自分のデータも回答に使用できます：")}<a href={url} onClick={event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault(); jump(url);
+    event.preventDefault(); openElsewhere(url);
   }}>{datasets.length === 1 ? datasets[0].name : say(locale, `${datasets.length} datasets`, `${datasets.length}件のデータセット`)}</a></p>;
 }
 
@@ -147,6 +150,14 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
   const [tooNew, setTooNew] = useState<string | null>(null);  // a chat saved by a newer version of this page
   const [showArchived, setShowArchived] = useState(false), [listOpen, setListOpen] = useState(false);
   const [estimate, setEstimate] = useState<Estimate | null>(null), [own, setOwn] = useState<{ id: string; name: string }[]>([]);
+  const list = useRef<HTMLElement>(null), refocus = useRefocus();
+  useFocusBoundary(listOpen, list, () => setListOpen(false));
+  useEffect(() => {
+    // Beside the chat on wide windows, over it on narrow ones (assistant-chat.css).
+    const wide = window.matchMedia("(min-width: 861px)"), close = () => { if (wide.matches) setListOpen(false); };
+    wide.addEventListener("change", close); return () => wide.removeEventListener("change", close);
+  }, []);
+  const tell = (text: string) => setNotice(now => now === text ? `${text}\u00a0` : text); // said again also when it is the same
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
   const [sync, setSync] = useState<SyncState>(fetcher ? "loading" : "local"), [pass, setPass] = useState(0);
@@ -295,15 +306,16 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
   const visible = sorted(store.chats.filter(c => !c.archived && (c.messages.length || c.partial))), archived = sorted(store.chats.filter(c => c.archived));
   const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} active={chat.id === store.activeId} locale={locale} disabled={busy === chat.id}
     editing={editing === chat.id} confirming={confirming === chat.id} onOpen={() => open(chat.id)}
-    onStartRename={() => { setEditing(chat.id); setConfirming(null); }} onCancelRename={() => setEditing(null)}
+    onStartRename={() => { setEditing(chat.id); setConfirming(null); }} onCancelRename={() => setEditing(null)} onBack={() => refocus(`chat-${chat.id}`)}
     onRename={title => { if (editing !== chat.id) return; setStore(current => renameChat(current, chat.id, title)); setEditing(null); }}
-    onArchive={() => { setStore(current => archiveChat(current, chat.id, !chat.archived)); setNotice(chat.archived ? say(locale, "Chat restored.", "チャットを戻しました。") : say(locale, "Chat archived.", "チャットをアーカイブしました。")); }}
+    onArchive={() => { refocus("chat-new"); setStore(current => archiveChat(current, chat.id, !chat.archived)); tell(chat.archived ? say(locale, "Chat restored.", "チャットを戻しました。") : say(locale, "Chat archived.", "チャットをアーカイブしました。")); }}
     onAskDelete={() => { setConfirming(chat.id); setEditing(null); }} onCancelDelete={() => setConfirming(null)}
-    onDelete={() => { setStore(current => deleteChat(current, chat.id)); setConfirming(null); setNotice(say(locale, "Chat deleted.", "チャットを削除しました。")); }} />;
+    onDelete={() => { refocus("chat-new"); setStore(current => deleteChat(current, chat.id)); setConfirming(null); tell(say(locale, "Chat deleted.", "チャットを削除しました。")); }} />;
 
   return <div className={`assistant-shell${listOpen ? " list-open" : ""}`}>
-    <aside className="chat-list" aria-label={say(locale, "Your chats", "チャット一覧")}>
-      <button type="button" className="button secondary chat-new" onClick={() => open(null)} disabled={!fetcher}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
+    <aside ref={list} className="chat-list" {...(listOpen ? { role: "dialog", "aria-modal": true } : {})} aria-label={say(locale, "Your chats", "チャット一覧")}>
+      <p className="sr-only" role="status">{notice}</p>
+      <button type="button" id="chat-new" className="button secondary chat-new" onClick={() => open(null)} disabled={!fetcher}><Plus size={15} />{say(locale, "New chat", "新しいチャット")}</button>
       {visible.length ? <ul>{visible.map(row)}</ul> : <p className="chat-list-empty">{say(locale, "No chats yet.", "チャットはまだありません。")}</p>}
       {!!archived.length && <div className="chat-archived">
         <button type="button" className="chat-archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived(value => !value)}>
@@ -319,8 +331,8 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
       }[sync]}</p>
       {sync === "saved" && !!stuck && <p className="chat-list-note" role="status">{say(locale, `${stuck === 1 ? "1 chat" : `${stuck} chats`} couldn't be saved to your account and ${stuck === 1 ? "stays" : "stay"} in this browser only.`, `${stuck}件のチャットはアカウントに保存できず、このブラウザにのみ残っています。`)}</p>}
     </aside>
-    {listOpen && <button type="button" className="chat-list-backdrop" aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
-    <section className="assistant" aria-labelledby="assistant-title">
+    {listOpen && <button type="button" className="chat-list-backdrop" tabIndex={-1} aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
+    <section className="assistant" inert={listOpen} aria-labelledby="assistant-title">
     <h1 id="assistant-title" className="sr-only">{say(locale, "Ask OCEAN", "OCEANに質問")}</h1>
     <div className="assistant-bar">
       <button type="button" className="button subtle chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(value => !value)}><PanelLeft size={15} />{say(locale, "Chats", "チャット")}</button>
@@ -336,8 +348,8 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
         <div className="assistant-examples">{EXAMPLES.map(example => <button key={example[0]} type="button" disabled={!fetcher || !!busy} onClick={() => void send(example[locale === "en" ? 0 : 1])}>{example[locale === "en" ? 0 : 1]}</button>)}</div>
       </div>}
       {messages.map((message, index) => message.role === "user"
-        ? <div key={index} className="assistant-user"><p>{message.text}</p></div>
-        : <article key={index} className={`assistant-answer ${message.status ?? ""}`}>
+        ? <div key={index} className="assistant-user"><span className="sr-only">{say(locale, "You", "あなた")}</span><p>{message.text}</p></div>
+        : <article key={index} className={`assistant-answer ${message.status ?? ""}`}><span className="sr-only">OCEAN</span>
           {!!message.tools?.length && <details className="assistant-steps" open={message.status === "streaming"}>
             <summary>{say(locale, `Steps (${message.tools.length})`, `処理手順（${message.tools.length}）`)}</summary>
             <ol>{message.tools.map((tool, j) => <li key={j}>{toolLabel(tool.name, locale)}</li>)}</ol>

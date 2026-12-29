@@ -1,6 +1,6 @@
 /** Charts and maps attached to chat answers. The server builds them from tool results; this checks their shape, labels them and keeps saved chats small. */
 import type { Locale } from "./model.ts";
-import { monthName, percent, say } from "./edna-model.ts";
+import { decimals, monthName, percent, say } from "./edna-model.ts";
 import { measurementName } from "./my-data.ts";
 
 export type ShareFigure = { kind: "share"; by: "year" | "month" | "season" | "sst"; taxon: string; split_at_c?: number | null;
@@ -94,7 +94,8 @@ export function columnLabel(figure: ShareFigure, key: string, locale: Locale): s
 }
 
 const several = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
-export const ctdValue = (value: number, unit?: string | null) => `${value.toLocaleString("en", { maximumFractionDigits: 3, useGrouping: false })}${unit ? `${unit === "%" ? "" : " "}${unit}` : ""}`;
+export const ctdNumber = (value: number, unit?: string | null) => value.toLocaleString("en", { maximumFractionDigits: decimals(unit), useGrouping: false });
+export const ctdValue = (value: number, unit?: string | null) => `${ctdNumber(value, unit)}${unit ? `${unit === "%" ? "" : " "}${unit}` : ""}`;
 export const ctdGroup = (figure: CtdFigure, key: string, locale: Locale) => figure.by === "depth" ? `${key.replace("-", "–")} m`
   : say(locale, `${monthName(Number(key.slice(5)), locale)} ${key.slice(0, 4)}`, `${key.slice(0, 4)}年${Number(key.slice(5))}月`);
 
@@ -122,25 +123,25 @@ export function figureTitle(figure: AnswerFigure | CompareFigure | CtdFigure, lo
     return figure.by === "depth" ? say(locale, `${what} by depth${figure.station ? ` at ${figure.station}` : ""}`, `${figure.station ? `${figure.station}の` : ""}水深別の${what}`)
       : say(locale, `${what} by month${figure.station ? ` at ${figure.station}` : ""}`, `${figure.station ? `${figure.station}の` : ""}月別の${what}`);
   }
-  if (figure.kind === "compare") return say(locale, `Share of samples with ${figure.taxon}: ${figure.site} and OCEAN's sites nearby`, `${figure.taxon}が検出されたサンプルの割合：${figure.site}と近くのOCEANの地点`);
+  if (figure.kind === "compare") return say(locale, `Share of samples with ${figure.taxon}: ${figure.site} and OCEAN's sites nearby`, `${figure.taxon}が検出された試料の割合：${figure.site}と近くのOCEANの地点`);
   if (figure.kind === "share") {
     const by: Record<ShareFigure["by"], [string, string]> = { year: ["by year", "年別"], month: ["by calendar month", "月別"], season: ["by season", "季節別"], sst: ["in cooler and warmer water", "低水温・高水温別"] };
-    return say(locale, `Share of samples with ${figure.taxon}, ${by[figure.by][0]}`, `${figure.taxon}が検出されたサンプルの割合（${by[figure.by][1]}）`);
+    return say(locale, `Share of samples with ${figure.taxon}, ${by[figure.by][0]}`, `${figure.taxon}が検出された試料の割合（${by[figure.by][1]}）`);
   }
   if (figure.kind === "top") {
     const scope = topScope(figure, locale), n = figure.taxa.length;
-    return say(locale, `The ${n} taxa found in the most samples${scope && `: ${scope}`}`, `検出されたサンプルが多い上位${n}分類群${scope && `：${scope}`}`);
+    return say(locale, `The ${n} taxa found in the most samples${scope && `: ${scope}`}`, `検出された試料が多い上位${n}分類群${scope && `：${scope}`}`);
   }
   if (figure.kind === "map") return figure.taxon
     ? say(locale, `Where ${figure.taxon} was looked for and found`, `${figure.taxon}を調べた地点と検出された地点`)
-    : say(locale, "Where these samples were taken", "これらのサンプルの採水地点");
+    : say(locale, "Where these samples were taken", "これらの試料の採水地点");
   return say(locale, `Mean satellite sea-surface temperature at ${figure.area}, by ${figure.by}`, `${figure.area}の衛星海面水温の平均（${figure.by === "month" ? "月別" : "年別"}）`);
 }
 
 export function pointLabel(point: MapFigure["points"][number], locale: Locale): string {
-  if (point.detected == null) return say(locale, `${point.label}: ${point.samples} samples`, `${point.label}：${point.samples} サンプル`);
+  if (point.detected == null) return say(locale, `${point.label}: ${point.samples} samples`, `${point.label}：${point.samples} 試料`);
   const share = percent(point.samples ? point.detected / point.samples : null, locale);
-  return say(locale, `${point.label}: found in ${point.detected} of ${point.samples} samples (${share})`, `${point.label}：${point.samples} サンプル中 ${point.detected} で検出（${share}）`);
+  return say(locale, `${point.label}: found in ${point.detected} of ${point.samples} samples (${share})`, `${point.label}：${point.samples} 試料中 ${point.detected} で検出（${share}）`);
 }
 
 export const oceanNearby = (figure: CompareFigure, locale: Locale) => say(locale, `OCEAN, within ${figure.radius_km} km`, `OCEAN（${figure.radius_km} km以内）`);
@@ -149,7 +150,7 @@ export const oceanNearby = (figure: CompareFigure, locale: Locale) => say(locale
 export function compareNote(figure: CompareFigure, locale: Locale): string {
   const months = figure.months?.map((m) => monthName(m, locale)).join(say(locale, ", ", "・"));
   return say(locale, `OCEAN's samples are from ${months || "all months"}. The two may have been sampled differently, so a difference can come from method, season or effort.`,
-    `OCEANのサンプルは${months || "全ての月"}のものです。採水や分析の条件が異なる場合があり、差は方法・季節・調査量の違いによる可能性があります。`);
+    `OCEANの試料は${months || "全ての月"}のものです。採水や分析の条件が異なる場合があり、差は方法・季節・調査量の違いによる可能性があります。`);
 }
 
 /** Middle of the period, so monthly means sit inside their month on a time axis. */

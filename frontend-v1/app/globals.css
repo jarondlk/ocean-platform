@@ -50,7 +50,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 code, pre, kbd, samp { font-family: var(--font-code); }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; min-width: 24px; min-height: 24px; }
-button:disabled { cursor: not-allowed; opacity: .48; }
+button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .48; }
 button, a { transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease; }
 button { background: none; border: 0; }
 a { color: inherit; text-decoration: none; }
@@ -64,6 +64,8 @@ h2 { font-size: 19px; letter-spacing: -.025em; }
 h3 { font-size: 14px; }
 p { line-height: 1.65; }
 input, select, textarea { background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--box-radius); }
+/* Links in running text; all others are marked by where they stand. */
+:is(.md, .runtime-account-details, .ep-limits, .md-names p, .release-meta, .ep-note, .md-also, .ch-footnote, .ch-caption) a { color: var(--blue-ink); text-decoration: underline; }
 input, select { min-height: 40px; padding: 9px 12px; }
 textarea { padding: 12px; resize: vertical; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }

@@ -1,6 +1,6 @@
 /** CTD station pages: response shapes, light validation, addresses, chart scales and wording. */
 import type { Locale } from "./model.ts";
-import { parseMySite, say, type EdnaSource } from "./edna-model.ts";
+import { decimals, parseMySite, say, type EdnaSource } from "./edna-model.ts";
 
 /** `unit` is null where the source files do not state one. */
 export type CtdMeasure = { id: string; unit: string | null };
@@ -82,11 +82,11 @@ export function measureLabel(measure: CtdMeasure, locale: Locale): string {
   const note = unitNote(measure, locale);
   return note ? say(locale, `${measureName(measure.id, locale)} (${note})`, `${measureName(measure.id, locale)}（${note}）`) : measureName(measure.id, locale);
 }
-export function reading(value: number | null, locale: Locale): string {
-  return value == null ? "—" : value.toLocaleString(locale === "en" ? "en-US" : "ja-JP", { maximumFractionDigits: 3 });
+export function reading(value: number | null, locale: Locale, unit?: string | null): string {
+  return value == null ? "—" : value.toLocaleString(locale === "en" ? "en-US" : "ja-JP", { maximumFractionDigits: decimals(unit) });
 }
 export function withUnit(value: number | null, measure: CtdMeasure, locale: Locale): string {
-  return value == null || !measure.unit ? reading(value, locale) : `${reading(value, locale)}${measure.unit === "%" ? "" : " "}${measure.unit}`;
+  return value == null || !measure.unit ? reading(value, locale) : `${reading(value, locale, measure.unit)}${measure.unit === "%" ? "" : " "}${measure.unit}`;
 }
 export function depthRange(low: number | null, high: number | null, locale: Locale): string {
   return low == null || high == null ? "—" : `${reading(low, locale)}–${reading(high, locale)} m`;

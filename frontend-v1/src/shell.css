@@ -4,7 +4,7 @@
 .runtime-shell .topbar-actions { gap: 6px; }
 .runtime-account { display: flex; align-items: center; gap: 7px; text-align: left; border: 1px solid var(--line); border-radius: var(--box-radius); padding: 6px 8px; margin-right: 4px; }
 .runtime-account > svg { color: var(--blue-ink); }
-.runtime-account > span { display: grid; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.runtime-account > span { display: grid; font-size: 11px; line-height: 1.4; white-space: nowrap; color: var(--muted); }
 .runtime-account strong { font-size: 11px; font-weight: 550; color: var(--text); }
 .runtime-account:hover { background: var(--blue-wash); }
 .runtime-sign-out { flex: none; }
@@ -92,6 +92,7 @@
   .runtime-info-grid { gap: 22px; }
   .runtime-tool-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 840px) { .runtime-sign-out .icon-button span { display: none; } }
 @media (max-width: 760px) {
   .runtime-shell .topbar { gap: 0; }
   .runtime-shell .brand { width: auto; }
@@ -100,11 +101,9 @@
   .runtime-shell .primary-nav a { font-size: 12px; }
   .runtime-shell .primary-nav a svg { display: block; }
   .runtime-account { padding: 3px; margin: 0 3px 0 0; }
-  .runtime-account > span { max-width: 115px; font-size: 10px; }
-  .runtime-account strong { font-size: 10px; }
+  .runtime-account > span { max-width: 115px; white-space: normal; }
   .runtime-shell .topbar-actions .icon-button { min-width: 40px; height: 40px; padding: 5px; }
   .runtime-shell .topbar:not(:has(.primary-nav)) { height: auto; padding-bottom: 12px; }
-  .runtime-sign-out .icon-button span { display: none; }
   .runtime-shell .language-button span { display: none; }
   .runtime-page { padding: 28px 22px; }
   .runtime-page-heading { padding: 20px var(--page-gutter) 16px; }

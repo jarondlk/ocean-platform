@@ -123,11 +123,11 @@ export function recordSummary(d: SummaryDataset, locale: Locale): string {
   if (d.family === "edna_metabarcoding" && d.samples) {
     const field = d.samples.total - d.samples.controls;
     return say(locale, `${n(field, locale)} samples` + (d.samples.controls ? ` + ${n(d.samples.controls, locale)} controls` : ""),
-      `${n(field, locale)} サンプル` + (d.samples.controls ? ` ＋対照 ${n(d.samples.controls, locale)}` : ""));
+      `${n(field, locale)} 試料` + (d.samples.controls ? ` ＋対照 ${n(d.samples.controls, locale)}` : ""));
   }
   if (d.family === "ctd") return [t.casts != null && say(locale, `${n(t.casts, locale)} casts`, `${n(t.casts, locale)} キャスト`),
     t.depth_observations != null && say(locale, `${n(t.depth_observations, locale)} depth readings`, `深度ごとの測定 ${n(t.depth_observations, locale)}`)].filter(Boolean).join(" · ");
-  if (d.family === "metagenome") return [t.collections != null && say(locale, `${n(t.collections, locale)} samples`, `${n(t.collections, locale)} サンプル`),
+  if (d.family === "metagenome") return [t.collections != null && say(locale, `${n(t.collections, locale)} samples`, `${n(t.collections, locale)} 試料`),
     t.run_qc != null && say(locale, `${n(t.run_qc, locale)} sequencing runs`, `シーケンス実行 ${n(t.run_qc, locale)}`)].filter(Boolean).join(" · ");
   if (d.family === "remote_sensing" && t.observations != null) return say(locale, `${n(t.observations, locale)} daily values`, `日別の値 ${n(t.observations, locale)}`)
     + (d.missing_days ? say(locale, ` (${n(d.missing_days, locale)} days missing)`, `（欠測 ${n(d.missing_days, locale)} 日）`) : "");

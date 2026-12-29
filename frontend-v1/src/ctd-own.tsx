@@ -5,9 +5,10 @@ import { ProfileChart, SurfaceChart } from "./ctd-charts";
 import { counterpart, measureLabel, measureName, rangeOf, stationUrl, type CtdCast, type CtdMeasure, type CtdStationPage, type OwnStationRow, type SurfacePoint } from "./ctd-model";
 import { formatDay, mySiteId, number, parseMySite, say } from "./edna-model";
 import { useShown, type Own } from "./edna-own";
-import { link, Status, useLoad, type Go } from "./edna-pages";
+import { link, Status, useLoad, Wide, type Go } from "./edna-pages";
 import type { Locale } from "./model";
-import { datasetUrl, jump, type Failure, type MyDataClient, type Result } from "./my-data";
+import { openElsewhere } from "./page-hooks";
+import { datasetUrl, type Failure, type MyDataClient, type Result } from "./my-data";
 
 export type OwnStations = Pick<Own, "available" | "shown" | "failure" | "set"> & { stations: OwnStationRow[] };
 
@@ -41,14 +42,14 @@ export const ownMissing = (locale: Locale) => say(locale, "This station isn't av
 export function OwnStationList({ rows, locale, go }: { rows: OwnStationRow[]; locale: Locale; go: Go }) {
   return <section className="ch-panel ep-own" aria-labelledby="ctd-own-stations"><h2 id="ctd-own-stations">{say(locale, "My stations", "自分の観測点")}</h2>
     <p className="ep-more">{say(locale, "Only you can see these. They aren't in OCEAN's totals.", "あなただけが見られます。OCEANの合計には含まれません。")}</p>
-    <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Station", "観測点")}</th><th scope="col" className="num">{say(locale, "Casts", "キャスト")}</th><th scope="col">{say(locale, "Dataset", "データセット")}</th></tr></thead>
-      <tbody>{rows.map((s) => <tr key={`${s.dataset}:${s.key}`}><td>{link(go, stationUrl(mySiteId(s.dataset, s.key)), s.station)}</td><td className="num">{number(s.casts, locale)}</td><td>{link(jump, datasetUrl(s.dataset), s.dataset_name)}</td></tr>)}</tbody></table></div></section>;
+    <Wide label={say(locale, "My stations", "自分の観測点")}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Station", "観測点")}</th><th scope="col" className="num">{say(locale, "Casts", "キャスト")}</th><th scope="col">{say(locale, "Dataset", "データセット")}</th></tr></thead>
+      <tbody>{rows.map((s) => <tr key={`${s.dataset}:${s.key}`}><td>{link(go, stationUrl(mySiteId(s.dataset, s.key)), s.station)}</td><td className="num">{number(s.casts, locale)}</td><td>{link(openElsewhere, datasetUrl(s.dataset), s.dataset_name)}</td></tr>)}</tbody></table></Wide></section>;
 }
 
 /** Where the numbers come from, and what was left out of them. */
 export function OwnStationSource({ own, locale }: { own: NonNullable<CtdStationPage["own"]>; locale: Locale }) {
-  return <div className="ep-note"><p>{say(locale, "From your dataset ", "データセット：")}{link(jump, datasetUrl(own.dataset), own.name)}{say(locale, ". Only you can see it, and OCEAN hasn't reviewed it.", "。あなただけが見られます。OCEANの確認は受けていません。")}</p>
-    {own.collectedBy && <p>{say(locale, "Collected by: ", "採集者：")}{own.collectedBy}</p>}
+  return <div className="ep-note"><p>{say(locale, "From your dataset ", "データセット：")}{link(openElsewhere, datasetUrl(own.dataset), own.name)}{say(locale, ". Only you can see it, and OCEAN hasn't reviewed it.", "。あなただけが見られます。OCEANの確認は受けていません。")}</p>
+    {own.collectedBy && <p>{say(locale, "Measured by: ", "観測者・機関：")}{own.collectedBy}</p>}
     <p>{say(locale, "Method: ", "方法：")}{own.method || say(locale, "not recorded", "記録なし")}</p>
     <p>{say(locale, "Values are as in your file. Marks for missing data and values the sea can't have are left out.", "値はファイルのままです。欠測を示す値と、海ではありえない値は除いています。")}</p></div>;
 }

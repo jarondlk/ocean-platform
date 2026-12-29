@@ -14,10 +14,8 @@
 .ctd-controls select { min-height: 44px; max-width: 100%; padding: 0 10px; border: 1px solid var(--control-line); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
 .ctd-controls select:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
 .ctd-controls button { min-height: 44px; }
-.ctd-controls button:disabled { opacity: .45; cursor: default; }
 .ctd-measures { white-space: normal; line-height: 1.55; }
 .ep-table .ctd-measures { display: block; min-width: 420px; }
-@media (max-width: 560px) { .ctd-surface .ec-tick { font-size: 18px; } }
 .ctd-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
 .ep-table tr[aria-current] td { background: var(--selected); }
 /* A person's own station: its own colour, so that it is never taken for OCEAN's, and the "My data" label beside it. */
