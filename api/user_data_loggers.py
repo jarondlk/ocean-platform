@@ -570,8 +570,8 @@ def _join_depths(loggers: list[Logger], report) -> list[Logger] | None:
         for near in _near(parts):
             depths = [d for p in near for d in p.depths]
             low, high = (min(depths), max(depths)) if depths else (0, 0)
-            wide = any(p.depths and p.depths[1] - p.depths[0] > DEPTHS_JOINED for p in near)  # depths past MAX_DEPTHS, already put together
-            if low == high if len(near) == 1 else not wide and _depths_apart(near):
+            pooled = any(p.depths and p.depths[1] > p.depths[0] for p in near)  # depths past MAX_DEPTHS, already put together
+            if low == high if len(near) == 1 else not pooled and _depths_apart(near):
                 result += near
                 continue
             if high - low > DEPTHS_JOINED:

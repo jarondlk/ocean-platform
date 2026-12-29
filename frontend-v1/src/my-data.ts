@@ -278,7 +278,7 @@ export function problemText(problem: Problem, locale: Locale): string {
     date_order: ["The dates of a logger can be read in more than one order of day, month and year. Choose the order below.", "日付の年・月・日の順序が2通り以上に読み取れるロガーがあります。下で順序を選んでください。"],
     zone_unclear: [`“${column}” may state a time zone that OCEAN can't read for certain. The time zone you choose is used.`, `「${column}」にはタイムゾーンが書かれている可能性がありますが、確実には読み取れません。選んだタイムゾーンを使用します。`],
     depths_joined: ["Readings at different depths of a site were taken as one logger. If they are from different loggers, add a logger_id column.", "同じ地点の異なる水深の記録を、1台のロガーのものとしました。別のロガーの記録の場合は、logger_id列を加えてください。"],
-    depths_unclear: ["Readings at a site are from depths more than 5 m apart, and it isn't clear which logger each belongs to. Add a logger_id column.", "同じ地点に水深が5 m以上離れた記録があり、どのロガーのものか判断できません。logger_id列を加えてください。"],
+    depths_unclear: ["Readings at a site are from depths more than 5 m apart, and it isn't clear which logger each belongs to. Add a logger_id column.", "同じ地点に水深の差が5 mを超える記録があり、どのロガーのものか判断できません。logger_id列を加えてください。"],
     read_as_midnight: [`${rows} with a date only, read as 00:00 like Excel writes it.`, `日付のみのため、Excelの表記にならい00:00として読み取った行：${c}行`],
     duplicate_time: [`${rows} repeating a time of the same logger. All are kept. If they are from different loggers, add a logger_id column.`, `同じロガーで日時が重複している行：${c}行。すべて残します。別のロガーの記録の場合は、logger_id列を加えてください。`],
     time_gap: [`${n(count, "1 gap", "# gaps")} in the records, much longer than the usual time between readings.`, `記録の途切れ：${c}か所。通常の記録間隔より大幅に長い空白です。`],

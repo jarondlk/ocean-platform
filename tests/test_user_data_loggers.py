@@ -344,6 +344,8 @@ def test_depths_far_apart_are_never_averaged():
     for text, depths in ((hours(96, lambda i: 1) + gaps, [[1, 1], [10, 10]]), (hours(96, lambda i: 2) + after, [[2, 2], [20, 20]])):
         found, about = loggers(head + text)
         assert [one.depths for one in found] == depths and round(found[1].daily(about["minutes"])["mean"][1]) in (8, 10)
+    tides = [lambda i, at=at: round(at + 0.4 * math.sin(i / 2), 1) for at in (2, 9)]
+    assert [one.depths for one in loggers(head + hours(96, tides[0]) + hours(96, tides[1], cold))[0]] == [[1.6, 2.4], [8.6, 9.4]]
     # A string of depths past what can be told apart, and one that goes down step by step: only the person knows.
     for text in ("".join(hours(24, lambda i, z=z: z, lambda i, z=z: 20 - z) for z in range(1, 13)), hours(72, lambda i: 2 + i // 10)):
         report = run(head + text)
