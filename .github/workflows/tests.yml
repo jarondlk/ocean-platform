@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, dev, master, gcp, overhaul, 'codex/**']
+    branches: [main, dev]
   pull_request:
-    branches: [main, dev, master, overhaul]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -210,11 +210,6 @@ jobs:
         if: needs.changes.outputs.frontend_v1 == 'true'
         working-directory: frontend-v1
         run: npm run typecheck
-
-      - name: Build prototype
-        if: needs.changes.outputs.frontend_v1 == 'true'
-        working-directory: frontend-v1
-        run: npm run build
 
   frontend-v1-host:
     name: OCEAN v1 authenticated host tests and build

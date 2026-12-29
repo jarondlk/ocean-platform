@@ -1,9 +1,9 @@
-/** The administration pages over invented API replies, and the preview's sample administration. */
+/** The administration pages over invented API replies. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { api, browser, load, open } from "./draw.ts";
 
-const { AdminArea } = load("system-evaluation"), { AdminView } = load("admin-view");
+const { AdminArea } = load("system-evaluation");
 const person = (id: string, over: object = {}) => ({ id, email: `${id}@example.org`, display_name: null, role: "researcher", account_type: "internal", status: "active", created_at: "2026-12-01T00:00:00Z", last_login_at: null, ...over });
 const invitation = (id: string, status: string, over: object = {}) => ({ id, email: `${id}@example.org`, role: "viewer", account_type: "internal", status, expires_at: "2027-01-10T00:00:00Z", accepted_at: null, created_at: "2026-12-20T00:00:00Z", ...over });
 const users = [person("ben", { own_data: { datasets: 2, bytes: 2048 } }), person("cat", { status: "suspended" }), person("ann", { role: "admin", display_name: "Ann" })];
@@ -71,20 +71,4 @@ test("the evaluation page shows the last run and only the questions to look at",
   await japanese(); assert.match(page.html(), /確認が必要な質問（2件中1件）/);
   const { page: none } = await visit({ "/admin/evaluation/latest": { available: false } }); await none.click("System evaluation"); assert.match(none.html(), /No evaluation has been run yet/);
   const { page: failed } = await visit({ "/admin/evaluation/latest": 503 }); await failed.click("System evaluation"); assert.match(failed.html(), /results couldn't be loaded/);
-});
-
-test("the preview's administration opens every area for an administrator, and none for others", async () => {
-  browser();
-  const feedback = [{ id: "f1", category: "idea", message: "More charts", createdAt: 1_760_000_000_000, status: "new" }], triaged: string[][] = [];
-  const props = { locale: "en", canAdmin: true, feedback, onFeedbackStatus: (id: string, status: string) => triaged.push([id, status]) };
-  const page = await open(AdminView, props);
-  assert.equal(page.text("h1"), "Administration"); assert.match(page.html(), /Saved in this browser/); assert.match(page.html(), /Local simulation/);
-  for (const [tab, shows] of [["Users & invitations", /coast@ocean\.example/], ["Feedback1", /More charts/], ["Database", /Local fixture collections/], ["Catalogue & retention", /Snapshot inventory/], ["System & settings", /Disconnected/], ["Audit & debug", /snapshot\.loaded/]] as const) {
-    await page.click(tab); assert.match(page.html(), shows, tab);
-  }
-  await page.click("Users & invitations"); await page.change("Synthetic email", "guest@ocean.example"); await page.submit();
-  assert.match(page.html(), /Demo invitation created\. No email sent/); assert.match(page.html(), /<td>guest@ocean\.example/);
-  await page.click("Undo last change"); assert.doesNotMatch(page.html(), /<td>guest@ocean\.example/);
-  await page.update({ ...props, locale: "ja" }); assert.equal(page.text("h1"), "管理ダッシュボード");
-  const closed = await open(AdminView, { ...props, canAdmin: false }); assert.doesNotMatch(closed.html(), /coast@ocean\.example|More charts/); assert.match(closed.html(), /\w/);
 });

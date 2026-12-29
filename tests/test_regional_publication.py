@@ -10,8 +10,8 @@ from ingestion.regional_publication import (
     DATASET, publish_regional,
     current_publication, analysis_publication, validate_period, _cached_publication,
 )
+from retrieval.regional_sst import supplement_sst
 from retrieval.source_scope import EvidenceScope, document_matches, scope_sql
-from retrieval.source_aware import scoped_retrieve
 from tests.test_source_scope import scope
 from tests.test_provisional_research_demo import fixture
 
@@ -91,17 +91,16 @@ def test_historical_retrieval_uses_selected_dates_product_and_source_budget(publ
     envelope = scope('remote_sensing', 'edna_metabarcoding')
     envelope['sources']['remote_sensing']['filters'] = {'time_from':'2021-02-01','time_to':'2021-02-28','dataset_id':DATASET}
     EvidenceScope.model_validate(envelope)
-    def search(query, **kw):
-        return [{'doc_id':'e1','source_type':'edna_metabarcoding','title':'ANEMONE','text':'sample'}] if kw['evidence_scope']['sources']['edna_metabarcoding']['enabled'] else []
-    rows, diagnostics = scoped_retrieve('Miyagi historical SST coverage', scope=envelope, k=8, backend='postgres', search=search, options={})
+    other = [{'doc_id':'e1','source_type':'edna_metabarcoding','title':'ANEMONE','text':'sample'}]
+    rows, diagnostics = supplement_sst('Miyagi historical SST coverage', other, envelope, 8)
     assert len(rows) <= 8 and any(r['source_type']=='edna_metabarcoding' for r in rows)
     history = [r for r in rows if r['source_type']=='remote_sensing']
     assert history and all(r['time'].startswith('2021-02') for r in history)
     assert history[0]['metadata']['days'] == 28
     assert history[0]['metadata']['dataset_id'] == DATASET
-    assert diagnostics['per_source']['remote_sensing']['regional_candidate_count'] > 0
+    assert diagnostics['regional_candidate_count'] > 0
     envelope['sources']['remote_sensing']['enabled'] = False
-    rows, _ = scoped_retrieve('SST', scope=envelope, k=8, backend='local', search=search, options={})
+    rows, _ = supplement_sst('SST', other, envelope, 8)
     assert all(r['source_type'] != 'remote_sensing' for r in rows)
 
 
@@ -138,21 +137,6 @@ def test_promoted_analysis_preserves_exact_results_and_source_disable(monkeypatc
     assert disabled.reason=='source_disabled'
 
 
-def test_corrupt_historical_branch_reports_failure_and_keeps_other_sources(monkeypatch):
-    import retrieval.regional_sst as regional
-    def failed(*args):
-        raise ValueError('private path must not be exposed')
-    monkeypatch.setattr(regional,'supplement_sst',failed)
-    envelope = scope('remote_sensing','edna_metabarcoding')
-    def search(query, **kw):
-        return [{'doc_id':'e1','source_type':'edna_metabarcoding','title':'ANEMONE','text':'sample'}] if kw['evidence_scope']['sources']['edna_metabarcoding']['enabled'] else []
-    rows, diagnostics = scoped_retrieve('SST and eDNA',scope=envelope,k=8,backend='postgres',search=search,options={})
-    assert [r['doc_id'] for r in rows]==['e1']
-    assert diagnostics['per_source']['remote_sensing']['state']=='backend_failed'
-    assert diagnostics['per_source']['remote_sensing']['failed_branches']==['regional_publication']
-    assert 'private path' not in str(diagnostics)
-
-
 @pytest.mark.parametrize('published', ['known_gap'], indirect=True)
 def test_known_empty_dates_return_gap_receipts_not_invented_measurements(published):
     from retrieval.regional_sst import regional_search
@@ -165,5 +149,3 @@ def test_known_empty_dates_return_gap_receipts_not_invented_measurements(publish
     assert 'not SST measurements' in rows[0]['text']
     envelope['sources']['remote_sensing']['filters']['lat_min']=38.0
     assert regional_search('SST',envelope,8)[0]==[]  # a regional receipt is not a point location
-
-

@@ -23,16 +23,6 @@ export function PanelSeparator({ value, onChange, label, minimum = 320, maximum 
     }} />;
 }
 
-export type ShellPanelTab = { id: string; label: string; content: ReactNode };
-
-export function ShellTabs({ tabs, active, onChange, label }: { tabs: readonly ShellPanelTab[]; active: string; onChange: (id: string) => void; label: string }) {
-  const prefix = useId(); const current = tabs.some((tab) => tab.id === active) ? active : tabs[0]?.id;
-  return <><div className="shell-tabs" role="tablist" aria-label={label}>{tabs.map((tab, index) => <button key={tab.id} type="button" id={`${prefix}-tab-${tab.id}`} role="tab" aria-controls={`${prefix}-panel-${tab.id}`} aria-selected={current === tab.id} tabIndex={current === tab.id ? 0 : -1} onClick={() => onChange(tab.id)} onKeyDown={(event) => {
-    const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
-    if (next < 0) return; event.preventDefault(); onChange(tabs[next].id); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-  }}>{tab.label}</button>)}</div>{tabs.map((tab) => <div key={tab.id} id={`${prefix}-panel-${tab.id}`} role="tabpanel" aria-labelledby={`${prefix}-tab-${tab.id}`} hidden={current !== tab.id} tabIndex={0}>{tab.content}</div>)}</>;
-}
-
 /** Reusable conversation/list + Workspace/inspector slots; presentation only. */
 export function ShellSplitPanels({ primary, secondary, primaryLabel, secondaryLabel, locale, width, open, active, onWidth, onOpen, onActive }: {
   primary: ReactNode; secondary: ReactNode; primaryLabel: string; secondaryLabel: string; locale: Locale;
