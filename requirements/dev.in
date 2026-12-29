@@ -2,7 +2,7 @@
 #   pip-compile --generate-hashes --strip-extras --output-file requirements/dev.txt requirements/dev.in
 -r runtime.in
 
-httpx==0.28.1
-pytest==9.1.1
+httpx==0.29.0
+pytest==9.2.0
 pytest-cov==7.1.0
-ruff==0.16.9
+ruff==0.17.8
