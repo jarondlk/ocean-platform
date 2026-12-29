@@ -47,7 +47,7 @@ identity, or another separately authorized logging destination. Push images to
 `asia-northeast1-docker.pkg.dev/ocean-v1-beta-20261101/ocean-v1-beta`. The build
 identity already has writer access there. Inspect the current multi-container
 serving definition and deploy only approved images/configuration to
-`ocean-v1-beta-serving`; preserve unrelated settings and runtime identities.
+`ocean-v1-beta-serving` or `ocean-v1-dev-serving`; preserve unrelated settings and runtime identities.
 
 ## Local authentication
 

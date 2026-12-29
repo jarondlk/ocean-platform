@@ -6,7 +6,8 @@ a dedicated service account and isolated credential store, so these commands
 do not depend on the operator's personal Google login.
 
 The wrapper supports inspecting resources/logs, submitting Cloud Build image
-builds, and updating the existing `ocean-v1-beta-serving` Cloud Run service.
+builds, and updating the existing `ocean-v1-beta-serving` (live) and
+`ocean-v1-dev-serving` (dev) Cloud Run services.
 For builds, explicitly select `asia-northeast1`, service account
 `projects/ocean-v1-beta-20261101/serviceAccounts/ocean-v1-beta-build@ocean-v1-beta-20261101.iam.gserviceaccount.com`,
 and source staging directory `gs://ocean-v1-beta-20261101-build-source`.

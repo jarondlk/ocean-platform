@@ -26,9 +26,10 @@ venv/
 .coverage
 htmlcov/
 
-frontend/node_modules/
-frontend/.next/
-frontend/out/
+**/node_modules/
+**/.next/
+.claude/
+untracked/
 /data/
 
 onagawa_sst_subset/
