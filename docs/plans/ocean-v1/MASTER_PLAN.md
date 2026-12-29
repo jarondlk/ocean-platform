@@ -1,5 +1,9 @@
 # OCEAN v1.0.0 — Context Catalog and Research Workspace
 
+> **Not current.** This is the design of October 2026. The research workspace, agent
+> controller and experiments in it were removed on Dec 2. For what exists today, see
+> [STATUS.md](STATUS.md).
+
 Planning baseline: 2026-10-12 JST. Accepted design; P00 implementation selected
 on 2026-10-13 JST; P00 accepted and C01 local validation completed on
 2026-10-14 JST. C02 software and synthetic acceptance are also complete;

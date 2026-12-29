@@ -19,6 +19,7 @@ from schema.context_catalogue_fixtures import (
     fixture_scope,
     make_catalogue,
 )
+from tests.scale_support import DATASETS, LAST
 
 
 def request(catalogue, access=FixtureAccess(), **updates):
@@ -33,23 +34,23 @@ def request(catalogue, access=FixtureAccess(), **updates):
 
 @pytest.fixture(scope="module")
 def large():
-    return make_catalogue(100_000)
+    return make_catalogue(DATASETS)
 
 
-def test_100000_dataset_inventory_is_exhaustively_reachable(large):
+def test_large_dataset_inventory_is_exhaustively_reachable(large):
     access = FixtureAccess()
     query = request(large, filters=CatalogueFilters(kinds=["dataset"]), limit=500)
     identities = []
     for page in large.pages(query, access):
-        assert page.total.value == 100_000
+        assert page.total.value == DATASETS
         assert page.returned_count == len(page.items)
         assert page.query_completion == "complete"
         identities.extend(node.id for node in page.items)
-    expected = [f"synthetic:dataset:{index:06d}" for index in range(100_000)]
+    expected = [f"synthetic:dataset:{index:06d}" for index in range(DATASETS)]
     assert identities == expected
-    assert len(set(identities)) == 100_000
+    assert len(set(identities)) == DATASETS
     assert large.records["synthetic:dataset:000025"].documentary_rank == 26
-    assert large.open("synthetic:dataset:099999", access).id == expected[-1]
+    assert large.open(f"synthetic:dataset:{LAST:06d}", access).id == expected[-1]
 
 
 @pytest.mark.parametrize("limit", [1, 25, 100, 500])
@@ -91,7 +92,7 @@ def test_listing_parent_means_children_while_summary_means_descendants():
 
 def test_search_and_source_filters_reach_late_rank_without_relevance_cutoff(large):
     a = FixtureAccess()
-    for index in (25, 501, 99_999):
+    for index in (25, 501, LAST):
         q = request(
             large, filters=CatalogueFilters(kinds=["dataset"], search=f"{index:06d}")
         )
@@ -102,7 +103,7 @@ def test_search_and_source_filters_reach_late_rank_without_relevance_cutoff(larg
         large,
         filters=CatalogueFilters(source_families=["remote_sensing"], kinds=["dataset"]),
     )
-    assert large.dataset_count(q, a).value == 25_000
+    assert large.dataset_count(q, a).value == DATASETS // 4
 
 
 def test_scientific_scope_uses_existing_source_filters():

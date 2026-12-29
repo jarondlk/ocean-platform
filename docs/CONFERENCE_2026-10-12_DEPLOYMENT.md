@@ -1,5 +1,8 @@
 # Conference patch deployment — October 12, 2026 JST
 
+> **Not current.** This describes the old site (v0.7), now at legacy.oceaninfobio.com.
+> For oceaninfobio.com, use [the runbook](RUNBOOK.md).
+
 **Deployed and verified:** `ocean-platform-conference1012` serves 100% at [OCEAN](https://oceaninfobio.com/chat). The conference script continues to use manual exact selection with explicit MiSeq. Freeze remains October 13 at 17:00 JST; stop optional feature work at noon.
 
 ## Source and release identity

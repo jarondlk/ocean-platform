@@ -1,5 +1,9 @@
 # Plan — open work on the beta
 
+> The state described here is that of Dec 3, 2026, before My data and the comparisons.
+> The decisions and open work still stand unless [STATUS.md](../STATUS.md) says
+> otherwise.
+
 Rewritten 2026-12-03 JST for the chat-assistant beta. Current state:
 [STATUS.md](../STATUS.md). The Nov 27 version of this page planned around the
 research path (controller, queue, guided questions, experiments), which was

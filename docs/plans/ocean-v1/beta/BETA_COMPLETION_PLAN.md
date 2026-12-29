@@ -1,5 +1,8 @@
 # Beta completion plan — 2026-11-14 JST
 
+> **Not current.** This plan covers the research path, removed on Dec 2, 2026. See
+> [STATUS.md](../STATUS.md).
+
 State: **In progress. The internal beta is accessible and now includes the 39-dataset eDNA catalogue.**
 The [November 21 delivery receipt](b2-20261116/decode-live-20261121.json) records
 the live Tokyo image, source-bound checks, private latency gate, signed-in raw

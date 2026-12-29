@@ -1,13 +1,14 @@
 # Documentation index
 
 Most files directly in `docs/` belong to the **legacy site** (v0.2–v0.7,
-oceaninfobio.com). They are kept as release history and are not updated for
+now legacy.oceaninfobio.com). They are kept as release history and are not updated for
 OCEAN v1. New work is documented under [plans/ocean-v1/](plans/ocean-v1/README.md).
 
-## OCEAN v1 beta (current work)
+## OCEAN v1 (oceaninfobio.com, current)
 
+- **[RUNBOOK.md](RUNBOOK.md) — operating the site: what is live, releasing, going back, logs, restoring the database**
 - [plans/ocean-v1/STATUS.md](plans/ocean-v1/STATUS.md) — current state, one page
-- [plans/ocean-v1/beta/USABLE_BETA_PLAN.md](plans/ocean-v1/beta/USABLE_BETA_PLAN.md) — open work and owners on the beta
+- [plans/ocean-v1/beta/USABLE_BETA_PLAN.md](plans/ocean-v1/beta/USABLE_BETA_PLAN.md) — open work and owners
 - [plans/ocean-v1/README.md](plans/ocean-v1/README.md) — planning hub, contracts and handoffs
 
 ## Legacy site — still useful references
@@ -15,7 +16,7 @@ OCEAN v1. New work is documented under [plans/ocean-v1/](plans/ocean-v1/README.m
 | Topic | Documents |
 |---|---|
 | Current legacy release | [RELEASE_NOTES_0.7.6.md](RELEASE_NOTES_0.7.6.md), [RELEASE_0.7.6_OPERATIONS.md](RELEASE_0.7.6_OPERATIONS.md) |
-| Deployment and testing | [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING.md), [SECURITY.md](SECURITY.md) |
+| Deployment, testing (its development setup is current) and security | [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING.md), [SECURITY.md](SECURITY.md) |
 | ANEMONE eDNA taxonomy | [ANEMONE_TAXONOMY_REFERENCE.md](ANEMONE_TAXONOMY_REFERENCE.md) |
 | Historical SST (MUR) | [HISTORICAL_SST_ISSUE_103_IMPLEMENTATION.md](HISTORICAL_SST_ISSUE_103_IMPLEMENTATION.md), [HISTORICAL_SST_ANALYSIS_POLICY_2026-10-07.md](HISTORICAL_SST_ANALYSIS_POLICY_2026-10-07.md) |
 | Provenance snapshots | [PROVENANCE_SNAPSHOT_RUNBOOK.md](PROVENANCE_SNAPSHOT_RUNBOOK.md) |
