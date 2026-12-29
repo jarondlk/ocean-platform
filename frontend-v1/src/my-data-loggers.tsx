@@ -5,7 +5,7 @@ import type { Locale } from "./model";
 import { axisEnds } from "./edna-model";
 import { off, useWidth } from "./page-hooks";
 import { ticks } from "./my-data-casts";
-import { failureText, say, type ColumnChoices, type Daily, type Failure, type Logger, type Loggers, type MyDataClient, type Report } from "./my-data";
+import { dateOrder, failureText, say, type ColumnChoices, type Daily, type Failure, type Logger, type Loggers, type MyDataClient, type Report } from "./my-data";
 
 const count = (value: number) => value.toLocaleString("en");
 /** A time between readings, in the largest unit that keeps it whole. */
@@ -31,6 +31,16 @@ export function SiteName({ report, locale, busy, onColumns }: { report: Report; 
       <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} aria-invalid={!now || undefined} /></label>
     <button type="submit" className="button secondary" {...off(idle)}>{say(locale, "Use this name", "この名前を使う")}</button>
     <p className="md-muted">{say(locale, "Write it as in your eDNA data, so that the two are shown together.", "環境DNAのデータと同じ表記にすると、両方を合わせて表示できます。")}</p></form>;
+}
+
+/** For dates such as 06/01/24 whose order the file doesn't settle. */
+export function DateOrder({ report, locale, busy, onColumns }: { report: Report; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
+  const orders = report.columns?.temperatures?.orders;
+  if (!orders) return null;
+  const read = orders.options.includes(orders.read ?? "") ? orders.read! : "";
+  return <label className="md-field"><span>{say(locale, "Order of the dates in the file", "ファイルの日付の順序")}</span>
+    <select className={read ? undefined : "is-open"} aria-invalid={!read || undefined} value={read} {...off(busy)} onChange={(event) => { if (event.target.value) onColumns({ temperatures: { date_order: "=" + event.target.value } }); }}>
+      {!read && <option value="">{say(locale, "Choose an order", "順序を選択")}</option>}{orders.options.map(order => <option key={order} value={order}>{dateOrder(order, locale)}</option>)}</select></label>;
 }
 
 const DAY = 86400e3, H = 240, L = 34, R = 10, T = 10, B = 22;

@@ -63,12 +63,14 @@ CHOICES = "columns"  # beside a dataset's files: {file: {template column: the pe
 SHEET = "sheet"  # beside those template columns: the name of the Excel sheet to read, where a file has several
 # What a person can choose for a CTD table that lacks one of these columns, in place of a column's name. Offered, never done unasked.
 MADE = {"station": "=cast_id", "cast_id": "=station+date"}
+DATE_ORDER = "date_order"  # beside them for a logger's file: "=" and one of these, for dates such as 06/01/24 whose order the file doesn't settle
+DATE_ORDERS = ("month/day/year", "day/month/year", "year/month/day")
 MAX_CHOICE = 200  # characters of a column name that can be chosen
 
 
 def is_made(file: str, target: str, name: str) -> bool:
-    """Whether a choice is no column of the file: made from others, or for a logger's file "=" and the name of its one site, as the person wrote it."""
-    return name == MADE.get(target) or file == "temperatures" and target == "site" and name.startswith("=")
+    """Whether a choice is no column of the file: made from others, or for a logger's file "=" and the name of its one site, as the person wrote it, or the order of its dates."""
+    return name == MADE.get(target) or file == "temperatures" and (target == "site" and name.startswith("=") or target == DATE_ORDER and name[:1] == "=" and name[1:] in DATE_ORDERS)
 
 
 MAX_CHOICES_TEXT = 5_000  # of the names offered for one file
@@ -276,7 +278,7 @@ def choosable(file: str) -> tuple[str, ...]:
     """The template columns a person can choose their own column for."""
     return {"samples": tuple(NAMES["samples"]), "detections": REQUIRED["detections"],
             "profiles": tuple(dict.fromkeys((*NAMES["profiles"], *MEASUREMENTS))),
-            "temperatures": ("site", "time", "clock", "temperature", "logger_id", "depth_m", "lat", "lon")}[file]
+            "temperatures": ("site", "time", "clock", "temperature", "logger_id", "depth_m", "lat", "lon", DATE_ORDER)}[file]
 
 
 def _chosen(header, file, report, choices) -> dict[str, int | None]:
@@ -299,7 +301,7 @@ def _offer(header, columns, file, report):
     """What the page needs to let the person choose columns. Not for tables with hundreds of them, whose columns are samples or species."""
     names = [name for name in header if name and len(name) <= MAX_CHOICE]
     if len(header) <= MAX_COLUMNS and sum(map(len, names)) <= MAX_CHOICES_TEXT:
-        report.columns[file] = {"names": names, "fields": list(choosable(file)), "read": {target: header[at] for target, at in columns.items() if target in choosable(file) and header[at] in names}}
+        report.columns[file] = {"names": names, "fields": [name for name in choosable(file) if name != DATE_ORDER], "read": {target: header[at] for target, at in columns.items() if target in choosable(file) and header[at] in names}}
 
 
 _MIDNIGHT = re.compile(r"(?<=\d)[T ]\s*0?0:00(?::00(?:\.0*)?)?$")

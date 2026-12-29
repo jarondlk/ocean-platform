@@ -81,7 +81,7 @@ from api import user_data_anemone as anemone
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
-from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable, is_made
+from api.user_data_layouts import CHOICES, DATE_ORDER, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable, is_made
 from api.user_data_loggers import MAX_DAYS, UNITS as LOGGER_UNITS, beside, has_site, overview, read as read_loggers, zone_name
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
@@ -159,7 +159,7 @@ def _known_columns(columns):
     for file, chosen in (columns or {}).items():
         used = [name for target, name in chosen.items() if name and target != SHEET]
         if (file not in REQUIRED or any(target != SHEET and target not in choosable(file) for target in chosen) or any(len(name or "") > MAX_CHOICE for name in chosen.values())
-                or len(set(used)) < len(used) or chosen.get(SHEET) == ""):
+                or len(set(used)) < len(used) or chosen.get(SHEET) == "" or chosen.get(DATE_ORDER) is not None and not is_made(file, DATE_ORDER, chosen[DATE_ORDER])):
             raise ValueError("Unknown column")
     return columns
 
@@ -276,7 +276,7 @@ def _token(files, zone, units, choices) -> str:
 
 
 def _columns_chosen(choices) -> list[str]:
-    return sorted(file for file, chosen in (choices or {}).items() if set(chosen) - {SHEET})
+    return sorted(file for file, chosen in (choices or {}).items() if set(chosen) - {SHEET, DATE_ORDER})
 
 
 def _view(row: UserDataset, files, *, full=True) -> dict:
@@ -405,15 +405,16 @@ def _units_fit(kind, units) -> bool:
     return kind != "edna" and all(unit is None or unit in MEASUREMENTS[name] or kind == "logger" and unit in LOGGER_UNITS for name, unit in units.items())
 
 
-def _forget_site(row, content, replace):
-    """A site's name typed for a file without a column for it is not for a new file that has one."""
+def _forget_choices(row, content, replace):
+    """What was said of one logger's file and isn't for a new one: the order of its dates, and a site's name if the new file has a column for it."""
     details = json.loads(row.details_json)
     choices = details.get(CHOICES) or {}
     if replace:
         choices = details.get(WAITING_CHOICES, choices)
     chosen = choices.get("temperatures", {})
-    if (chosen.get("site") or "").startswith("=") and has_site(content, chosen):
-        row.details_json = _dump({**details, WAITING_CHOICES if replace else CHOICES: _with_columns(choices, {"temperatures": {"site": None}})})
+    old = {name: None for name, gone in (("site", (chosen.get("site") or "").startswith("=") and has_site(content, chosen)), (DATE_ORDER, DATE_ORDER in chosen)) if gone}
+    if old:
+        row.details_json = _dump({**details, WAITING_CHOICES if replace else CHOICES: _with_columns(choices, {"temperatures": old})})
 
 
 def _with_units(units, change) -> dict:
@@ -566,7 +567,7 @@ async def upload_file(request: Request):
             stored.sha256, stored.content_gzip = hashlib.sha256(part).hexdigest(), gzip.compress(part, 6, mtime=0)
         session.flush()
         if body.role == "temperatures":
-            _forget_site(row, content, body.replace)
+            _forget_choices(row, content, body.replace)
             details = json.loads(row.details_json)
         if not body.replace:
             row.updated_at = now

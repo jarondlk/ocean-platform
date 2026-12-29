@@ -47,7 +47,7 @@ export type CheckedSite = { key?: string; site: string; samples: number; lat?: n
 export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; /** The files the person chose columns for. */ columns_chosen?: Role[]; report: Report; files: StoredFile[]; /** The person's other datasets that hold the same file. */ also_in?: { role: Role; id: string; name: string }[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 /** What the person can choose in one file: its column names, what OCEAN looks for, and which column is read as what. */
-export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null } };
+export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null }; /** The orders in which dates such as 06/01/24 can be read, where the file doesn't settle it, and the one chosen. */ orders?: { options: string[]; read: string | null } };
 /** The sheets of an Excel file with something in them, when there are several, and the one read. */
 export type FileSheets = { names: string[]; read: string | null };
 /** The person's choices, with the sheet under "sheet": "" for "not in this file", null for what OCEAN recognises by itself. */
@@ -181,6 +181,7 @@ export const fieldName = (name: string, locale: Locale, role?: Role) => role ===
 export const measurementName = (name: string, locale: Locale) => MEASURED[name]?.[locale === "en" ? 0 : 1] ?? name;
 
 const ORDERS_JA: Record<string, string> = { "month/day/year": "月/日/年", "day/month/year": "日/月/年", "year/month/day": "年/月/日" };
+export const dateOrder = (order: string, locale: Locale) => locale === "ja" ? ORDERS_JA[order] ?? order : order;
 const n = (count: number, one: string, many: string) => count === 1 ? one : many.replace("#", count.toLocaleString("en"));
 /** One problem from the check, in plain words. An unknown code still says something useful. */
 export function problemText(problem: Problem, locale: Locale): string {
@@ -274,7 +275,10 @@ export function problemText(problem: Problem, locale: Locale): string {
     zone_from_name: [`Times are read in the time zone the column name states: ${problem.to}. The time zone you choose only decides where a day begins.`, `時刻を、列名に記載されたタイムゾーン（${problem.to}）で読み取りました。選んだタイムゾーンは、日付の区切りにのみ使用します。`],
     dates_read_as: orders.length > 1 ? [`Dates were read in different orders for different loggers: ${orders.join(" and ")}. Check the first and last date of each.`, `日付の順序はロガーごとに異なります（${orders.map(o => ORDERS_JA[o] ?? o).join("と")}）。各ロガーの最初と最後の日付を確認してください。`]
       : [`Dates were read as ${problem.to}. Check the first and last date.`, `日付を「${ORDERS_JA[problem.to ?? ""] ?? problem.to}」の順で読み取りました。最初と最後の日付を確認してください。`],
-    date_order: ["The dates of a logger can be read in more than one order of day, month and year. Write dates like 2024-06-01 09:30.", "日付の年・月・日の順序が2通り以上に読み取れるロガーがあります。2024-06-01 09:30 のように書いてください。"],
+    date_order: ["The dates of a logger can be read in more than one order of day, month and year. Choose the order below.", "日付の年・月・日の順序が2通り以上に読み取れるロガーがあります。下で順序を選んでください。"],
+    zone_unclear: [`“${column}” may state a time zone that OCEAN can't read for certain. The time zone you choose is used.`, `「${column}」にはタイムゾーンが書かれている可能性がありますが、確実には読み取れません。選んだタイムゾーンを使用します。`],
+    depths_joined: ["Readings at different depths of a site were taken as one logger. If they are from different loggers, add a logger_id column.", "同じ地点の異なる水深の記録を、1台のロガーのものとしました。別のロガーの記録の場合は、logger_id列を加えてください。"],
+    depths_unclear: ["Readings at a site are from depths more than 5 m apart, and it isn't clear which logger each belongs to. Add a logger_id column.", "同じ地点に水深が5 m以上離れた記録があり、どのロガーのものか判断できません。logger_id列を加えてください。"],
     read_as_midnight: [`${rows} with a date only, read as 00:00 like Excel writes it.`, `日付のみのため、Excelの表記にならい00:00として読み取った行：${c}行`],
     duplicate_time: [`${rows} repeating a time of the same logger. All are kept. If they are from different loggers, add a logger_id column.`, `同じロガーで日時が重複している行：${c}行。すべて残します。別のロガーの記録の場合は、logger_id列を加えてください。`],
     time_gap: [`${n(count, "1 gap", "# gaps")} in the records, much longer than the usual time between readings.`, `記録の途切れ：${c}か所。通常の記録間隔より大幅に長い空白です。`],

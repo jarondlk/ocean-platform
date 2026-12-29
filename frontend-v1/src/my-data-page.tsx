@@ -8,7 +8,7 @@ import { acceptAll, addUrl, anemoneBundle, createMyDataClient, datasetUrl, examp
   type CheckedSite, type ColumnChoices, type Dataset, type DatasetRow, type Details, type Failure, type Kind, type Listing, type Measurement, type MyDataClient, type NameAnswers, type NameRow, type Place, type Folder, type Replacement, type Report, type Role, type Satellite, SATELLITE_SOURCES, satelliteSource } from "./my-data";
 import { compareUrl, mySiteId, rankLabel, siteUrl } from "./edna-model";
 import { CastPanel } from "./my-data-casts";
-import { every, LoggerPanel, SiteName } from "./my-data-loggers";
+import { DateOrder, every, LoggerPanel, SiteName } from "./my-data-loggers";
 import { off, openElsewhere, usePageFocus, usePageTitle, useRefocus } from "./page-hooks";
 import { aroundJapan, CatalogueMap } from "./catalogue-map";
 import "./catalogue-home.css";
@@ -253,6 +253,7 @@ function One({ id, locale, client, go, lost, tell, onAsk }: Props & { id: string
       {edna && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
       {draft && <SheetChoice report={data.report} locale={locale} busy={!!busy} onColumns={columns} />}
       {draft && <SiteName report={data.report} locale={locale} busy={!!busy} onColumns={columns} />}
+      {draft && <DateOrder report={data.report} locale={locale} busy={!!busy} onColumns={columns} />}
       {draft && <MadeColumn report={data.report} locale={locale} busy={!!busy} onColumns={columns} />}
       {draft && <ColumnTable report={data.report} chosen={data.columns_chosen} locale={locale} busy={!!busy} onColumns={columns} />}{failed("columns")}
       <UnitTable rows={data.report.summary.measurements} locale={locale} busy={!!busy} onUnit={draft ? (name, unit) => void run("units", () => client.update(id, { units: { [name]: unit } }), { news: checked }) : undefined} />{failed("units")}<SiteMap kind={data.kind} sites={data.sites} locale={locale} /></section>}
@@ -417,7 +418,7 @@ export function NewFiles({ data, waiting, locale, busy, failed, choose, note, on
     <label className="md-field"><span>{zoneLabel(data.kind, locale)}</span>
       <select id="md-new-zone" {...asked(waiting.report)} value={waiting.time_zone ?? ""} {...off(!!busy)} onChange={(event) => onZone((event.target.value || null) as Details["time_zone"])}>
         <option value="">{say(locale, "Not chosen", "未選択")}</option><option value="Asia/Tokyo">{say(locale, "Japan time", "日本時間")}</option><option value="UTC">UTC</option></select></label>
-    <div className="md-new-check"><Check report={waiting.report} before={data.report} zone="md-new-zone" locale={locale} />{onColumns && <SheetChoice report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <SiteName report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <MadeColumn report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
+    <div className="md-new-check"><Check report={waiting.report} before={data.report} zone="md-new-zone" locale={locale} />{onColumns && <SheetChoice report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <SiteName report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <DateOrder report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <MadeColumn report={waiting.report} locale={locale} busy={!!busy} onColumns={onColumns} />}{onColumns && <ColumnTable report={waiting.report} chosen={waiting.columns_chosen} locale={locale} busy={!!busy} onColumns={onColumns} />}<UnitTable rows={waiting.report.summary.measurements} locale={locale} busy={!!busy} onUnit={onUnit} /><SiteMap kind={data.kind} sites={waiting.sites} locale={locale} /></div>
     <p className="md-muted">{say(locale, "The files they replace are deleted from OCEAN: download them first if you need them. " + (data.kind !== "edna" ? "Your details and settings stay" : "Your name choices, details and settings stay"), "差し替えた元のファイルはOCEANから削除されます。必要な場合は先にダウンロードしてください。" + (data.kind !== "edna" ? "詳細と設定はそのまま残ります" : "種名の選択、詳細、設定はそのまま残ります"))}
       {data.chat ? say(locale, ", so Ask OCEAN will use the new files", "。「OCEANに質問」では新しいファイルが使用されます") : ""}{say(locale, ".", "。")}
       {data.satellite && say(locale, " Satellite temperatures stay for samples whose place and date are the same.", "衛星海面水温は、場所と日付が同じ試料の分だけ残ります。")}</p>
@@ -433,7 +434,7 @@ const zoneLabel = (kind: Kind, locale: Locale) => kind === "ctd" ? say(locale, "
 /** Marks the time zone's list while the check waits for it. */
 const asked = (report: Report) => report.problems.some(p => p.code === "needs_time_zone") ? { className: "is-open", "aria-invalid": true } : {};
 /** Notes that change what the numbers mean: shown with the problems, never only inside the closed list. */
-const OPEN_NOTES = ["dates_read_as", "converted_fahrenheit", "zone_from_name"];
+const OPEN_NOTES = ["dates_read_as", "converted_fahrenheit", "zone_from_name", "depths_joined"];
 const shownProblems = (report: Report) => report.problems.filter(p => p.code !== "missing_file" && p.code !== "needs_unit" && p.level !== "note");
 /** What the check understood and what needs fixing. `zone`: the id of the list where the time zone is chosen. */
 export function Check({ report, before, zone, locale }: { report: Report; before?: Report; zone?: string; locale: Locale }) {

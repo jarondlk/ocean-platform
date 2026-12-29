@@ -10,7 +10,7 @@ import pytest
 from api import user_data_routes as routes
 from api.auth import route_permission
 from api.user_data_checks import check
-from api.user_data_loggers import MAX_LOGGERS, _temperature_in, _zone_in, beside, read, zone_name
+from api.user_data_loggers import MAX_LOGGERS, _temperature_in, _zone, _zone_in, beside, read, zone_name
 from tests.excel_files import workbook
 from tests.test_user_data import OTHER, app, client, codes, independent, named, post, upload, upload_new  # noqa: F401  (fixtures)
 
@@ -69,10 +69,38 @@ def test_the_mock_files_are_read_as_the_same_water():
     assert codes(mistakes) == {"bad_number", "bad_date", "no_temperature", "impossible_value", "duplicate_time", "time_gap", "read_as", "coordinates_not_numbers"} and not mistakes["ok"]
 
 
-@pytest.mark.parametrize("name, zone", [("Date Time, GMT+09:00", 540), ("Date Time, GMT-07:00", -420), ("Date Time, GMT +05:30", 330), ("Time (UTC)", 0), ("datetime_utc", 0), ("time_utc", 0), ("timestamp_jst", 540), ("DateTimeUTC", 0), ("datetimeutc", 0), ("utc_time", 0), ("GMT - 5 min mean", 0), ("Date.Time..GMT.09.00", None), ("Time (not UTC)", None), ("日時(JST)", 540), ("Time UTC+9", 540),
+@pytest.mark.parametrize("name, zone", [("Date Time, GMT+09:00", 540), ("Date Time, GMT-07:00", -420), ("Date Time, GMT +05:30", 330), ("Time (UTC)", 0), ("datetime_utc", 0), ("time_utc", 0), ("timestamp_jst", 540), ("DateTimeUTC", 0), ("datetimeutc", 0), ("utc_time", 0), ("Date.Time..GMT.09.00", None), ("Time (not UTC)", None), ("日時(JST)", 540), ("Time UTC+9", 540),
                                         ("Date Time", None), ("Date Time, GMT+25:00", None), ("GMTime", None)])
 def test_a_zone_is_read_from_the_name_only_where_it_is_stated(name, zone):
     assert _zone_in(name)[1] == zone
+
+
+@pytest.mark.parametrize("name, zone", [
+    *((f"Time ({text})", 540) for text in ("UTC + 9", "UTC+9", "UTC +9", "UTC+ 9", "UTC + 09:00", "UTC+9h", "UTC+9 hours", "GMT + 9 hrs", "UTC+0900", "ＵＴＣ＋９", "UTC＋９時間", "JST, UTC+9", "JST")),
+    ("日時（UTC + 9）", 540), ("日時（ＵＴＣ＋０９：００）", 540), ("日時 (UTC+9時間)", 540), ("時刻（日本時間）", 540), ("測定時刻 JST（UTC+9）", 540), ("Time UTC + 9", 540), ("time_utc+9", 540), ("Time (UTC + 9), 5 min mean", 540),
+    ("Time (UTC - 5)", -300), ("Time (UTC−5)", -300), ("時刻（ＵＴＣ－５）", -300), ("Time (UTC+5:30)", 330), ("Time (UTC±0)", 0), ("Time (UTC/GMT)", 0), ("Time (UTC), 10 min", 0), ("協定時刻（ＵＴＣ）", 0),
+])
+def test_hours_beside_a_zone_are_read_when_they_are_certain(name, zone):
+    assert _zone(name)[1:] == (zone, False)
+
+
+@pytest.mark.parametrize("name", [
+    "Time (UTC plus 9)", "Time (UTC minus 5)", "Time (UTCplus9)", "time_utc_plus_9", "Time UTC_9", "datetime_utc9", "time_gmt_0900", "Date.Time..GMT.09.00", "Time (UTC 9)", "Time (UTC+5.5)", "Time (UTC+25)", "Time (UTC+9:75)", "Time (UTC offset 9)",
+    "GMT - 5 min mean", "Time (UTC+5 min)", "Time (UTC – 5)", "Time (JST+1)", "Time (UTC→JST)", "Time UTC to JST", "Time converted from UTC", "Time (non-UTC)", "Time (no UTC)", "Time (not UTC)", "time_not_utc", "日時（UTCプラス9）", "日時（UTC以外）", "日時（UTCではない）", "日時（UTCから変換）", "日時（ＵＴＣ　９）",
+])
+def test_hours_beside_a_zone_that_are_not_certain_leave_the_choice_to_the_person(name):
+    assert _zone(name)[1:] == (None, True)
+
+
+def test_the_zone_chosen_counts_where_the_name_is_not_clear():
+    def day(name, zone="Asia/Tokyo"):
+        return f"site,{name},temperature_c\n" + "".join(f"Bay,2024-06-01 {h:02}:00,{h}\n" for h in range(24)), zone
+    for name in ("Time (UTC + 9)", "Time (UTC plus 9)", "日時（UTC＋9時間）"):
+        found, about = loggers(*day(name))
+        assert found[0].daily(about["minutes"])["mean"] == [11.5]
+    unclear = run(*day("Time (UTC plus 9)"))
+    assert unclear["ok"] and problem(unclear, "zone_unclear")["column"] == "Time (UTC plus 9)" and "zone_from_name" not in codes(unclear)
+    assert "needs_time_zone" in codes(run(*day("Time (UTC plus 9)", None))) and "zone_unclear" not in codes(run(*day("Time (UTC + 9)")))
 
 
 @pytest.mark.parametrize("name, unit", [("Temp, °C (LGR S/N: 1, SEN S/N: 1)", "°C"), ("Temp, °F", "°F"), ("temperature_f", "°F"), ("水温(℃)", "°C"), ("Temperature", None), ("Temp (K)", "?")])
@@ -170,6 +198,7 @@ def test_a_day_above_12_settles_the_order_of_dates(dates, order):
 
 @pytest.mark.parametrize("dates", [
     ["06/05/24"], ["06/01/24", "06/02/24", "06/03/24"], ["01-06-2024", "02-06-2024", "03-06-2024"],  # days that follow each other are no proof
+    [f"{m:02}/05/24" for m in range(1, 7)] + ["13/05/24"], [f"{m:02}/05/24" for m in range(1, 7)] + ["07/15/24"],  # one day above 12 may be the mistake
     [f"{m:02}/05/24" for m in range(1, 8)], [f"{m:02}/01/24" for m in range(1, 13)], ["24/06/21", "24/06/22", "24/06/23"],
 ])
 def test_an_unclear_order_of_dates_is_not_guessed(dates):
@@ -183,6 +212,37 @@ def test_the_order_of_dates_is_settled_for_each_logger_by_itself():
     assert both["ok"] and problem(both, "dates_read_as")["to"] == "month/day/year, day/month/year" and (both["summary"]["first"], both["summary"]["last"]) == ("2024-06-01", "2024-07-28")
     unclear = run(HEAD + dated(*a, site="A") + dated(*b[:7], site="B"))
     assert not unclear["ok"] and codes(unclear) == {"date_order"} and problem(unclear, "date_order")["examples"][0]["row"] == 30
+
+
+@pytest.mark.parametrize("written, order", [("%d/%m/%y", "day/month/year"), ("%m/%d/%y", "month/day/year"), ("%y/%m/%d", "year/month/day"), ("%d/%m/%Y", "day/month/year")])
+@pytest.mark.parametrize("days", [30, 100, 700])
+def test_a_long_record_is_read_in_its_own_order(written, order, days):
+    report = run(HEAD + dated(*((datetime(2022, 3, 5) + timedelta(days=i)).strftime(written) for i in range(days))))
+    assert problem(report, "dates_read_as")["to"] == order and report["summary"]["first"] == "2022-03-05" and "orders" not in report["columns"]["temperatures"]
+
+
+def test_days_in_a_row_past_the_twelfth_settle_the_order():
+    assert run(HEAD + dated(*(f"06/{d:02}/24" for d in range(4, 14))))["summary"]["last"] == "2024-06-13"
+
+
+def test_the_person_chooses_the_order_the_dates_leave_open():
+    text = HEAD + dated(*(f"06/{d:02}/24" for d in range(1, 10)))
+    asked = run(text)
+    assert not asked["ok"] and asked["columns"]["temperatures"]["orders"] == {"options": ["month/day/year", "day/month/year", "year/month/day"], "read": None}
+    assert "date_order" not in asked["columns"]["temperatures"]["fields"]
+    for order, last in (("month/day/year", "2024-06-09"), ("day/month/year", "2024-09-06")):
+        report = run(text, date_order="=" + order)
+        assert report["ok"] and report["summary"]["last"] == last and problem(report, "dates_read_as")["to"] == order and report["columns"]["temperatures"]["orders"]["read"] == order
+    # What the dates themselves say comes before the choice, and one mistyped date is named once the order is known.
+    assert run(HEAD + dated(*(f"06/{d:02}/24" for d in range(1, 29))), date_order="=day/month/year")["summary"]["last"] == "2024-06-28"
+    typo = run(HEAD + dated(*(f"{m:02}/05/24" for m in range(1, 7)), "13/05/24"), date_order="=month/day/year")
+    assert codes(typo) == {"bad_date", "dates_read_as"} and problem(typo, "bad_date")["examples"][0]["row"] == 8
+
+
+def test_one_odd_date_does_not_decide_for_thousands():
+    rows = "".join(f"Bay,06/{1 + i // 1440:02}/24 {i // 60 % 24:02}:{i % 60:02},16\n" for i in range(12960))
+    report = run(HEAD + rows + "Bay,13/06/24 10:00,16\n")
+    assert not report["ok"] and codes(report) == {"date_order"}
 
 
 def test_date_and_time_can_be_in_two_columns():
@@ -258,7 +318,7 @@ def test_mistakes_are_named_and_block_saving(content, code):
 
 def test_a_depth_that_was_measured_does_not_split_a_logger():
     report = run("site,time,temperature_c,depth_m\n" + "".join(f"Bay,2024-06-01 {i:02d}:00,16,{2 + i / 10}\n" for i in range(24)))
-    assert report["ok"] and report["summary"]["loggers"] == 1 and not report["problems"]
+    assert report["ok"] and report["summary"]["loggers"] == 1 and codes(report) == {"depths_joined"} and problem(report, "depths_joined")["examples"][0]["value"] == "Bay, 2–4.3 m"
 
 
 def hours(n, depth, temperature=lambda i: 16 + 3 * math.sin(i * math.pi / 12), minute=0, every=60):
@@ -268,11 +328,39 @@ def hours(n, depth, temperature=lambda i: 16 + 3 * math.sin(i * math.pi / 12), m
 
 @pytest.mark.parametrize("depth", [
     lambda i: round(2 + 0.4 * math.sin(i / 2), 1), lambda i: round(2 + math.sin(i / 2)), lambda i: "" if i % 7 == 0 else 2,  # with the tide, to 0.1 m and to 1 m; missing in some rows
-    lambda i: 2 if i < 40 else 5, lambda i: 2 + i // 10,  # moved once; sinking
+    lambda i: 2 if i < 40 else 5, lambda i: 2 + i // 15,  # moved once; sinking
 ])
 def test_depths_of_one_logger_that_change_do_not_split_it(depth):
     found, about = loggers(HEAD.replace("_c\n", "_c,depth_m\n") + hours(72, depth))
     assert len(found) == 1 and [round(day) for day in found[0].daily(about["minutes"])["mean"]] == [16, 16, 16]
+
+
+def test_depths_far_apart_are_never_averaged():
+    head = HEAD.replace("_c\n", "_c,depth_m\n")
+    def cold(i):
+        return 10
+    gaps = "".join(line for i, line in enumerate(hours(96, lambda i: 10, cold, minute=7).splitlines(True)) if i % 7 not in (2, 3))
+    after = "".join(f"Bay,{datetime(2024, 6, 1, 0, 30) + timedelta(hours=91 + i):%Y-%m-%d %H:%M},8,20\n" for i in range(96))
+    for text, depths in ((hours(96, lambda i: 1) + gaps, [[1, 1], [10, 10]]), (hours(96, lambda i: 2) + after, [[2, 2], [20, 20]])):
+        found, about = loggers(head + text)
+        assert [one.depths for one in found] == depths and round(found[1].daily(about["minutes"])["mean"][1]) in (8, 10)
+    # A string of depths past what can be told apart, and one that goes down step by step: only the person knows.
+    for text in ("".join(hours(24, lambda i, z=z: z, lambda i, z=z: 20 - z) for z in range(1, 13)), hours(72, lambda i: 2 + i // 10)):
+        report = run(head + text)
+        assert not report["ok"] and problem(report, "depths_unclear")["level"] == "error"
+    assert len(loggers(HEAD.replace("_c\n", "_c,depth_m,logger_id\n") + "".join(line + ",A\n" for line in hours(72, lambda i: 2 + i // 10).splitlines()))[0]) == 1
+
+
+@pytest.mark.parametrize("other", ["Water (°C)", "Tw (°C)", "SST (°C)", "Probe 2 [°F]", "水中（℃）"])
+def test_a_second_temperature_under_an_unknown_name_is_asked_about_too(other):
+    report = run(f'site,time,"Temp, °C","{other}"\nBay,2024-06-01 00:00,25,15\n')
+    assert not report["ok"] and codes(report) == {"which_temperature"} and other[:4] in problem(report, "which_temperature")["to"]
+
+
+@pytest.mark.parametrize("name", ["Temp, °C (LGR S/N: 1, LBL: Air)", "Air Temp (°C)", "気温（℃）"])
+def test_air_is_not_taken_for_water_unasked(name):
+    text = f'site,time,"{name}"\nBay,2024-06-01 00:00,25\n'
+    assert problem(run(text), "missing_column")["column"] == "temperature" and run(text, temperature=name)["ok"]
 
 
 def test_loggers_without_names_at_fixed_depths_stay_apart():
@@ -364,6 +452,22 @@ def test_a_site_typed_for_a_file_is_dropped_when_the_next_one_has_sites(client):
     upload(client, draft, "temperatures", alone.encode())
     post(client, "update", {"id": draft, "columns": {"temperatures": {"site": "=Old Pier"}}})
     assert [site["site"] for site in upload(client, draft, "temperatures", sites.encode()).json()["dataset"]["sites"]] == ["Harbour", "Reef"]
+
+
+def test_the_order_of_dates_is_chosen_for_one_file(client):  # noqa: F811
+    c, _ = client
+    dates = (HEAD + dated(*(f"06/{d:02}/24" for d in range(1, 10)))).encode()
+    dataset = post(c, "create", {"name": "Short", "kind": "logger"}).json()["dataset"]["id"]
+    upload(c, dataset, "temperatures", dates)
+    choose = {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}, "columns": {"temperatures": {"date_order": "=month/day/year"}}}
+    for wrong in ("month/day/year", "=year", ""):
+        assert post(c, "update", {**choose, "columns": {"temperatures": {"date_order": wrong}}}).status_code == 422
+    assert post(c, "update", choose).json()["dataset"]["report"]["ok"] and post(c, "update", {"id": dataset, "status": "ready"}).status_code == 200
+    assert post(c, "logger", {"id": dataset}).json()["loggers"][0]["last"] == "2024-06-09"
+    waiting = upload_new(c, dataset, "temperatures", dates).json()["dataset"]["replacement"]["report"]
+    assert not waiting["ok"] and problem(waiting, "date_order")
+    assert post(c, "replace", {"id": dataset, "action": "check", "time_zone": "Asia/Tokyo", "columns": choose["columns"]}).json()["dataset"]["replacement"]["report"]["ok"]
+    assert post(c, "replace", {"id": dataset, "action": "use"}).status_code == 200 and post(c, "logger", {"id": dataset}).json()["loggers"][0]["last"] == "2024-06-09"
 
 
 def test_fahrenheit_can_be_chosen_for_loggers_only(client):  # noqa: F811

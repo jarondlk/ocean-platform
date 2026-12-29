@@ -127,6 +127,22 @@ test("with several temperature columns the choice of one is open", () => {
   assert.match(table, /<details[^>]* open=""/); assert.match(table, /class="is-open"><option value="" selected="">Choose a column/);
 });
 
+test("the order of dates is asked for where the file leaves it open", () => {
+  const orders = { options: ["month/day/year", "day/month/year"], read: null as string | null }, columns = { names: ["time"], fields: ["time"], read: { time: "time" }, orders };
+  const report = { ok: false, summary: {}, problems: [{ code: "date_order", level: "error", file: "temperatures", count: 1, examples: [] }], columns: { temperatures: columns } };
+  const show = (locale: string, read: string | null) => render(loggers.DateOrder, { report: { ...report, columns: { temperatures: { ...columns, orders: { ...orders, read } } } }, locale, busy: false, onColumns() {} });
+  assert.match(render(page.Check, { report, locale: "en" }), /Choose the order below/);
+  assert.match(show("en", null), /aria-invalid="true".*Choose an order.*month\/day\/year.*day\/month\/year/); assert.match(show("ja", null), /ファイルの日付の順序.*月\/日\/年/);
+  assert.match(show("en", "day/month/year"), /<option value="day\/month\/year" selected="">/); assert.doesNotMatch(show("en", "day/month/year"), /Choose an order|is-open/);
+  assert.equal(render(loggers.DateOrder, { report: { ...report, columns: { temperatures: { ...columns, orders: undefined } } }, locale: "en", busy: false, onColumns() {} }), "");
+});
+
+test("depths taken as one logger are said openly", () => {
+  const report = { ok: true, summary: {}, problems: [{ code: "depths_joined", level: "note", file: "temperatures", count: 1, examples: [{ row: 2, value: "Bay, 1–4 m" }] }] };
+  const html = render(page.Check, { report, locale: "en" }); assert.match(html, /taken as one logger.*Bay, 1–4 m/); assert.doesNotMatch(html, /<details/);
+  assert.match(render(page.Check, { report, locale: "ja" }), /1台のロガーのものとしました/);
+});
+
 test("°F can be chosen for a logger, and a day with few readings is marked", () => {
   const rows = [{ name: "temperature", column: "temp", unit: "°F", values: 3, stated: false, options: ["°C", "°F"] }], unit = render(page.UnitTable, { rows, locale: "en", busy: false, onUnit() {} });
   assert.match(unit, /<option value="°F" selected="">/); assert.match(unit, /Values in °F are converted to °C/); assert.doesNotMatch(unit, /never converted/);
