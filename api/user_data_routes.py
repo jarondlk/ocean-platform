@@ -15,6 +15,7 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/sites    {}                                  -> {"sites"}   (of datasets that are ready)
 - /my-data/site     {"id", "key"}                       -> one site, shaped like /catalogue/edna/site
 - /my-data/casts    {"id", "key"?}                    -> a CTD dataset's casts, and the profile of one (the first without a key)
+- /my-data/logger   {"id", "key"?}                    -> a temperature logger dataset's loggers, and the daily values of one (the first without a key)
 - /my-data/satellite {"id", "on", "source"?}           -> {"dataset"}   (one batch of lookups, or removes them all)
 - /my-data/taxon    {"name"}                            -> where one of OCEAN's taxa was found, by dataset that is ready
 
@@ -25,12 +26,13 @@ Matches are worked out on each read against the names OCEAN has now, so only the
 "chat": whether Ask OCEAN may use the dataset. Off until the person turns it on, as it sends results to
 Google's AI model (api/user_data_chat.py). Kept beside the details, which never change it.
 
-"units": the units of CTD columns whose name states none, {measurement: unit}. Kept beside the details; like the
+"units": the units of CTD and logger columns whose name states none, {measurement: unit}. Kept beside the details; like the
 time zone they change how a file is read, so a saved dataset's change only with its files.
 
 "columns": which of the person's columns holds what, where OCEAN doesn't recognise it or reads it wrongly:
 {file: {template column: their column, "" for none, or null for what OCEAN recognises}}. Kept as the units are.
 Beside those columns, "sheet" is the name of the sheet to read in an Excel file where several have something in them.
+For a logger's file without a column for the site, its "site" is "=" and the name the person gave for the whole file.
 Another sheet is another table: the columns and units chosen for the one before are dropped.
 
 Species names, sites compared with OCEAN's, and satellite temperature are for eDNA datasets only.
@@ -39,6 +41,9 @@ Satellite temperature is looked up only when the person asks for it, as that sen
 NOAA or NASA (api/user_data_satellite.py). The page asks for one batch after another. The values are kept
 beside the files, under a role no one can upload or download, and go when the person removes them. All are from
 the one source the person chose. With another "source" the old values stay until the new source has answered.
+
+A site of an eDNA dataset also shows, for the days of its samples, the temperatures of the person's own loggers that are in use and at the
+same place: with the same site name, or near it (api/user_data_loggers.py). It says which logger and why.
 
 A site is opened by a key made from its name, so that names stay out of page addresses, which are logged.
 
@@ -76,7 +81,8 @@ from api import user_data_anemone as anemone
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
-from api.user_data_layouts import CHOICES, MADE, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable
+from api.user_data_layouts import CHOICES, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable, is_made
+from api.user_data_loggers import MAX_DAYS, beside, overview, read as read_loggers, zone_name
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
 from db.app_models import AppUser, UserDataset, UserDatasetFile
@@ -84,11 +90,12 @@ from db.app_models import AppUser, UserDataset, UserDatasetFile
 logger = logging.getLogger("ocean.userdata")
 router = APIRouter(prefix="/my-data", tags=["my-data"])
 UPLOAD_PATH = "/my-data/upload"
-PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace", "casts")})
+PATHS = frozenset({"/my-data/" + name for name in ("list", "create", "upload", "get", "update", "download", "delete", "sites", "site", "taxon", "satellite", "replace", "casts", "logger")})
 MAX_FILE = 10 * 1024 * 1024
 MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # base64 and the fields around it
 MAX_DATASETS = 20
 MAX_TOTAL = 50 * 1024 * 1024
+MAX_BESIDE, MAX_LOGGERS_BESIDE = 3, 10  # logger datasets read for one site, and loggers shown of them
 DRAFT_DAYS = 7
 MAX_ANSWERS_TEXT = 50_000  # with the names, stays inside the stored report's limit
 DATASET_ID = r"^[0-9a-f]{32}$"
@@ -116,7 +123,7 @@ class Empty(_Strict):
 
 class Create(_Strict):
     name: str = Field(max_length=120)
-    kind: Literal["edna", "ctd"]
+    kind: Literal["edna", "ctd", "logger"]
     _name = field_validator("name")(_clean)
 
 
@@ -125,7 +132,7 @@ class DatasetId(_Strict):
 
 
 class FileId(DatasetId):
-    role: Literal["samples", "detections", "profiles"]
+    role: Literal["samples", "detections", "profiles", "temperatures"]
 
 
 class SiteOf(DatasetId):
@@ -175,7 +182,7 @@ class Taxon(_Strict):
 
 
 class Upload(DatasetId):
-    role: Literal["samples", "detections", "profiles", "anemone"]  # "anemone": a folder of ANEMONE's, which gives the first two
+    role: Literal["samples", "detections", "profiles", "temperatures", "anemone"]  # "anemone": a folder of ANEMONE's, which gives the first two
     filename: str = Field(max_length=255)
     content: str = Field(min_length=1, max_length=MAX_UPLOAD_BODY)
     replace: bool = False
@@ -417,7 +424,7 @@ def _same_sheets(before, after) -> bool:
 
 def _still_read(units, before, after) -> dict:
     """The units chosen for columns that are still read as the same measurement: a unit belongs to a column, so another one is asked for."""
-    was, now = [report.get("columns", {}).get("profiles", {}).get("read", {}) for report in (before, after)]
+    was, now = [{name: column for file in ("profiles", "temperatures") for name, column in report.get("columns", {}).get(file, {}).get("read", {}).items()} for report in (before, after)]
     return {name: unit for name, unit in (units or {}).items() if name in now and was.get(name) == now[name]}
 
 
@@ -545,7 +552,7 @@ async def upload_file(request: Request):
         if not body.replace:
             row.updated_at = now
             _recheck(session, row, _contents(session, row))
-        if before and before["columns"].get("profiles"):  # none: the units were chosen before there was a file
+        if before and before["columns"]:  # none: the units were chosen before there was a file
             after = _replacement(session, row, _files(session, user_id, body.id))["checked"] if body.replace else json.loads(row.report_json)
             of = WAITING_UNITS if body.replace else UNITS
             if (kept := _still_read(details[of], before, after)) != details[of]:
@@ -587,7 +594,7 @@ def _use(session, row, waiting):
     # A choice of a sheet or column the new file doesn't have was pointed out in the check, and has no use from here on.
     listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items()}
     sheets = {file: sheets["names"] for file, sheets in waiting["checked"]["sheets"].items()}
-    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else not name or name == MADE.get(target) or file not in listed or name in listed[file])}
+    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else not name or is_made(file, target, name) or file not in listed or name in listed[file])}
                for file, chosen in waiting["columns"].items()}
     if choices := {file: chosen for file, chosen in choices.items() if chosen}:
         details[CHOICES] = choices
@@ -657,7 +664,7 @@ async def update_dataset(request: Request):
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
             return _error(*NOT_FOUND)
-        if row.kind != "edna" and body.names or row.kind != "ctd" and body.units or body.columns and not set(body.columns) <= set(KINDS[row.kind]):
+        if row.kind != "edna" and body.names or row.kind == "edna" and body.units or body.columns and not set(body.columns) <= set(KINDS[row.kind]):
             return _error(422, "invalid_request", "This type of dataset has no such setting")
         if body.token is not None and row.status == "draft":
             details = json.loads(row.details_json)
@@ -767,7 +774,8 @@ async def open_site(request: Request):
         page = site_page(contents, json.loads(row.details_json).get("time_zone"), site, names, satellite.temperatures(contents.get(SATELLITE)))
         if page is None:
             return _error(*NOT_FOUND)
-        return {**page, "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, "sst_source": _source(json.loads(row.details_json).get(SATELLITE)), **_origin(row)}
+        days = page.pop("sample_days")
+        return {**page, **_loggers_beside(session, user_id, site, (page["lat"], page["lon"]) if page["lat"] is not None else None, days), "dataset": row.dataset_id, "dataset_name": row.name, "key": body.key, "sst_source": _source(json.loads(row.details_json).get(SATELLITE)), **_origin(row)}
     return await _handle(request, SiteOf, work)
 
 
@@ -788,6 +796,60 @@ async def open_casts(request: Request):
         shown = json.loads(row.report_json)["summary"]["measurements"]
         return {"casts": casts[:MAX_CASTS], "total": len(casts), "profile": {**chosen, **profile(rows[chosen["cast"]], shown)}}
     return await _handle(request, CastOf, work)
+
+
+def _loggers_of(session, row):
+    """(the loggers of a dataset in use, minutes ahead of UTC in which its days are counted), or None when its files can't be used as they are read today."""
+    if not json.loads(row.report_json)["ok"]:
+        return None
+    details = json.loads(row.details_json)
+    found = read_loggers(_contents(session, row), details.get("time_zone"), details.get(UNITS))
+    return found and (found[0], found[1]["minutes"])
+
+
+@router.post("/logger")
+async def open_logger(request: Request):
+    def work(session, user_id, body):
+        row = _one(session, user_id, body.id)
+        if row is None or row.status != "ready" or row.kind != "logger":
+            return _error(*NOT_FOUND)
+        _current(session, row)
+        found = _loggers_of(session, row)
+        if not found:
+            return _error(*NOT_FOUND)
+        loggers, minutes = found
+        listed = [{"key": _site_key(row, _dump([one.site, one.logger, one.depths])), **overview(one, minutes)} for one in loggers]
+        at = next((at for at, one in enumerate(listed) if body.key in (None, one["key"])), None)
+        if at is None:
+            return _error(*NOT_FOUND)
+        daily = loggers[at].daily(minutes)
+        return {"loggers": listed, "zone": zone_name(minutes), "chosen": listed[at]["key"], "days": len(daily["date"]),
+                "daily": {name: values[-MAX_DAYS:] for name, values in daily.items()}}
+    return await _handle(request, CastOf, work)
+
+
+def _loggers_beside(session, user_id, site, spot, days) -> dict:
+    """The person's own loggers in use at a site of their samples, with the temperatures of the days sampled. Days are UTC here, as for the samples."""
+    rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "ready", UserDataset.kind == "logger")
+                           .order_by(UserDataset.name, UserDataset.dataset_id)).all()
+    near = []
+    for row in rows:
+        _current(session, row)
+        report = json.loads(row.report_json)
+        at = {name: found for (name, _), place in zip_longest(report["sites"], report["places"]) if (found := beside(site, spot, name, place))} if report["ok"] else {}
+        if at:
+            near.append((row, at))
+    result, left = [], len(near[MAX_BESIDE:])
+    for row, at in near[:MAX_BESIDE]:
+        for one in (_loggers_of(session, row) or [()])[0]:
+            if one.site in at:
+                daily = one.daily(0)
+                values = {day: numbers for day, *numbers in zip(*daily.values())}
+                result.append({"dataset": row.dataset_id, "dataset_name": row.name, "site": one.site, "logger": one.logger, "depths": one.depths, **at[one.site],
+                               "days": [{"date": day, **dict(zip(("readings", "mean", "min", "max"), values[day]))} for day in days if day in values]})
+    # With readings on the most days first, so that a limit leaves out the least.
+    result.sort(key=lambda one: -len(one["days"]))
+    return {"loggers": result[:MAX_LOGGERS_BESIDE], "loggers_not_shown": left + len(result[MAX_LOGGERS_BESIDE:])}
 
 
 def _origin(row) -> dict:

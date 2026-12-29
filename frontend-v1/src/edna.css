@@ -131,3 +131,5 @@
 .cmap-site.cmap-own { fill: var(--blue-ink); fill-opacity: .55; stroke: var(--blue-ink); }
 /* In a column its 320px basis would be a height. */
 .ep-page > .ep-search { flex: none; width: 100%; }
+.ep-logger + .ep-logger { margin-top: 18px; }
+.ep-logger h3 { margin: 12px 0 2px; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }

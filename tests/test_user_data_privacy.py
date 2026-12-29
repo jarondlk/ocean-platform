@@ -54,7 +54,7 @@ def requests_for(dataset, key):
             *[("download", {"role": role}) for role in ("samples", "detections")],
             *[("upload", {"role": role, "replace": replace, **content}) for role in ("samples", "detections") for replace in (False, True)],
             *[("replace", {"action": action}) for action in ("check", "use", "cancel")],
-            ("site", {"key": key}), ("casts", {}), ("station", {"key": key}), ("station-cast", {"key": key, "cast": key}), ("satellite", {"on": True}), ("satellite", {"on": False}), ("delete", {})]
+            ("site", {"key": key}), ("casts", {}), ("logger", {}), ("station", {"key": key}), ("station-cast", {"key": key, "cast": key}), ("satellite", {"on": True}), ("satellite", {"on": False}), ("delete", {})]
 
 
 def table(engine):

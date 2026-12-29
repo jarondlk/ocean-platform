@@ -59,7 +59,8 @@ A new main tab, **My data** (マイデータ), between Context Catalog and the a
 | CTD depth profiles | Yes, three areas | One chat tool and a basic catalogue page | **Second**, together with CTD station pages, which do not exist yet |
 | Satellite sea-surface temperature | Yes | Pages and chat | Not uploaded. OCEAN looks it up for each uploaded sample, if the person agrees |
 | Metagenome genus tables | Catalogue only; no page or chat tool uses it | Nothing | Later. An upload would have nowhere to go |
-| Temperature loggers, other tables | No | Nothing | Later, one type at a time |
+| Temperature loggers | No | The person's own pages and one chat tool | **Third.** Built 2026-12-29, see [Temperature loggers](#temperature-loggers) |
+| Other tables | No | Nothing | Later, one type at a time |
 
 ### eDNA format
 
@@ -432,7 +433,7 @@ Samples whose folder has no species file count as samples without fish, and the 
 layout, and with the one real species file in `tests/fixtures/anemone`: the same 41 groups and reads as in OCEAN's own data. By the retained file lists each of the 10 projects fits the
 limits, the largest with 824 samples. No complete real folder has been tried: ANEMONE's downloads need a password.
 
-**5. Later, by demand.** Sharing with named people, metagenome and logger data, proposing a dataset for OCEAN's
+**5. Later, by demand.** Sharing with named people, metagenome data, proposing a dataset for OCEAN's
 collection with review.
 
 **A CTD file without a station or cast column (live since 2026-12-28, generation 139).** OCEAN's own Onagawa source file was refused: its label, `2024-01-O-s1`, holds the station.
@@ -463,6 +464,48 @@ collection with review.
 | A cast of the large CTD dataset | 3.1 s |
 
 Meanwhile other requests to OCEAN from the same browser took at most 0.7 s, against 0.2 s otherwise. A file with more than 300,000 rows is refused with a message.
+
+## Temperature loggers
+
+Built on 2026-12-29, not deployed. A dataset of kind `logger` holds one file, `temperatures`. No migration is needed: kind and role are free text.
+
+**The file.** Excel, CSV or TSV. Required: `site`, `time`, `temperature_c`. Optional: `logger_id`, `depth_m`, `lat`, `lon`.
+
+- *No site column:* the person types one name for the whole file. It is kept with the column choices, so it stays when the file is replaced.
+- *HOBO's CSV export:* the title line, the row-number column and the event columns are recognised, the logger's serial number is taken from the
+  temperature column's name, and event rows without a temperature are counted and left out. **No real file has been tried.** The reader follows public descriptions
+  ([im-hobo](https://im-hobo.readthedocs.io/en/master/includeREADME.html), [LoggerReadR](https://rdrr.io/github/nicholas512/LoggerReadR/src/R/HOBO.R),
+  [Conserv](https://support.conserv.io/knowledge/import-data-from-hobo)); no specification by the maker was found. Files separated by semicolons are refused with a message.
+- *Time zone:* one stated in a row or in the column's name is used. Otherwise the person chooses; it is never guessed.
+- *Fahrenheit:* converted only when the column's name says °F, and the page says so. A name without a unit has to be confirmed as °C.
+- *Dates like 06/01/24:* the order is used only if the file's own days settle it, and is shown. If not, the file is refused with a message.
+
+**Checks.** Pointed out, nothing is removed from the file:
+
+| Check | Rule |
+|---|---|
+| Impossible value | Below -3 or above 45 °C. Not used in means or charts |
+| Repeated time | Same logger, same time. All readings count |
+| Gap | More than 3 times the logger's usual interval, and more than 6 hours |
+| Maybe out of the water | Within 3 days of the start or end, a step of more than 3 °C that is also more than 5 times the logger's large steps (99th percentile) |
+
+These thresholds are choices, not taken from a standard. At most 200 loggers in a file. 300,000 rows are checked in 1.4 to 2.9 s on a laptop; not measured on Cloud Run.
+
+**Pages.**
+
+- The dataset's page has a summary, the map, and a chart of one logger at a time: daily mean and daily range, with a table of the same numbers. Days are counted in the zone the page states.
+  Only daily values are sent, at most the last 4,000 days.
+- A site of the person's own eDNA data shows the logger temperatures of its sampling days, if a logger dataset in use has the same site name (but not more than 10 km away)
+  or lies within 1 km. The page says which. Days are counted in UTC there, like the samples. At most 3 datasets and 10 loggers are read; the page says if there are more.
+
+**Ask OCEAN.** One tool, `my_logger_temperature`: daily or monthly summaries by site and period, only for datasets switched on. No single readings, notes or names of observers
+are sent. There are no charts in the chat. No question has been put to the model and the evaluation set has no logger question yet.
+
+**Going back to generation 141.** Tried on 2026-12-29 with its code (`15159972`) and a database holding logger datasets:
+
+- The list of datasets works and shows them. Everything about eDNA and CTD works as before.
+- **Opening a logger dataset ends in an error page.** It cannot be deleted or downloaded from the website until the newer version is back.
+- New logger datasets are refused. Chat and the site pages ignore those that exist. Nothing is lost, except that drafts are deleted after 7 days as always.
 
 ## Main risks
 

@@ -8,7 +8,7 @@ import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { CountColumns, ShareColumns, TemperatureChart, Wide } from "./edna-charts";
 import { compareUrl, formatDay, formatMonth, matches, monthName, monthRange, number, ownSitePlaces, parseMySite, percent, rankLabel, say, siteUrl, sitesUrl, span, taxaUrl, taxonUrl,
   type EdnaCoverage, type EdnaSitePage, type EdnaSiteRow, type EdnaTaxonPage, type EdnaTaxonRow } from "./edna-model";
-import { MyTaxon, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
+import { MyTaxon, OwnLoggers, OwnSource, openOwnSite, ownPlaces, OwnSwitch, OwnSites, useOwn } from "./edna-own";
 import type { Locale } from "./model";
 import { datasetUrl, satelliteSource, utcDays, type MyDataClient } from "./my-data";
 import { openElsewhere, useRefocus } from "./page-hooks";
@@ -157,6 +157,7 @@ function SiteView({ page, locale, go, onAsk }: { page: EdnaSitePage; locale: Loc
         sstLabel={page.own && page.sst_source ? say(locale, `Satellite sea-surface temperature (${sst.name}) for that day`, `その日の衛星海面水温（${sst.name}）`) : undefined} />
       {page.own && <p className="ch-caption">{page.temperature.some((p) => p.sst_c != null) ? say(locale, `Satellite temperature is from the nearest sea cell within about ${sst.reach} km, and can differ from the water at your sampling spot, especially in bays and rivers.`, `衛星海面水温は約${sst.reach} km以内で最も近い海の値です。特に湾や河川では、採水場所の水温と異なることがあります。`)
         : <>{say(locale, "Satellite temperature can be looked up on the page of ", "衛星海面水温はデータセットのページで取得できます：")}{link(openElsewhere, datasetUrl(page.own.dataset), page.own.name)}{say(locale, ".", "")}</>}</p>}</section>
+    <OwnLoggers page={page} locale={locale} />
     <section className="ch-panel"><h2>{say(locale, "Taxa detected here", "この地点で検出された分類群")}</h2>
       {page.own && <p className="ep-note">{say(locale, "Names without a link don't match OCEAN's.", "リンクのない種名は、OCEANの種名と一致していません。")}</p>}
       <div style={{ margin: "12px 0" }}><SearchBox value={query} onChange={setQuery} found={taxa.length} locale={locale} label={say(locale, "Search by scientific name or family", "学名・科名で検索")} /></div>

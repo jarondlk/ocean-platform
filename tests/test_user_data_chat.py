@@ -11,7 +11,7 @@ from api import assistant_routes, user_data_routes
 from api import user_data_satellite as satellite
 from api.user_data_chat import frames, switched_on
 from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system
-from assistant.own_data import COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
+from assistant.own_data import LOGGER_TOOLS, COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
 from assistant.figures import build_own
 from evaluation.system import own as survey
 from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
@@ -329,7 +329,7 @@ def test_both_kinds_together_drop_the_question_the_casts_make_unclear():
     root = Path("data/assistant")
     ids = {own: {q.id for q in survey.own_questions(Data(root), own)} for own in survey.KINDS}
     assert ids["edna"] | ids["ctd"] == ids["both"] | {"own-salinity-en", "own-salinity-ja"} and len(ids["both"]) == 32
-    assert set(survey.tools(Tools(OceanData(root)), "both").functions) == set(OWN_TOOL_NAMES)
+    assert set(survey.tools(Tools(OceanData(root)), "both").functions) == set(OWN_TOOL_NAMES) - set(LOGGER_TOOLS)
 
 
 @pytest.mark.skipif(not Path("data/assistant/ctd_profiles.parquet").is_file(), reason="assistant data not present")

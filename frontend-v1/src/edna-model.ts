@@ -14,6 +14,8 @@ export type OwnSite = { dataset: string; name: string; unmatched: number; method
 export type OwnTaxon = ShareRow & { dataset: string; dataset_name: string; method: string; collected_by: string; unmatched: number;
   by_month: (ShareRow & { month: number })[];
   sites: (ShareRow & { key: string; site: string; lat: number | null; lon: number | null; first: string; last: string })[] };
+/** `by`: why a logger is shown at a site: it has the same site name, or lies near. `km` is null where one of the two has no coordinates. */
+export type SiteLogger = { dataset: string; dataset_name: string; site: string; logger: string; depths: number[]; by: "name" | "distance"; km: number | null; days: { date: string; readings: number; mean: number; min: number; max: number }[] };
 export type EdnaSitePage = EdnaSiteRow & {
   own?: OwnSite;
   samples_by_month: { month: string; samples: number }[];
@@ -23,6 +25,8 @@ export type EdnaSitePage = EdnaSiteRow & {
   temperature: { date: string; water_temp_c: number | null; sst_c: number | null }[];
   /** Where the satellite temperatures of a person's own site are from. OCEAN's are always MUR's. */
   sst_source?: string | null;
+  /** The person's own temperature loggers at this site of theirs, with the days sampled here. */
+  loggers?: SiteLogger[]; loggers_not_shown?: number;
   limits: string[]; sources: EdnaSource[];
 };
 export type EdnaTaxonPage = EdnaTaxonRow & {

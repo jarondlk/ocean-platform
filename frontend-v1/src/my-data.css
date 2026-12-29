@@ -132,4 +132,14 @@
 .md-profile circle { fill: var(--blue-ink); }
 .md-profile .md-at { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .md-profile .md-at-dot { stroke: var(--surface); stroke-width: 2; }
+.md-daily { max-width: 860px; }
+.md-daily .md-range { fill: var(--blue-ink); fill-opacity: .18; }
+.md-daily .md-range-one { stroke: var(--blue-ink); stroke-opacity: .35; stroke-width: 2; }
+.md-daily polyline { stroke-width: 1.5; }
+.md-daily-keys i { display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; background: var(--blue-ink); }
+.md-daily-keys .md-key-mean { height: 2px; }
+.md-daily-keys .md-key-range { height: 10px; margin-left: 14px; opacity: .3; }
+.md-site-name { display: flex; align-items: flex-end; gap: 10px 12px; flex-wrap: wrap; }
+.md-site-name .md-field { flex: 0 1 320px; }
+.md-site-name p { flex: 1 0 100%; margin: 0; }
 .md-link { padding: 0; border: 0; background: none; color: var(--blue-ink); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }

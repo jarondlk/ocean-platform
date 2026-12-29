@@ -24,7 +24,7 @@ MAX_TEXT = 300  # characters in a cell that every row needs
 MAX_NAME = 200  # characters in the name of a measured column
 MAX_CELLS = 20_000  # in one line; Excel itself writes up to 16,384, most of them empty
 REQUIRED = {"samples": ("sample_id", "site", "collected_at"), "detections": ("sample_id", "taxon", "reads"),
-            "profiles": ("cast_id", "station", "date", "depth_m")}
+            "profiles": ("cast_id", "station", "date", "depth_m"), "temperatures": ("site", "time", "temperature")}
 # Column names as `_plain` writes them. The first one present is used; the template's own name always comes first.
 SAMPLE_ID = ("sampleid", "sample", "samplename", "sampname", "eventid", "materialsampleid",
              "試料番号", "試料id", "試料名", "試料", "サンプル番号", "サンプルid", "サンプル名", "サンプル", "検体番号")
@@ -58,12 +58,19 @@ NAMES = {
     },
 }
 RANKS = ("genus", "family", "order", "class")  # most exact first
-INTERNAL = {"time", "quantity_type", "variant", *RANKS}
+INTERNAL = {"time", "clock", "quantity_type", "variant", *RANKS}
 CHOICES = "columns"  # beside a dataset's files: {file: {template column: the person's own column name, or "" for none}}
 SHEET = "sheet"  # beside those template columns: the name of the Excel sheet to read, where a file has several
 # What a person can choose for a CTD table that lacks one of these columns, in place of a column's name. Offered, never done unasked.
 MADE = {"station": "=cast_id", "cast_id": "=station+date"}
 MAX_CHOICE = 200  # characters of a column name that can be chosen
+
+
+def is_made(file: str, target: str, name: str) -> bool:
+    """Whether a choice is no column of the file: made from others, or for a logger's file "=" and the name of its one site, as the person wrote it."""
+    return name == MADE.get(target) or file == "temperatures" and target == "site" and name.startswith("=")
+
+
 MAX_CHOICES_TEXT = 5_000  # of the names offered for one file
 # Usual extra columns of these tables, which need no remark.
 QUIET = {"", *NAMES["detections"]["variant"], "domain", "kingdom", "superkingdom", "phylum", "和名", "commonname",
@@ -168,7 +175,10 @@ def _grid(text: str):
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
     # Excel writes these where the comma is the decimal sign. Reading them would mean guessing what "38,3" is.
-    if len(start) > 1 and all(line.count(";") > 1 for line in start[:2]) and not re.search(r"[,\t]", start[0]):
+    # HOBOware's title says nothing about the columns, and its column names hold commas of their own.
+    hobo = start[1:] if start and start[0].strip('" ').casefold().startswith("plot title:") else []
+    if (len(start) > 1 and all(line.count(";") > 1 for line in start[:2]) and not re.search(r"[,\t]", start[0])
+            or len(hobo) > 1 and all(line.count(";") > 1 for line in hobo[:2])):
         raise _Broken("semicolons", None)
     mark, ended, held = "\t" if tabs else ",", False, []  # `held`: the lines of the row being read
 
@@ -242,8 +252,8 @@ def _open(content: bytes, file: str, report, choices=None):
         else:
             rows = _grid(text)
         for line, cells in rows:
-            # A lone cell above the table is its title or a comment.
-            if sum(bool(cell.strip()) for cell in cells) == 1 and len(titles) < 5:
+            # A lone cell above the table is its title or a comment. HOBOware's title can hold commas.
+            if (sum(bool(cell.strip()) for cell in cells) == 1 or not titles and cells[0].strip().casefold().startswith("plot title:")) and len(titles) < 5:
                 titles.append((line, cells))
                 continue
             if titles:
@@ -265,7 +275,8 @@ def _open(content: bytes, file: str, report, choices=None):
 def choosable(file: str) -> tuple[str, ...]:
     """The template columns a person can choose their own column for."""
     return {"samples": tuple(NAMES["samples"]), "detections": REQUIRED["detections"],
-            "profiles": tuple(dict.fromkeys((*NAMES["profiles"], *MEASUREMENTS)))}[file]
+            "profiles": tuple(dict.fromkeys((*NAMES["profiles"], *MEASUREMENTS))),
+            "temperatures": ("site", "time", "clock", "temperature", "logger_id", "depth_m", "lat", "lon")}[file]
 
 
 def _chosen(header, file, report, choices) -> dict[str, int | None]:
@@ -274,7 +285,7 @@ def _chosen(header, file, report, choices) -> dict[str, int | None]:
     for target, name in (choices or {}).items():
         if target == SHEET:
             continue
-        if name == MADE.get(target):
+        if name and is_made(file, target, name):
             found[target] = None  # made from other columns: see _make
             continue
         if name and name not in header:
@@ -722,6 +733,16 @@ NAMES["profiles"] = {
     "station": ("station", "stationname", "stationid", "stationno", "stn", "観測点", "観測点名", "測点", "測点名", "定点") + NAMES["samples"]["site"],
     "date": ("date", "ctddate", "datetime", "castdate", "観測日", "観測日時", "測定日", "測定日時") + NAMES["samples"]["collected_at"],
     "time": ("time", "casttime", "観測時刻", "測定時刻", "時刻"),
+    "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
+}
+# A temperature logger's file; what holds the temperature and the depth is found by api/user_data_loggers.py. "clock" is the time of day in a column of its own.
+NAMES["temperatures"] = {
+    "site": NAMES["samples"]["site"],
+    "time": ("datetime", "timestamp", "datetimelocal", "localtime", "日時", "測定日時", "観測日時", "記録日時", "計測日時",
+             "date", "日付", "測定日", "観測日", "年月日", "time"),
+    "clock": ("time", "timeofday", "時刻", "測定時刻", "観測時刻", "時間"),
+    "logger_id": ("loggerid", "logger", "loggername", "loggerno", "loggernumber", "loggersn", "loggers/n", "serialnumber", "serialno", "s/n", "deviceid", "device",
+                  "sensorid", "ロガー", "ロガーid", "ロガー番号", "ロガー名", "機器番号"),
     "lat": NAMES["samples"]["lat"], "lon": NAMES["samples"]["lon"],
 }
 NO_READING = re.compile(r"[-+]?(?:9{3,}|99)(?:\.[09]*)?|[-+]?9\.990*e-?\d+", re.I)  # usual marks for a missing measurement

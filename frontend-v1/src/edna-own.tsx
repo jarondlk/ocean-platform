@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MapPlace } from "./catalogue-map";
 import { ShareColumns } from "./edna-charts";
-import { monthName, mySiteId, number, parseMySite, percent, say, siteUrl, span, type EdnaSitePage, type OwnTaxon } from "./edna-model";
+import { formatDay, monthName, mySiteId, number, parseMySite, percent, say, siteUrl, span, type EdnaSitePage, type OwnTaxon } from "./edna-model";
 import { link, Status, Wide, type Go, type useLoad } from "./edna-pages";
 import type { Locale } from "./model";
 import { openElsewhere } from "./page-hooks";
@@ -84,5 +84,21 @@ export function MyTaxon({ name, state, locale, go }: { name: string; state: Retu
           <ShareColumns locale={locale} title={say(locale, `Share of samples with ${name} in ${d.dataset_name}, by calendar month`, `${d.dataset_name}で${name}が検出された試料の割合（月別）`)}
             columns={Array.from({ length: 12 }, (_, i) => ({ key: String(i + 1), label: monthName(i + 1, locale), ...(d.by_month.find((r) => r.month === i + 1) ?? { samples: 0, detected: 0, share: null }) }))} /></>}
         <OwnSource dataset={d.dataset} name={d.dataset_name} method={d.method} collectedBy={d.collected_by} unmatched={d.unmatched} locale={locale} /></div>)}</>}
+  </section>;
+}
+
+/** The person's temperature loggers at a site of theirs, for the days sampled there. Says which logger and why it is shown. */
+export function OwnLoggers({ page, locale }: { page: EdnaSitePage; locale: Locale }) {
+  if (!page.own || !page.loggers?.length) return null;
+  const recorded = (date: string) => page.temperature.filter(p => p.date === date && p.water_temp_c != null).map(p => p.water_temp_c).join(", ");
+  return <section className="ch-panel"><h2>{say(locale, "Your temperature loggers here", "この地点の自分の水温ロガー")}</h2>
+    <p className="ch-caption">{say(locale, "Temperatures of the days on which you took samples, from your own loggers with the same site name or within 1 km. Days are counted in UTC here.", "採水した日の水温です。地点名が同じか、1 km以内にある自分のロガーの記録を使用しています。ここでは日付をUTCで数えます。")}</p>
+    {page.loggers.map((one, i) => { const name = [one.site, one.logger, one.depths.length ? `${[...new Set(one.depths)].join("–")} m` : ""].filter(Boolean).join(" · "), km = one.km == null ? "" : one.km < 0.1 ? say(locale, "less than 0.1 km", "0.1 km未満") : `${one.km.toFixed(1)} km`;
+      const why = one.by === "distance" ? say(locale, `${km} from this site`, `この地点から${km}`) : say(locale, `same site name${km ? `, ${km} away` : ""}`, `地点名が同じ${km ? `・距離${km}` : ""}`);
+      return <div key={i} className="ep-logger"><h3>{name}</h3><p className="ch-caption">{link(openElsewhere, datasetUrl(one.dataset), one.dataset_name)} · {why}</p>
+        {one.days.length ? <Wide label={name}><table className="ep-table"><thead><tr><th scope="col">{say(locale, "Sampling day", "採水日")}</th><th scope="col" className="num">{say(locale, "Daily mean (°C)", "日平均（°C）")}</th><th scope="col" className="num">{say(locale, "Lowest and highest (°C)", "最低・最高（°C）")}</th><th scope="col" className="num">{say(locale, "Readings", "記録数")}</th><th scope="col" className="num">{say(locale, "Recorded with the sample (°C)", "試料とともに記録（°C）")}</th></tr></thead>
+          <tbody>{one.days.map(d => <tr key={d.date}><th scope="row">{formatDay(d.date, locale)}</th><td className="num">{d.mean.toFixed(1)}</td><td className="num">{d.min.toFixed(1)} – {d.max.toFixed(1)}</td><td className="num">{number(d.readings, locale)}</td><td className="num">{recorded(d.date) || "—"}</td></tr>)}</tbody></table></Wide>
+          : <p className="ch-caption">{say(locale, "It has no readings on your sampling days.", "採水日の記録はありません。")}</p>}</div>; })}
+    {!!page.loggers_not_shown && <p className="ep-more">{say(locale, "More of your loggers or logger datasets match this site than are shown here.", "この地点に当てはまるロガーやデータセットは、ほかにもあります。")}</p>}
   </section>;
 }

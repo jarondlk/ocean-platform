@@ -123,6 +123,14 @@ test("a CTD dataset is created as one, its units go alone, and a cast is opened 
   assert.equal((await createMyDataClient(async () => Response.json({ casts: [] })).casts(id)).ok, false);
 });
 
+test("a logger is opened by its key, and an answer without its days is refused", async () => {
+  const one = { key: "0123456789abcdef", site: "Bay", logger: "", depths: [], readings: 1, interval: null, first: "2024-06-01", last: "2024-06-01", mean: 16, min: 16, max: 16 }, daily = { date: ["2024-06-01"], readings: [1], mean: [16], min: [16], max: [16] };
+  const sent: unknown[] = [], answer = (value: object) => createMyDataClient(async (path, init) => { sent.push([path, JSON.parse(String(init!.body))]); return Response.json(value); }).logger(id, one.key);
+  const opened = await answer({ loggers: [one], zone: "UTC", chosen: one.key, days: 1, daily }); assert.ok(opened.ok); assert.equal(opened.value.chosen.site, "Bay");
+  assert.deepEqual(sent, [["/my-data/logger", { id, key: one.key }]]);
+  for (const wrong of [{ loggers: [one], chosen: "x", daily }, { loggers: [one], chosen: one.key }, {}]) assert.equal((await answer(wrong)).ok, false);
+});
+
 test("a person's own site opens as a site page marked as theirs", async () => {
   const page = { name: "Bay", samples: 2, samples_by_month: [], taxa_found: [], temperature: [], dataset: id, dataset_name: "Survey", unmatched: 3 };
   const client = createMyDataClient(async (path) => Response.json(path.endsWith("/sites") ? { sites: [{ dataset: id, dataset_name: "Survey", key: "0123456789abcdef", site: "Bay", samples: 2 }] } : page));
