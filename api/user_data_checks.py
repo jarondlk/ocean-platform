@@ -17,7 +17,7 @@ from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MAX_TEXT, MEASUREMENTS, NINES, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 8  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999
+RULES = 9  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, and rows without a depth
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
 LEVELS = ("error", "warning", "note")
@@ -109,6 +109,8 @@ def parse_time(text: str, zone: str | None):
         if offset and offset.upper() != "Z":
             digits = offset[1:].replace(":", "")
             shift = timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+            if shift > timedelta(hours=14):  # "14:30-15:10" is no time zone but from when to when
+                return None, "bad_date"
             shift = -shift if offset[0] == "-" else shift
         elif offset:
             shift = timedelta(0)

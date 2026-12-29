@@ -84,7 +84,7 @@ TYPE_COLUMNS = {"sampletype", "試料区分", "試料種別"}
 UNNAMED = {"", "na", "n/a", "nan", "null", "none", "-", "unassigned", "unclassified", "unidentified", "unknown", "nohit", "不明", "未同定"}
 _UNIT = re.compile(r"\((?:°|°?c|degc|n|e|psu|‰|ppt|度|reads?)\)$")
 _PREFIX = re.compile(r"^[a-z]{1,2}__")
-_BINOMIAL = re.compile(r"[A-Z][a-z]+ (?!sedis$|sp$)[a-z-]+")
+_BINOMIAL = re.compile(r"[A-Z][a-z]+ (?!(?:sedis|spp?|group|complex|clade|cluster|fish|fishes|species)$)[a-z-]+")
 _DOTTED = re.compile(r"[A-Z][a-z]+(?:\.[a-z]+)+\.?")
 
 
@@ -295,23 +295,44 @@ _MIDNIGHT = re.compile(r"(?<=\d)[T ]\s*0?0:00(?::00(?:\.0*)?)?$")
 _CLOCK = re.compile(r"(\d{1,2})[:時](\d{1,2})?")
 
 
+def _together(day, time):
+    """The date and the time of day as one text, or None when that can't be read."""
+    from api.user_data_checks import parse_time  # it imports this module
+
+    # A cell holding only a time gets Excel's first day when it is saved as text; others repeat the date.
+    clock = re.sub(r"^(?:1899-12-3[01]|1900-01-0[01]|" + re.escape(day) + r")[T ]\s*(?=\d)", "", time)
+    text = f"{day} {clock}"
+    return text if parse_time(text, "UTC")[0] and _CLOCK.search(clock) else None
+
+
 def _add_times(table, field, file, report):
     """Put the time of day from its own column behind the date.
 
     Excel and pandas write 00:00 behind a date without a time: it gives way to the time beside it, and where every row has it, it says nothing.
+    A time that can't be read is pointed out, and the date is used alone. `as_written` keeps a date whose 00:00 was left out.
     """
     days = [record[field] for _, record in table if record[field]]
-    every, alone = all(map(_MIDNIGHT.search, days)), 0
+    every, alone, read = all(map(_MIDNIGHT.search, days)), 0, {}
     for line, record in table:
-        time, day = record.pop("time", ""), record[field]
-        clock = _CLOCK.search(time)
-        if _MIDNIGHT.search(day) and (clock or every and not time):
+        time, day = unicodedata.normalize("NFKC", record.pop("time", "")).strip(), record[field]
+        if time.casefold() in NO_VALUE:
+            time = ""
+        if _MIDNIGHT.search(day) and (time or every):
+            record["as_written"] = day
             day = _MIDNIGHT.sub("", day)
             alone += not time
-        if time and day and not re.search(r"\d[T ]\s*\d|:|時", day):
-            day = f"{day} {time}"
-        elif clock and (other := _CLOCK.search(day)) and [int(part or 0) for part in clock.groups()] != [int(part or 0) for part in other.groups()]:
-            report.add("two_times", file, level="warning", row=line, value=f"{day}, {time}")
+        if time and day:
+            other = _CLOCK.search(day)
+            if not other and not re.search(r"\d[T ]\s*\d", day):
+                if (day, time) not in read:
+                    read[day, time] = _together(day, time)
+                if read[day, time] is None:
+                    report.add("time_unread", file, level="warning", row=line, value=time)
+                day = read[day, time] or day
+            else:
+                clock = _CLOCK.search(time) or re.fullmatch(r"(\d{1,2})(\d{2})", time)
+                if not (clock and other) or [int(part or 0) for part in clock.groups()] != [int(part or 0) for part in other.groups()]:
+                    report.add("two_times", file, level="warning", row=line, value=f"{day}, {time}")
         record[field] = day
     if alone:
         report.add("midnight_dates", file, level="note", count=alone)
@@ -424,10 +445,14 @@ def _lineage(text: str) -> str:
     if not parts:
         return ""
     species = []
-    while parts and _BINOMIAL.fullmatch(parts[-1]):
+    while parts and (_BINOMIAL.fullmatch(parts[-1]) or species and parts[-1] == "…"):
         species.insert(0, parts.pop())
     if len(set(species)) > 1:
-        return "; ".join(dict.fromkeys(species))
+        names = list(dict.fromkeys(species))
+        while len("; ".join(names)) > MAX_TEXT - 20 and len(names) > 2:
+            # The last one stays, so that two long lists that end differently are not taken for one.
+            names = [*names[:-2 - ("…" in names)], "…", names[-1]]
+        return "; ".join(names)
     parts += species[:1]
     return f"{parts[-2]} {parts[-1]}" if len(parts) > 1 and _is_epithet(parts[-1]) else parts[-1]
 
@@ -847,6 +872,10 @@ def read_profiles(content: bytes, report, choices=None):
         return _stopped(error, file, report)
     if not table:
         return report.add("no_rows", file)
+    empty = [line for line, record in table if NINES.fullmatch(record.get("depth_m", ""))]
+    if 0 < len(empty) < len(table):
+        report.add("no_depth", file, level="warning", column="depth_m", row=empty[0], count=len(empty))
+        table = [(line, record) for line, record in table if not NINES.fullmatch(record.get("depth_m", ""))]
     if not _make(table, columns, wanted, report) or missing or not good:
         return None
     _add_times(table, "date", file, report)

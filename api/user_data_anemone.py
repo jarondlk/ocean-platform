@@ -121,13 +121,11 @@ def _plain(value) -> bool:
 
 
 def _table(columns, rows) -> bytes:
-    rows = list(rows)
-    if not all(_plain(value) for row in rows for value in row):
-        raise Unreadable("anemone_unreadable")
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(columns)
-    writer.writerows(rows)
+    # An apostrophe in front makes a spreadsheet show a cell as text.
+    writer.writerows([value if _plain(value) else f"'{value}" for value in row] for row in rows)
     return out.getvalue().encode()
 
 
@@ -137,13 +135,16 @@ def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
 
     def read(*args):
         for row in _rows(*args):
-            if next(lines) > MAX_LINES or len(samples) + len(about) > MAX_FOLDERS:
+            if next(lines) > MAX_LINES or len(samples) + new > MAX_FOLDERS:
                 raise Unreadable("anemone_too_large")
             yield row
     for folder, files in sorted(_folders(bundle).items()):
         about: dict[str, dict[str, str]] = {}
+        new = 0  # samples of this folder, until they are among `samples`
         for row in read(files.get(SAMPLE, "samplename\tkey\tvalue\n"), {"samplename", "key", "value"}):
             about.setdefault((row["samplename"] or "").strip(), {})[row["key"] or ""] = (row["value"] or "").strip()
+            new = len(about)
+        new = 0
         for identifier, facts in about.items():
             name, when = facts.get("samp_name", ""), facts.get("collection_date_utc", "")
             position = facts.get("lat_lon", "").split()
@@ -152,7 +153,7 @@ def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
                 "lat": position[0] if len(position) == 2 else "", "lon": position[1] if len(position) == 2 else "",
                 "water_temp_c": facts.get("temp", ""), "salinity": facts.get("salinity", ""), "volume_ml": facts.get("samp_size", ""),
                 "device": facts.get("samp_collec_device", ""), "is_control": "yes" if name.endswith("-NC") or "NEGATIVE CONTROL" in files.get(README, "") else "no",
-                "project": facts.get("project_name", "").removeprefix("ANEMONE ").strip()}))
+                "project": facts.get("project_name", "").removeprefix("ANEMONE").strip(" -–")}))
         if COMMUNITY in files:
             listed |= set(about)
             for row in read(files[COMMUNITY], {"samplename", "species", "nreads"}, RANKS):
