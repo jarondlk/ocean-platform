@@ -348,3 +348,11 @@ def test_a_run_can_ask_only_about_the_invented_casts(tmp_path, monkeypatch):
     assert document["run"]["questions"]["version"].endswith("+own-ctd-only") and document["run"]["limited"] is True
     with pytest.raises(SystemExit):
         run.main(["--only-own"])
+
+
+def test_a_name_the_dataset_does_not_have_comes_with_a_remark(mine):
+    missing = only(mine.my_detection_frequency("Mugil cefalus"))
+    assert missing["samples_with_taxon"] == 0 and "bare zero" in missing["name_not_in_dataset"]
+    known = only(mine.my_detection_frequency("Mugil cephalus"))
+    assert "name_not_in_dataset" not in known and known["days_counted_in"] == "UTC"
+    assert only(mine.my_samples())["days_counted_in"] == "UTC"
