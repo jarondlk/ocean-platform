@@ -1,13 +1,18 @@
 version: 2
 
+# Version updates go to dev, where they are checked before main. Dependabot reads
+# this file from main only. Security updates always go to main, and GitHub does not
+# apply the settings of an entry that names a target branch to them. Their groups
+# therefore have entries of their own at the end, without a target branch.
+
 updates:
   - package-ecosystem: pip
     directory: /requirements
+    target-branch: dev
     schedule:
       interval: monthly
-    open-pull-requests-limit: 2
-    # Routine upgrades stay within compatible release lines. Security updates
-    # remain eligible regardless of this version-update allowlist.
+    open-pull-requests-limit: 3
+    # Routine upgrades stay within compatible release lines.
     allow:
       - dependency-name: "*"
         update-types:
@@ -15,12 +20,20 @@ updates:
           - version-update:semver-patch
     groups:
       # SQLAlchemy 2.1 changes the default PostgreSQL driver. Review this
-      # dependency separately from broad routine updates; security updates
-      # continue to use the existing python-security group below.
+      # dependency separately from broad routine updates.
       python-sqlalchemy:
         applies-to: version-updates
         patterns:
           - sqlalchemy
+        update-types:
+          - minor
+          - patch
+      # A new release can change what is sent to the AI model or how a broken
+      # answer is resumed, so it needs its own check of the answers.
+      python-google-genai:
+        applies-to: version-updates
+        patterns:
+          - google-genai
         update-types:
           - minor
           - patch
@@ -31,16 +44,13 @@ updates:
         update-types:
           - minor
           - patch
-      python-security:
-        applies-to: security-updates
-        patterns:
-          - "*"
 
   - package-ecosystem: npm
     # The website's shared pages and the host that serves them.
     directories:
       - /frontend-v1
       - /frontend-v1/hosting
+    target-branch: dev
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
@@ -52,12 +62,7 @@ updates:
         update-types:
           - minor
           - patch
-      frontend-security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-    # Routine version updates stay on compatible releases. GitHub documents
-    # that this allowlist does not restrict Dependabot security updates.
+    # Routine version updates stay on compatible releases.
     allow:
       - dependency-name: "*"
         update-types:
@@ -66,6 +71,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
@@ -78,6 +84,7 @@ updates:
   # Only the images built on a public base; the others start from OCEAN's own images.
   - package-ecosystem: docker
     directory: /deploy/gcp/beta/api
+    target-branch: dev
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
@@ -92,6 +99,7 @@ updates:
 
   - package-ecosystem: docker
     directory: /deploy/gcp/beta/frontend
+    target-branch: dev
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
@@ -101,3 +109,28 @@ updates:
       - dependency-name: "node"
         update-types:
           - version-update:semver-major
+
+  # Security updates only: a limit of 0 turns version updates off for these entries.
+  - package-ecosystem: pip
+    directory: /requirements
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      python-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: npm
+    directories:
+      - /frontend-v1
+      - /frontend-v1/hosting
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      frontend-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
