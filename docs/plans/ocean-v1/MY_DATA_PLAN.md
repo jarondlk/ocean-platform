@@ -477,7 +477,7 @@ Built on 2026-12-29, not deployed. A dataset of kind `logger` holds one file, `t
   ([im-hobo](https://im-hobo.readthedocs.io/en/master/includeREADME.html), [LoggerReadR](https://rdrr.io/github/nicholas512/LoggerReadR/src/R/HOBO.R),
   [Conserv](https://support.conserv.io/knowledge/import-data-from-hobo)); no specification by the maker was found. Files separated by semicolons are refused with a message.
 - *Time zone:* one stated in a row or in the column's name (`GMT+09:00`, `datetime_utc`) is used. Otherwise the person chooses; it is never guessed.
-  Hours beside `UTC` are read only when they are certain (`UTC + 9`, `UTC+9 hours`). With `UTC plus 9`, `UTC_9` or `not UTC` no zone is taken from the name: the person's choice counts, and the page says so.
+  Hours beside `UTC` are read only when they are certain (`UTC + 9`, `+09:00 UTC`, `Etc/GMT-9`). With `UTC plus 9`, `UTC_9` or `not UTC` no zone is taken from the name: the person's choice counts, and the page says so.
 - *Fahrenheit:* a column whose name says °F anywhere is always converted, also when the person picked the column. If the name says no unit, the person chooses °C or °F.
   If most values are unusual for the sea in that unit (above 35 °C, or below 0 °C after converting), this is pointed out; nothing is converted by itself.
 - *Several temperature columns:* the person is asked which one is the water, also when one has a name OCEAN doesn't know but a unit of temperature. A column named as air is never taken unasked.
@@ -488,6 +488,8 @@ Built on 2026-12-29, not deployed. A dataset of kind `logger` holds one file, `t
   Depths more than 5 m apart (from one depth to the next) are never joined. If the joined depths would reach over more than 5 m in all, a `logger_id` column is asked for.
 - *Known limits:* a typed site name still covers a new file whose site column has a name OCEAN doesn't know (`観測点`, `place`); the page says that the column isn't used.
   Some ways to write °F are not understood (`Temp in F`, `T_F`); the person is then asked for the unit.
+- *Later:* offer the order of dates also when it seems settled but the years have two digits: two or more mistyped dates among a few visits can still turn the others.
+  Depths up to 5 m apart are still taken as one logger when the loggers have no names and one has gaps; the page says so. Choose the order of dates for each logger, not only for the file.
 
 **Checks.** Pointed out, nothing is removed from the file:
 

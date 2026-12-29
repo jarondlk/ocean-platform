@@ -78,6 +78,8 @@ def test_a_zone_is_read_from_the_name_only_where_it_is_stated(name, zone):
 @pytest.mark.parametrize("name, zone", [
     *((f"Time ({text})", 540) for text in ("UTC + 9", "UTC+9", "UTC +9", "UTC+ 9", "UTC + 09:00", "UTC+9h", "UTC+9 hours", "GMT + 9 hrs", "UTC+0900", "ＵＴＣ＋９", "UTC＋９時間", "JST, UTC+9", "JST")),
     ("日時（UTC + 9）", 540), ("日時（ＵＴＣ＋０９：００）", 540), ("日時 (UTC+9時間)", 540), ("時刻（日本時間）", 540), ("測定時刻 JST（UTC+9）", 540), ("Time UTC + 9", 540), ("time_utc+9", 540), ("Time (UTC + 9), 5 min mean", 540),
+    ("Time (+9 UTC)", 540), ("Time (+09:00 UTC)", 540), ("Time +0900 UTC", 540), ("日時（＋０９：００　ＵＴＣ）", 540), ("日時（+9時間 UTC）", 540), ("time_+9_utc", 540), ("Time (+9 JST)", 540), ("Time (-5 GMT)", -300), ("Time (−05:00 UTC)", -300),
+    ("時刻（－５ ＵＴＣ）", -300), ("Time (+9 UTC+9)", 540), ("Time (UTC+09:00 JST)", 540), ("Time (Etc/GMT-9)", 540), ("時刻（Ｅｔｃ／ＧＭＴ－９）", 540), ("Time (Etc/GMT+5)", -300), ("Time (Etc/UTC)", 0), ("Time 1 (UTC)", 0), ("time2_utc", 0),
     ("Time (UTC - 5)", -300), ("Time (UTC−5)", -300), ("時刻（ＵＴＣ－５）", -300), ("Time (UTC+5:30)", 330), ("Time (UTC±0)", 0), ("Time (UTC/GMT)", 0), ("Time (UTC), 10 min", 0), ("協定時刻（ＵＴＣ）", 0),
 ])
 def test_hours_beside_a_zone_are_read_when_they_are_certain(name, zone):
@@ -86,6 +88,8 @@ def test_hours_beside_a_zone_are_read_when_they_are_certain(name, zone):
 
 @pytest.mark.parametrize("name", [
     "Time (UTC plus 9)", "Time (UTC minus 5)", "Time (UTCplus9)", "time_utc_plus_9", "Time UTC_9", "datetime_utc9", "time_gmt_0900", "Date.Time..GMT.09.00", "Time (UTC 9)", "Time (UTC+5.5)", "Time (UTC+25)", "Time (UTC+9:75)", "Time (UTC offset 9)",
+    "Time (9 hours ahead of UTC)", "Time (5 h behind GMT)", "Time (9 UTC)", "Time (09:00 UTC)", "Time (UTC) +9", "Time (+9) UTC", "Time (+ 9 UTC)", "Time (+5.5 UTC)", "Time (+25 UTC)", "Time (+9 UTC+8)", "Time (+8 JST)", "日時（UTCより9時間進み）", "日時（９時間 ＵＴＣ）",
+    "日時（ー９ ＵＴＣ）", "Time (Etc/GMT-9.5)", "Time (UTC/local)", "Time (UTC?)", "Time (UTC converted to local)", "Time (UTC corrected to local)", "Time (local/UTC)", "Time (instead of UTC)", "日時（UTCに9時間加算）", "Etc/GMT-9 time",
     "GMT - 5 min mean", "Time (UTC+5 min)", "Time (UTC – 5)", "Time (JST+1)", "Time (UTC→JST)", "Time UTC to JST", "Time converted from UTC", "Time (non-UTC)", "Time (no UTC)", "Time (not UTC)", "time_not_utc", "日時（UTCプラス9）", "日時（UTC以外）", "日時（UTCではない）", "日時（UTCから変換）", "日時（ＵＴＣ　９）",
 ])
 def test_hours_beside_a_zone_that_are_not_certain_leave_the_choice_to_the_person(name):
@@ -95,7 +99,9 @@ def test_hours_beside_a_zone_that_are_not_certain_leave_the_choice_to_the_person
 def test_the_zone_chosen_counts_where_the_name_is_not_clear():
     def day(name, zone="Asia/Tokyo"):
         return f"site,{name},temperature_c\n" + "".join(f"Bay,2024-06-01 {h:02}:00,{h}\n" for h in range(24)), zone
-    for name in ("Time (UTC + 9)", "Time (UTC plus 9)", "日時（UTC＋9時間）"):
+    for name in ("Time (+09:00 UTC)", "Time (9 hours ahead of UTC)", "Time (Etc/GMT-9)"):
+        assert _zone(name)[0] == "Time"  # still known as the time
+    for name in ("Time (UTC + 9)", "Time (UTC plus 9)", "日時（UTC＋9時間）", "Time (+09:00 UTC)", "Time (Etc/GMT-9)", "Time (9 hours ahead of UTC)"):
         found, about = loggers(*day(name))
         assert found[0].daily(about["minutes"])["mean"] == [11.5]
     unclear = run(*day("Time (UTC plus 9)"))

@@ -45,8 +45,12 @@ _ZONE = re.compile(r"(?:(?<![A-Za-z])(?i:GMT|UTC|JST)|(?i:(?<=time)|(?<=date)|(?
 # Hours are read only when nothing else could be meant: "+09:00", or "+ 9" and "+9 hours" up to a bracket or the end. "GMT - 5 min mean" has none.
 _HOURS = re.compile(r"\s*(?P<sign>[+\-−±])\s*(?P<hours>\d{1,2})(?::?(?P<minutes>[0-5]\d))?(?:\s*(?:h(?:(?:ou)?rs?)?\b|時間))?(?=\s*(?:$|[)(\]\[」】,;/]))"
                     r"|\s*(?P<sign2>[+\-−])(?P<hours2>\d{1,2}):(?P<minutes2>[0-5]\d)(?![\d:.A-Za-z])", re.I)
-_MORE = re.compile(r"[\s._:]*\d|[\s._:,(\[]*(?:[+\-−±‐–—ー]\s*\d|[+±]|plus|minus|offset|プラス|マイナス|以外|では?な|から)", re.I)  # says more about the zone than can be read
-_DENIED = re.compile(r"(?:(?<![A-Za-z])(?:not?|non|from|except)(?![A-Za-z])[^,;()]{0,20}|非)$", re.I)
+_MORE = re.compile(r"[\s._:]*\d|\s*\?|[\s._:,;/=()\[\]」】]*(?:[+\-−±‐–—ー]\s*\d|[+±]|plus|minus|offset|ahead|behind|local|converted|corrected|to(?![A-Za-z])|プラス|マイナス|以外|では?な|から|より|に\s*\d|現地)", re.I)  # says more about the zone than can be read
+_SPAN = r"\s*(?:h(?:(?:ou)?rs?)?\b|時間)?"
+_HOURS_BEFORE = re.compile(r"(?:^|(?<=[\s(\[「【,;_]))(?P<sign>[+\-−])(?P<hours>\d{1,2})(?::?(?P<minutes>[0-5]\d))?" + _SPAN + r"[\s_]*$", re.I)  # "+09:00 UTC"
+_MORE_BEFORE = re.compile(r"(?:[+\-−±‐–—ー]\s*\d[\d:.]*" + _SPAN + r"[\s_)\](\[」】「【,;:=]*|(?<![A-Za-z\d])\d[\d:.]*" + _SPAN + r"[\s_]*|(?:[+\-−]?\d[\d:.]*" + _SPAN + r"\s*)?(?:ahead|behind|before|after)(?:\s*of)?[\s_]*)$", re.I)
+_ETC = re.compile(r"(?<![A-Za-z])Etc/$", re.I)  # there the signs are turned round: Etc/GMT-9 is 9 hours ahead
+_DENIED = re.compile(r"(?:(?<![A-Za-z])(?:not?|non|from|except|instead)(?![A-Za-z])[^,;()]{0,20}|local\s*/\s*|非)$", re.I)
 _SERIAL_NUMBER = re.compile(r"S/N", re.I)
 _CHANNEL = re.compile(r"^\s*ch(?:annel)?[\s.:]*\d{1,3}\s*[-:]\s*", re.I)
 _UNIT = (r"°\s*{0}(?![A-Za-z])|(?<![A-Za-z])deg(?:rees?)?[\s._]*{0}(?![A-Za-z])|[(\[]\s*{0}\s*[)\]]|(?:temp(?:erature)?|sst|水温)[\s_.,/\-]*{0}(?![A-Za-z])")
@@ -105,19 +109,30 @@ def _zone(name: str) -> tuple[str, int | None, bool]:
     found = list(_ZONE.finditer(text))
     if not found:
         return name, None, False
-    zones, end = set(), 0
+    zones, end, cut = set(), 0, None
     for one in found:
         after, utc = text[one.end():], one[0].upper() in ("GMT", "UTC")
         minutes, hours = 0 if utc else 540, _HOURS.match(after)
         if hours:
             sign, ahead = hours["sign"] or hours["sign2"], int(hours["hours"] or hours["hours2"]) * 60 + int(hours["minutes"] or hours["minutes2"] or 0)
             stated = ahead if sign in "+±" else -ahead
+            if _ETC.search(text[:one.start()]):
+                stated = -stated
             minutes = stated if abs(stated) <= 14 * 60 and not (sign == "±" and ahead) and (utc or stated == 540) else None
         elif _MORE.match(after):
             minutes = None
+        between = text[end:one.start()]  # what stands before it, without the hours of a zone named earlier
+        if earlier := _HOURS_BEFORE.search(between):
+            ahead = (int(earlier["hours"]) * 60 + int(earlier["minutes"] or 0)) * (1 if earlier["sign"] == "+" else -1)
+            fits = abs(ahead) <= 14 * 60 and (minutes == ahead if hours or not utc else minutes == 0)
+            minutes = ahead if fits else None
+        elif earlier := _MORE_BEFORE.search(between):
+            minutes = None
+        if cut is None:
+            cut = earlier.start() if earlier else one.start()
         zones.add(None if _DENIED.search(text[:one.start()]) else minutes)
         end = one.end() + (hours.end() if hours else 0)
-    before = _DENIED.sub("", text[:found[0].start()]).rstrip(" ,;([-_.")
+    before = _DENIED.sub("", _ETC.sub("", text[:cut])).rstrip(" ,;([-_.")
     if len(zones) > 1 or None in zones:  # "UTC→JST": no telling which
         return before or name, None, True
     return before or text[end:].lstrip(" ,;)]-_"), zones.pop(), False
