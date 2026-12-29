@@ -1,5 +1,8 @@
 """The committed assistant-data record names the data the image carries and the build checks."""
 import json
+import os
+import py_compile
+import subprocess
 import sys
 from pathlib import Path
 
@@ -92,3 +95,18 @@ def test_replaced_data_must_be_exactly_the_recorded_files():
     kept, replaced = (slim.proof("0" * 64, "1" * 40, [], {}, data, replaced=flag) for flag in (False, True))
     assert "os.listdir" not in kept
     assert f"assert sorted(os.listdir('/opt/ocean/assistant-data')) == {sorted(data_manifest.FILES)!r}" in replaced
+
+
+def test_the_build_fails_when_a_loaded_file_is_not_compiled_ahead(tmp_path):
+    check = _slim().proof("0" * 64, "1" * 40, [], {}, {"files": {}, "expect": {}})
+    lines = [line for line in check.splitlines() if line.startswith(("specs =", "stamp =", "slow ="))]
+    assert len(lines) == 3 and "not slow" in check
+    for name in ("ahead", "never", "changed"):
+        (tmp_path / f"probe_{name}.py").write_text("x = 1\n")
+    for name in ("ahead", "changed"):
+        py_compile.compile(str(tmp_path / f"probe_{name}.py"))
+    os.utime(tmp_path / "probe_changed.py", (1, 1))
+    code = "\n".join(["import os, sys", f"sys.path.insert(0, {str(tmp_path)!r})", "import probe_ahead, probe_never, probe_changed",
+                      *lines, "print(sorted(os.path.basename(n) for n in slow if 'probe_' in n))"])
+    found = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True).stdout
+    assert found.strip() == "['probe_changed.py', 'probe_never.py']"
