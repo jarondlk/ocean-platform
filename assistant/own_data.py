@@ -18,7 +18,7 @@ import pandas as pd
 
 from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
-from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _listed, _records
+from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _listed, _records, last_day
 
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
@@ -42,6 +42,8 @@ SST_LIMITS = [
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
 ]
+NAME_MISSING = ("No detection in this dataset has this name, in any sample. Say so instead of a bare zero: it wasn't detected, or the file writes it differently "
+                "(another spelling, or a common instead of a scientific name).")
 COMPARE_COUNTING = ("Counted the same way on both sides, with a taxon and without: a name counts every detection with it or inside it, "
                     "so a genus or family includes the species in it, and one detection can count under several names.")
 CTD_LIMITS = [
@@ -145,7 +147,7 @@ class _Counts(Tools):
         return Tools._taxon_mask(frame, taxon) | (frame.written.str.lower() == taxon.strip().lower())
 
     def _name_known(self, taxon) -> bool:
-        return True  # a person's own file is small: a name it lacks is answered with its own remarks, as before
+        return True  # counted as zero, with NAME_MISSING beside it
 
 
 @dataclass
@@ -208,7 +210,7 @@ def _at(frame: pd.DataFrame, station: str | None, date_from: str | None, date_to
     if date_from:
         frame = frame[frame.date >= pd.Timestamp(date_from)]
     if date_to:
-        frame = frame[frame.date <= pd.Timestamp(date_to)]
+        frame = frame[frame.date <= last_day(date_to)]
     return frame, told
 
 
@@ -306,6 +308,13 @@ class OwnTools:
         result["notes"] = [n.replace("ANEMONE site names", "the dataset's own site names") for n in result.get("notes", [])]
         return result
 
+    @staticmethod
+    def _unnamed(d: OwnDataset, taxon: str | None, result: dict) -> dict:
+        """The result, with a remark if no detection anywhere in the dataset has the name asked for."""
+        if taxon and not _Counts._taxon_mask(d.counts.data.detections, taxon).any():
+            result["name_not_in_dataset"] = NAME_MISSING
+        return result
+
     # -- tools ------------------------------------------------------------
     def my_datasets(self) -> dict:
         """The person's own datasets switched on for this chat: samples, dates, sites with coordinates, taxa and method."""
@@ -366,7 +375,7 @@ class OwnTools:
                     row.update(satellite_sst_c=sst, satellite_cell_km=km)
                 for absent in ("is_control", "source_url"):
                     row.pop(absent)
-            return {**result, "satellite": product}
+            return {**result, "days_counted_in": "UTC", "satellite": product}
         return self._each(dataset, work)
 
     def my_sample_taxa(self, sample_id: str, dataset: str | None = None) -> dict:
@@ -389,17 +398,17 @@ class OwnTools:
                                months: list[int] | None = None, years: list[int] | None = None,
                                group_by: str | None = None, top: int = 10) -> dict:
         """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site."""
-        return self._each(dataset, lambda d: self._notes(d.counts.detection_frequency(
-            taxon, place, date_from, date_to, months, years, group_by, top)))
+        return self._each(dataset, lambda d: {**self._unnamed(d, taxon, self._notes(d.counts.detection_frequency(
+            taxon, place, date_from, date_to, months, years, group_by, top))), "days_counted_in": "UTC"})
 
-    def _by_satellite(self, dataset, place, months, years, work, limits) -> dict:
+    def _by_satellite(self, dataset, place, months, years, work, limits, taxon=None) -> dict:
         def one(d):
             product = _product(d)
             if product is None:
                 return {"error": "No satellite temperature has been looked up for this dataset. The person can do that on the dataset's page in My data."}
             frame, _ = d.counts._select(place, months=months, years=years)
             same = product is SATELLITE_PRODUCTS["mur"]
-            return {**self._notes(work(d.counts)), "satellite": product, "samples_without_satellite_value": int(frame.sst_c.isna().sum()),
+            return {**self._unnamed(d, taxon, self._notes(work(d.counts))), "satellite": product, "samples_without_satellite_value": int(frame.sst_c.isna().sum()),
                     "beside_ocean": "OCEAN's samples have temperatures from the same product." if same else
                     "OCEAN's samples have temperatures from another product, MUR; the two can differ by a degree or so near the coast, so say so when comparing."}
         return self._each(dataset, one, limits)
@@ -413,7 +422,7 @@ class OwnTools:
                                   years: list[int] | None = None, threshold_c: float | None = None) -> dict:
         """Detection frequency of a taxon in the warmer versus the cooler of the person's own samples, by satellite temperature. Counted like compare_by_sst."""
         return self._by_satellite(dataset, place, months, years, lambda counts: counts.compare_by_sst(taxon, place, months, years, threshold_c),
-                                  OWN_LIMITS + SST_LIMITS + LIMITS["comparison"])
+                                  OWN_LIMITS + SST_LIMITS + LIMITS["comparison"], taxon)
 
     def compare_my_site(self, site: str, taxon: str | None = None, dataset: str | None = None, radius_km: float = 25,
                         months: list[int] | None = None, same_months: bool = False) -> dict:
@@ -466,6 +475,7 @@ class OwnTools:
                 theirs_name = same.iloc[0] if len(same) else taxon
                 found = set(their_det[Tools._taxon_mask(their_det, theirs_name)].sample_id)
                 result["taxon"] = taxon
+                self._unnamed(d, taxon, result)
                 result["yours"] = share(set(mine_det[_Counts._taxon_mask(mine_det, taxon)].sample_id), len(hit))
                 result["ocean_nearby"] = share(found, len(theirs))
                 whole = self.ocean.data.detections
@@ -560,7 +570,7 @@ class OwnTools:
         """Water temperature in °C from the person's own temperature loggers, for a site and period, by month or day: mean, lowest and highest reading. Each logger is listed apart."""
         by = "day" if group_by == "day" else "month"
         since = str(pd.Timestamp(date_from).date()) if date_from else None
-        until = str(pd.Period(date_to).end_time.date()) if date_to else None  # "2024-06" and "2024" include all of the month or year
+        until = str(last_day(date_to).date()) if date_to else None
         asked = min(max(len(self._picked(dataset, "logger")[0]), 1), MAX_DATASETS_SHOWN)
 
         def work(d):

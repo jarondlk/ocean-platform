@@ -97,6 +97,16 @@ def _has_word(site: str, wanted: str) -> bool:
     return bool(wanted) and any(this.isalnum() and starts(at) and _key(site[at:]).startswith(wanted) for at, this in enumerate(site))
 
 
+def last_day(date_to) -> pd.Timestamp:
+    """The last day of an end date: "2021-06" and "2021" include all of the month or year."""
+    return pd.Period(date_to).end_time.normalize()
+
+
+def _name(taxon: str) -> str:
+    """A taxon's name as it is compared: "Mugil_cephalus" and extra spaces are no other name."""
+    return " ".join(taxon.replace("_", " ").split()).lower()
+
+
 def fitted(result, limit: int):
     """A result short enough for the model, as text. Its longest lists are shortened from the end, and not_shown counts what was taken off."""
     def text(value):
@@ -238,7 +248,7 @@ class Tools:
         if date_from:
             frame = frame[frame.collected_utc >= pd.Timestamp(date_from, tz="UTC")]
         if date_to:
-            frame = frame[frame.collected_utc < pd.Timestamp(date_to, tz="UTC") + pd.Timedelta(days=1)]
+            frame = frame[frame.collected_utc < last_day(date_to).tz_localize("UTC") + pd.Timedelta(days=1)]
         if months:
             frame = frame[frame.month.isin(months)]
         if years:
@@ -248,14 +258,14 @@ class Tools:
     @staticmethod
     def _named_mask(frame, taxon):
         """Detections named exactly this."""
-        return frame.taxon.str.lower() == taxon.strip().lower()
+        return frame.taxon.str.lower() == _name(taxon)
 
     @staticmethod
     def _taxon_mask(frame, taxon):
         """Detections named this or inside this genus or family."""
-        t = taxon.strip()
-        return ((frame.taxon.str.lower() == t.lower()) | (frame.species.str.lower() == t.lower())
-                | (frame.genus.str.lower() == t.lower()) | (frame.family.str.lower() == t.lower()))
+        name = _name(taxon)
+        return ((frame.taxon.str.lower() == name) | (frame.species.str.lower() == name)
+                | (frame.genus.str.lower() == name) | (frame.family.str.lower() == name))
 
     def _detected(self, frame, taxon):
         """The samples with whether the taxon was detected in each, and the detections that count for it."""
@@ -329,8 +339,9 @@ class Tools:
         frame = frame.merge(counts, left_on="sample_id", right_index=True, how="left").sort_values("collected_utc")
         cols = ["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity", "sst_c",
                 "distance_km", "is_control", "taxa_detected", "source_url"]
-        result = {"notes": notes, "total": len(frame), "shown": min(len(frame), min(limit, MAX_ROWS))}
-        return {**_listed(result, "samples", frame[cols], min(limit, MAX_ROWS), "the oldest samples"), "sources": [SOURCES["edna"], SOURCES["sst"]]}
+        limit = min(max(limit, 1), MAX_ROWS)
+        result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit)}
+        return {**_listed(result, "samples", frame[cols], limit, "the oldest samples"), "sources": [SOURCES["edna"], SOURCES["sst"]]}
 
     def sample_taxa(self, sample_id: str, limit: int = 30) -> dict:
         """Taxa detected in one sample, with the rank each was identified to."""
@@ -342,7 +353,7 @@ class Tools:
         taxa = (taxa.groupby("taxon", as_index=False).agg(rank=("rank", "first"), family=("family", "first"), reads=("reads", "sum"),
                                                           copies_per_ml=("copies_per_ml", lambda values: values.sum(min_count=1)))
                 .sort_values("reads", ascending=False, kind="stable"))
-        found = _listed({}, "taxa", taxa[["taxon", "rank", "family", "reads", "copies_per_ml"]], min(limit, MAX_ROWS), "the taxa with the most reads")
+        found = _listed({}, "taxa", taxa[["taxon", "rank", "family", "reads", "copies_per_ml"]], min(max(limit, 1), MAX_ROWS), "the taxa with the most reads")
         return {"sample": _records(sample[["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c",
                                            "sst_c", "is_control", "source_url"]])[0],
                 "taxa_total": len(taxa), "by_rank": taxa["rank"].value_counts().to_dict(),
@@ -451,8 +462,13 @@ class Tools:
         frame = self.data.area_sst[self.data.area_sst.area == area[0]]
         if frame.empty:
             return {"error": f"No daily SST series has been built for {area[0]}."}
-        start = pd.Timestamp(date_from) if date_from else frame.day.min()
-        end = pd.Timestamp(date_to) if date_to else frame.day.max()
+        first, last = frame.day.min(), frame.day.max()
+        start = pd.Timestamp(date_from) if date_from else first
+        end = last_day(date_to) if date_to else last
+        kept = {"series": [str(first.date()), str(last.date())]}  # days outside it are not missing from the satellite data
+        if start > last or end < first or start > end:
+            return {"area": area[0], **kept, "error": f"OCEAN's daily series for {area[0]} runs from {first.date()} to {last.date()}; nothing in it matches this period."}
+        start, end = max(start, first), min(end, last)
         frame = frame[frame.day.between(start, end)]
         calendar = pd.date_range(start, end, freq="D")
         valid = frame.dropna(subset=["sst_c"])
@@ -462,7 +478,7 @@ class Tools:
         listed = _listed({}, "missing_dates", [str(d.date()) for d in missing], 40, "the oldest dates")
         _listed(listed, "groups", g, 100, "the oldest")
         return {"area": area[0], "point": {"lat": float(frame.lat.iloc[0]), "lon": float(frame.lon.iloc[0])},
-                "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
+                **kept, "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
                 "days_with_sst": len(valid), "missing_days": len(missing),
                 **listed,
                 "limits": ["Values are daily MUR SST at one ocean grid point chosen near the area's eDNA sites, not an average over the whole area.",
@@ -483,7 +499,7 @@ class Tools:
         if date_from:
             p = p[p.date >= pd.Timestamp(date_from)]
         if date_to:
-            p = p[p.date <= pd.Timestamp(date_to)]
+            p = p[p.date <= last_day(date_to)]
         if depth_max_m is not None:
             p = p[p.depth <= depth_max_m]
         p = p.dropna(subset=[variable])
