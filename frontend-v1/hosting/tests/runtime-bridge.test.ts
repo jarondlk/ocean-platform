@@ -6,6 +6,7 @@ import ts from "typescript";
 import * as runtime from "../../src/runtime.ts";
 import * as catalogue from "../../src/catalogue-service.ts";
 import * as myData from "../../src/my-data.ts";
+import * as chatStore from "../../src/chat-store.ts";
 import * as presentation from "../../src/presentation.ts";
 import { sessionFetcher } from "../lib/session-fetch.ts";
 
@@ -35,7 +36,7 @@ function render(destination: "research" | "catalogue", fetcher?: runtime.Fetcher
     "./shell-panels": { ShellSplitPanels: () => null },
     "./context-catalog": { ContextCatalog: () => null }, "./edna-pages": { ReleaseNotes: () => null },
     "./assistant-chat": { AssistantChat: () => null }, "./home-view": { HomeView: () => null }, "./system-evaluation": { AdminArea: () => null }, "./my-data-page": { MyData: () => null },
-    "./runtime": runtime, "./catalogue-service": catalogue, "./my-data": myData, "./presentation": presentation,
+    "./runtime": runtime, "./catalogue-service": catalogue, "./my-data": myData, "./presentation": presentation, "./chat-store": chatStore,
   };
   const source = readFileSync(new URL("../../src/runtime-app.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
