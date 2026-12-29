@@ -1,4 +1,4 @@
-"""Independent C14 service acceptance with an explicit 100,000-dataset backend."""
+"""Independent C14 service acceptance with an explicit large backend (see scale_support)."""
 
 from copy import deepcopy
 from dataclasses import replace
@@ -14,19 +14,20 @@ from tests.catalogue_service_support import (
     payload,
     synthetic_service,
 )
+from tests.scale_support import DATASETS, LAST
 
 
 @pytest.fixture(scope="module")
 def scale():
     # Build exactly once; every page below is a real CatalogueService.execute call.
-    return synthetic_service(catalogue=make_catalogue(100_000))
+    return synthetic_service(catalogue=make_catalogue(DATASETS))
 
 
 def execute(service, name, body, user=None):
     return service.execute(name, body, user or fixture_user())
 
 
-def test_real_service_visits_100000_datasets_on_200_pages_once(scale):
+def test_real_service_visits_every_dataset_on_full_pages_once(scale):
     catalogue, resolver, service = scale
     body = payload(catalogue, filters={"kinds": ["dataset"]}, limit=500)
     identities = []
@@ -35,7 +36,7 @@ def test_real_service_visits_100000_datasets_on_200_pages_once(scale):
     while True:
         page = CatalogueListing.model_validate(execute(service, "catalogue.list", body))
         pages += 1
-        assert page.total.value == 100_000
+        assert page.total.value == DATASETS
         assert page.returned_count == 500
         assert page.source_completeness == page.query_completion == "complete"
         assert page.items == sorted(page.items, key=lambda node: node.id)
@@ -43,15 +44,15 @@ def test_real_service_visits_100000_datasets_on_200_pages_once(scale):
         if page.next_cursor is None:
             break
         body = {**body, "cursor": page.next_cursor}
-    assert pages == 200
-    assert identities == [dataset_id(index) for index in range(100_000)]
-    assert len(set(identities)) == 100_000
-    assert resolver.calls - resolutions_before == 200
+    assert pages == DATASETS // 500
+    assert identities == [dataset_id(index) for index in range(DATASETS)]
+    assert len(set(identities)) == DATASETS
+    assert resolver.calls - resolutions_before == pages
     # Explicit current access is resolved even when the immutable view is cached.
-    assert sum(backend.view_calls for backend in resolver.backends) < 200
+    assert sum(backend.view_calls for backend in resolver.backends) < pages
 
 
-@pytest.mark.parametrize("index", [25, 501, 99_999])
+@pytest.mark.parametrize("index", [25, 501, LAST])
 def test_service_identity_and_name_search_reach_late_documentary_rank(scale, index):
     catalogue, _, service = scale
     identity = dataset_id(index)
@@ -82,7 +83,7 @@ def test_service_path_search_and_source_filters_preserve_all_members(scale):
                 limit=1,
             ),
         )
-        assert page["total"]["value"] == 25_000
+        assert page["total"]["value"] == DATASETS // 4
         assert page["returned_count"] == 1
         assert page["items"][0]["source_family"] == family
     page = execute(
@@ -90,7 +91,7 @@ def test_service_path_search_and_source_filters_preserve_all_members(scale):
         "catalogue.list",
         payload(catalogue, filters={"kinds": ["dataset"], "source_families": ["remote_sensing"]}),
     )
-    assert page["total"]["value"] == 25_000
+    assert page["total"]["value"] == DATASETS // 4
     assert all(node["source_family"] == "remote_sensing" for node in page["items"])
 
 
@@ -303,22 +304,22 @@ def authenticated_client(monkeypatch, service, user):
     return TestClient(app)
 
 
-def test_authenticated_api_and_agent_tools_reach_last_object_in_100000(scale, monkeypatch):
+def test_authenticated_api_and_agent_tools_reach_last_object(scale, monkeypatch):
     from orchestration.catalogue_tools import CatalogueTools
 
     catalogue, resolver, service = scale
     user = fixture_user()
     tools = CatalogueTools(service, lambda: user)
-    body = payload(catalogue, filters={"kinds": ["dataset"], "search": "099999"}, limit=1)
+    body = payload(catalogue, filters={"kinds": ["dataset"], "search": f"{LAST:06d}"}, limit=1)
     before = resolver.calls
     with authenticated_client(monkeypatch, service, user) as client:
         response = client.post("/catalogue/list", json=body)
         assert response.status_code == 200
         assert response.json() == tools.list(body) == execute(service, "catalogue.list", body, user)
-        assert [node["id"] for node in response.json()["items"]] == [dataset_id(99_999)]
+        assert [node["id"] for node in response.json()["items"]] == [dataset_id(LAST)]
         assert response.json()["total"]["value"] == 1
         assert response.headers["cache-control"] == "no-store"
-        opened = payload(catalogue, object_id=dataset_id(99_999))
+        opened = payload(catalogue, object_id=dataset_id(LAST))
         api_open = client.post("/catalogue/open", json=opened)
         assert api_open.status_code == 200
         assert api_open.json() == tools.open(opened)

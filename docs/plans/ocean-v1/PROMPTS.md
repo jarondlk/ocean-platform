@@ -1,5 +1,8 @@
 # Component prompt index
 
+> **Not current.** These instructions served the building of components C01 to C27,
+> which is finished. Start from START_HERE.md at the top of the repository.
+
 Copy **one** prompt into this hub or a user-selected chat in this repository.
 P00 implementation was explicitly selected on 2026-10-13 JST. Other
 implement/resume prompts remain dormant until their component is selected. Use overhaul; do not change main

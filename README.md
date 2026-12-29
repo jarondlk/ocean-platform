@@ -21,6 +21,7 @@ used, where that data came from, and what it cannot tell you.
 | **Ask OCEAN** | A chat assistant that answers from the data through read-only tools. Answers list their sources and limits, and show charts and maps drawn straight from the data they looked up (never written by the model). Chats are saved to your account. |
 | **Context Catalog** | Every dataset in OCEAN with an overview, a map, dataset pages and plain-language source records. |
 | **eDNA sites and species** | A page for each ANEMONE sampling site (sampling history, taxa found, water temperature) and for each taxon (share of samples with it by year, month and site, and where it was found). Names are ANEMONE's scientific names; English and Japanese common names are not listed yet. |
+| **My data** | Researchers and administrators add their own eDNA and CTD files and see them beside OCEAN's. |
 | **About** | Contact details and the data release notes. |
 | **Admin** | People & access (invitations, roles, suspension) and the latest system evaluation. |
 
@@ -142,7 +143,10 @@ evaluation.system.run`) makes billable model calls, so run it on purpose.
 
 - [START_HERE.md](START_HERE.md): the short guide for anyone picking up the work.
 - [docs/plans/ocean-v1/STATUS.md](docs/plans/ocean-v1/STATUS.md): what is
-  deployed now, with every deployment's revision, images and rollback.
+  live now. Earlier releases are in
+  [STATUS_HISTORY.md](docs/plans/ocean-v1/STATUS_HISTORY.md).
+- [docs/RUNBOOK.md](docs/RUNBOOK.md): operating the site: releasing, going back, logs,
+  restoring the database.
 - [deploy/gcp-v1/dev-environment/README.md](deploy/gcp-v1/dev-environment/README.md):
   how changes go through `dev` and dev.oceaninfobio.com before the live release.
 - [AGENTS.md](AGENTS.md) and

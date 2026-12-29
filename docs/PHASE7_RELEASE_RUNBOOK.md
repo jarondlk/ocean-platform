@@ -1,5 +1,8 @@
 # Phase 7 prototype release runbook
 
+> **Not current.** This describes the old site (v0.7), now at legacy.oceaninfobio.com.
+> For oceaninfobio.com, use [the runbook](RUNBOOK.md).
+
 > Historical v0.1.0 phase record. Preserve the identities, counts, and checks
 > below as point-in-time evidence. Current deployment status is in
 > [`DEPLOYMENT.md`](DEPLOYMENT.md) and

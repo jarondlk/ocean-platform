@@ -1,5 +1,8 @@
 # Provenance snapshot runbook
 
+> **Not current.** This describes the old site (v0.7), now at legacy.oceaninfobio.com.
+> For oceaninfobio.com, use [the runbook](RUNBOOK.md).
+
 The hosted Provenance API serves a validated, immutable snapshot. It must not
 scan raw files, recurse through the SST collection, read Parquet artifacts, or
 query all embedding rows during an HTTP request.
