@@ -62,3 +62,15 @@ def test_migration_rejects_mixed_targets(database, user, confirm, monkeypatch):
     monkeypatch.delitem(sys.modules, 'config', raising=False)
     with pytest.raises(entry.EntryError):
         entry.migrate(env(database, user), confirm_project=entry.PROJECT, confirm_database=confirm, check_only=True)
+
+
+def test_serving_starts_the_api_in_the_same_process(packaged, monkeypatch):
+    uvicorn = pytest.importorskip('uvicorn')
+    calls = []
+    monkeypatch.setattr(uvicorn, 'run', lambda *args, **options: calls.append((args, options)))
+    monkeypatch.setattr(entry.os, 'environ', env('ocean_v1_beta', 'ocean_v1_serving', OCEAN_V1_HOST_CONFIG=packaged('ocean_v1_beta')))
+    assert entry.main(['serve']) == 0
+    assert calls == [(('api.v1_host:create_from_environment',), {'factory': True, 'host': '127.0.0.1', 'port': 8000,
+                      'workers': 1, 'proxy_headers': False, 'access_log': False})]
+    monkeypatch.setitem(entry.os.environ, 'OCEAN_V1_HOST_CONFIG', packaged('ocean_v1_dev'))
+    assert entry.main(['serve']) == 2 and len(calls) == 1

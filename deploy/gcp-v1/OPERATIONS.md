@@ -83,6 +83,31 @@ must obey configured byte and retention limits and exclude secrets, code/input
 bytes and private questions/results. Missing health or stale material stops new
 claims; it must not rewrite terminal rows or release uncertain capacity.
 
+### Starting for the first visitor
+
+The live and dev services keep no instance running while nobody uses them, so the
+first request after a quiet spell waits for a start. On 2026-12-29 the live logs
+showed 20.6 seconds for nearly every such request:
+
+| Part | Seconds |
+|---|---|
+| Cloud Run starts the containers, database proxy ready | 3.0 |
+| Waiting for the proxy's next startup check (one every 5 s) | 3.1 |
+| The API loads its code, then checks the stored catalogue in Cloud Storage | 12.4 |
+| The website starts | 1.1 |
+| Waiting for the website's next startup check (one every 5 s) | 1.7 |
+
+- The image build compiles every Python file and fails if a loaded one is not
+  compiled. Python can't keep compiled files at run time (read-only files).
+- The API logs how long the catalogue check took (`Stored catalogue checked in …`), so the
+  12.4 seconds can be split before anything more is changed there.
+- The startup checks should run every second for `sql-proxy` (timeout 1 s, 120
+  failures) and every 2 seconds for `frontend` (timeout 2 s, 90 failures): the same
+  total time before giving up as before. Startup CPU boost should be on. Change these
+  on an exported service description: `gcloud run services update --startup-probe`
+  can't set the `Host` headers the website's check needs.
+- Only a minimum of one instance removes the wait altogether; it is billed all day.
+
 ## 4. Drain, uncertainty and recovery
 
 Disable new experiment and research dispatch in the actual host and producer;

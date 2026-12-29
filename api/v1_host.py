@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hmac
 import json
+import logging
 import math
 import os
 from pathlib import Path
 import re
+import time
 from typing import Literal
 
 from anyio.lowlevel import checkpoint
@@ -402,7 +404,10 @@ def create_from_environment():
         secret = SecretStr(os.environ['OCEAN_V1_INTERNAL_AUTH_SECRET'])
         engine = create_engine(dsn, pool_pre_ping=True, connect_args={'connect_timeout': 10})
         factory = sessionmaker(bind=engine, expire_on_commit=False)
+        started = time.monotonic()
         services = catalogue_services_from_environment(settings, secret, os.environ)
+        # uvicorn's own logger, so that it shows beside its start messages: the first visitor waits for this.
+        logging.getLogger('uvicorn.error').info('Stored catalogue checked in %.1f s', time.monotonic() - started)
         app = create_host_app(settings=settings, session_factory=factory, internal_secret=secret,
             services=services, _owned_engine=engine)
         app.state.v1_owned_engine = engine

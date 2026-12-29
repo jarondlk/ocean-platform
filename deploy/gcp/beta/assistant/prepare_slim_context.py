@@ -19,7 +19,8 @@ record, so a data delivery is: rebuild the tables, commit the new record
 
 The Cloud Build config checks the base image first, then every packaged file
 against the new manifest, that removed files are gone, and that the API and the
-assistant import and load offline.
+assistant import and load offline. Every Python file is compiled in the build,
+because the service starts anew for the first visitor after a quiet spell.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ import prepare_context as assistant  # noqa: E402
 
 BASE_IMAGE = answers.REGISTRY + "@sha256:9e6eea30b2d0c4bd8a5012e3bc5dd3075c050a7f118b5ff022131aa0dd45df4e"
 BASE_RUNTIME = "c61356bba62f7a1379da1185f05022a5ccb62052"  # kept by tag archive/codex/assistant-runtime
+PYTHON_LIBRARY = "/usr/local/lib/python3.12"
 ENTRY_MODULES = ("api.v1_host", "api.assistant_routes", "assistant.agent", "evaluation.system.run")
 
 
@@ -187,11 +189,15 @@ def proof(manifest_sha: str, revision: str, removed: list[str], versions: dict[s
             f"expect = {data['expect']!r}\n"
             "assert {k: overview['edna'][k] for k in expect} == expect, expect\n"
             f"from api import assistant_routes; assert assistant_routes.enabled({{'OCEAN_ASSISTANT_DATA': '{assistant.DATA_DIR}'}})\n"
-            "import api.v1_host, assistant.agent, evaluation.system.run\n"
+            "import uvicorn, api.v1_host, assistant.agent, evaluation.system.run\n"
+            "specs = [m.__spec__ for m in list(sys.modules.values()) if getattr(m, '__spec__', None) and str(m.__spec__.origin).endswith('.py')]\n"
+            "stamp = lambda s: os.path.exists(s.cached) and int.from_bytes(open(s.cached, 'rb').read(12)[8:], 'little')\n"
+            "slow = [s.origin for s in specs if stamp(s) != int(os.stat(s.origin).st_mtime)]\n"
+            "assert len(specs) > 500 and not slow, ('not compiled ahead of time', slow)\n"
             "from evaluation.system.questions import build\n"
             f"questions, meta = build(Path('{assistant.DATA_DIR}'))\n"
             "assert meta['count'] == len(questions) >= 200 and {q.difficulty for q in questions} == {'core', 'hard'}\n"
-            "print('Image files equal the slim runtime manifest; removed files are gone; the API, assistant and evaluation load offline')\n")
+            "print('Image files equal the slim runtime manifest; removed files are gone; the API, assistant and evaluation load offline, compiled ahead of time')\n")
 
 
 def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
@@ -251,7 +257,9 @@ def prepare(revision: str, output: Path, data: Path | None = None) -> dict:
         lines.append(f"RUN rm -rf {assistant.DATA_DIR} && mkdir -p {assistant.DATA_DIR} && chmod 0555 {assistant.DATA_DIR}")
         lines.append("COPY --chown=0:0 --chmod=0444 " + " ".join("assistant-data/" + n for n in new_data) + f" {assistant.DATA_DIR}/")
     lines.append("COPY --chown=0:0 --chmod=0444 source-manifest.json beta-host-config.json dev-host-config.json slim-api-package.json /opt/ocean/")
-    lines += ["USER 10001:10001", ""]
+    # The files are read-only when the service runs, so Python can't keep what it compiles: without
+    # this, every start compiles them all again while the first visitor waits.
+    lines += [f"RUN python -m compileall -q {PYTHON_LIBRARY} /opt/ocean", "USER 10001:10001", ""]
     run = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--entrypoint=python"]
     build = {"serviceAccount": answers.BUILD_ACCOUNT, "timeout": "900s",
              "options": {"logging": "CLOUD_LOGGING_ONLY", "diskSizeGb": 100, "machineType": "E2_STANDARD_2"},
