@@ -1,8 +1,8 @@
 # Runtime dependencies. Compile with:
 #   pip-compile --generate-hashes --strip-extras --output-file requirements/runtime.txt requirements/runtime.in
 fastapi==0.168.5
-# Security floor for the Starlette advisories tracked by GitHub. FastAPI and
-# the archived Streamlit app both permit the patched 1.x release.
+# Security floor for the Starlette advisories tracked by GitHub. FastAPI
+# permits the patched 1.x release.
 starlette==1.11.2
 uvicorn[standard]==0.58.0
 pandas==2.3.3
@@ -24,5 +24,3 @@ alembic==1.20.1
 PyJWT==2.15.1
 xarray==2026.12.0
 netCDF4==1.7.6
-# NLTK-free Porter stemming for the internal ROUGE-L evaluator.
-snowballstemmer==3.2.1

@@ -150,11 +150,6 @@ export function deleteChat(store: ChatStore, id: string): ChatStore {
     deleted: [...(store.deleted ?? []).filter(d => d !== id), id] };
 }
 
-/** Empty chats are not worth keeping in the list once the user moves away. */
-export function pruneEmpty(store: ChatStore): ChatStore {
-  return { ...store, chats: store.chats.filter(c => c.messages.length || c.partial || c.id === store.activeId) };
-}
-
 // ---- Keeping the account's copy in step ----
 
 export const isSynced = (c: Chat) => c.synced !== undefined && c.synced >= c.updated;

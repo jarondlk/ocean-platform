@@ -1,12 +1,10 @@
 /** Explicit v1 bootstrap boundary. Research ready enables context UI; execution requires C20. */
 export const RUNTIME_VERSION = "ocean-v1-runtime-v1" as const;
-export const MODE_VERSION = "ocean-v1-mode-v1" as const;
 export const MAX_RUNTIME_BYTES = 64 * 1024;
 export const RUNTIME_DESTINATIONS = ["research", "catalogue", "data", "tools", "settings", "administration", "feedback", "about"] as const;
 export type RuntimeDestination = typeof RUNTIME_DESTINATIONS[number];
 /** "home" is a page of the app, not a server capability. */
 export type ShellDestination = RuntimeDestination | "admin" | "home";
-export type RuntimeMode = "service" | "synthetic-preview";
 export const REQUIRED_PERMISSIONS: Readonly<Record<RuntimeDestination, readonly string[]>> = Object.freeze({
   research: Object.freeze(["chat:use", "data:read"]), catalogue: Object.freeze(["data:read"]), data: Object.freeze(["data:upload"]), tools: Object.freeze(["data:read"]),
   settings: Object.freeze(["profile:read"]), administration: Object.freeze(["users:manage"]),
@@ -285,26 +283,4 @@ export function createRuntimeTransport(options: { fetcher?: Fetcher; tokenProvid
       }
     },
   };
-}
-
-export function isLoopbackHostname(hostname: string): boolean {
-  return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(hostname.toLowerCase());
-}
-export function parseRuntimeMode(value: unknown, context: { hostname: string; trustedServerSelection: boolean }): RuntimeMode {
-  const mode = exact(value, ["version", "mode"]);
-  if (mode.version !== MODE_VERSION || !["service", "synthetic-preview"].includes(mode.mode as string)) return fail();
-  if (mode.mode === "synthetic-preview" && (!isLoopbackHostname(context.hostname) || context.trustedServerSelection !== true)) return fail("Synthetic preview requires explicit loopback server selection");
-  return mode.mode as RuntimeMode;
-}
-export async function loadRuntimeMode(options: { fetcher?: Fetcher; hostname: string; signal?: AbortSignal }): Promise<RuntimeMode> {
-  const fetcher: Fetcher = options.fetcher ?? ((input, init) => fetch(input, init));
-  const response = await fetcher("/_ocean/runtime-mode", {
-    method: "GET", credentials: "omit", cache: "no-store", redirect: "error", signal: options.signal,
-    headers: { Accept: "application/json" },
-  });
-  if (options.signal?.aborted) { await discardBody(response); throw new DOMException("The runtime mode request was cancelled", "AbortError"); }
-  if (!response.ok) await discardBody(response);
-  if (response.status === 404) return "service";
-  if (!response.ok) return fail("The v1 runtime mode is unavailable");
-  return parseRuntimeMode(await boundedJson(response, 2048), { hostname: options.hostname, trustedServerSelection: true });
 }

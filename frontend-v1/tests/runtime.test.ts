@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MODE_VERSION, RUNTIME_VERSION, MAX_RUNTIME_BYTES, REQUIRED_PERMISSIONS, RUNTIME_DESTINATIONS,
+  RUNTIME_VERSION, MAX_RUNTIME_BYTES, REQUIRED_PERMISSIONS, RUNTIME_DESTINATIONS,
   RuntimeContractError, capabilityReady, capabilityVisible, createRuntimeTransport, destinationFromLocation,
-  destinationFromPath, destinationPath, isLoopbackHostname, loadRuntimeMode, parseRuntimeBootstrap,
-  parseRuntimeMode, routeAccessible, RUNTIME_REVALIDATE_INTERVAL_MS, backgroundRuntimeDecision,
+  destinationFromPath, destinationPath, parseRuntimeBootstrap,
+  routeAccessible, RUNTIME_REVALIDATE_INTERVAL_MS, backgroundRuntimeDecision,
   shouldRevalidateRuntime, type RuntimeState,
 } from "../src/runtime.ts";
 
@@ -189,34 +189,6 @@ test("cancelled late ready response cannot return an authorized state", async ()
   await assert.rejects(() => transport.load(controller.signal));
 });
 
-for (const hostname of ["localhost", "127.0.0.1", "::1", "[::1]"]) test(`trusted loopback ${hostname} may select explicit sample preview`, () => {
-  assert.equal(parseRuntimeMode({ version: MODE_VERSION, mode: "synthetic-preview" }, { hostname, trustedServerSelection: true }), "synthetic-preview");
-});
-for (const hostname of ["example.com", "localhost.example.com", "127.0.0.1.example.com", "localhost:3100", "0.0.0.0"]) test(`preview rejects host ${hostname}`, () => {
-  assert.equal(isLoopbackHostname(hostname), false);
-  assert.throws(() => parseRuntimeMode({ version: MODE_VERSION, mode: "synthetic-preview" }, { hostname, trustedServerSelection: true }));
-});
-test("local hostname alone cannot select preview", () => {
-  assert.throws(() => parseRuntimeMode({ version: MODE_VERSION, mode: "synthetic-preview" }, { hostname: "localhost", trustedServerSelection: false }));
-});
-test("mode endpoint 404 means service, never sample fallback", async () => {
-  assert.equal(await loadRuntimeMode({ hostname: "localhost", fetcher: async (url, init) => {
-    assert.equal(url, "/_ocean/runtime-mode"); assert.equal(init?.credentials, "omit");
-    assert.equal(init?.cache, "no-store"); assert.equal(init?.redirect, "error");
-    return new Response("not found", { status: 404 });
-  } }), "service");
-});
-test("mode fallback cancels an unused streaming 404 body", async () => {
-  let cancelled = false;
-  const body = new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } });
-  assert.equal(await loadRuntimeMode({ hostname: "localhost", fetcher: async () => new Response(body, { status: 404 }) }), "service");
-  assert.equal(cancelled, true);
-});
-test("mode payload extras and non-loopback preview fail closed", async () => {
-  for (const value of [{ version: MODE_VERSION, mode: "synthetic-preview", role: "admin" }, { version: "old", mode: "service" }, { version: MODE_VERSION, mode: "synthetic-preview" }]) {
-    await assert.rejects(() => loadRuntimeMode({ hostname: "example.com", fetcher: async () => json(value) }));
-  }
-});
 test("navigation URL helpers ignore forged authorization and preview queries", () => {
   assert.equal(destinationPath("catalogue"), "/?view=catalogue"); assert.equal(destinationPath("administration"), "/admin");
   assert.equal(destinationFromLocation("/", "?view=tools&role=admin&preview=1"), "tools");
