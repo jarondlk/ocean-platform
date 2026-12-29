@@ -475,7 +475,7 @@ class OwnTools:
                 told["depth_band_m"], key = step, (p.depth // step * step).astype(int)
             else:
                 key = p.date.dt.strftime("%Y-%m") if by == "month" else p.cast
-            groups = p.groupby(key.rename(by))["value"].agg(["size", "mean", "min", "max"]).round(3).rename(columns={"size": "observations"}).reset_index()
+            groups = p.groupby(key.rename(by))["value"].agg(["size", "mean", "min", "max"]).round(6 if unit == "g/cm³" else 3).rename(columns={"size": "observations"}).reset_index()
             if by == "depth":
                 groups["depth"] = [f"{top}–{top + step} m" for top in groups.depth]
                 told.update(_by_depth(groups))

@@ -318,8 +318,12 @@ def _recheck(session, row, contents):
     _store(row, {**check(row.kind, contents, details.get("time_zone"), details.get(UNITS)), "answers": answers})
 
 
+def _dump(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 def _store(row, report):
-    row.report_json = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    row.report_json = _dump(report)
 
 
 def _answer_names(row, new) -> bool:
@@ -338,6 +342,8 @@ def _answer_names(row, new) -> bool:
 def _current(session, row):
     """Check again a dataset saved before the files were read as they are now."""
     if json.loads(row.report_json).get("rules") != RULES:
+        session.refresh(row, with_for_update=True)  # another tab may be changing it, or have checked it by now
+    if json.loads(row.report_json).get("rules") != RULES:
         _recheck(session, row, _contents(session, row))
 
 
@@ -350,8 +356,11 @@ def _replacement(session, row, files) -> dict | None:
     choices = details.get(WAITING_CHOICES, details.get(CHOICES, {}))
     contents = {**_contents(session, row), **_contents(session, row, row.version + 1), CHOICES: choices}
     zone, units = details.get(WAITING_ZONE, details.get("time_zone")), details.get(WAITING_UNITS, details.get(UNITS))
+    checked = check(row.kind, contents, zone, units)
+    if units and WAITING_UNITS not in details and (kept := _still_read(units, json.loads(row.report_json), checked)) != units:
+        units, checked = kept, check(row.kind, contents, zone, kept)
     return {"files": [{"role": f.role, "filename": f.filename, "bytes": f.size_bytes} for f in waiting], "token": _token(waiting, zone, units, choices),
-            "time_zone": zone, "units": units, "columns": choices, "checked": check(row.kind, contents, zone, units), "contents": contents}
+            "time_zone": zone, "units": units, "columns": choices, "checked": checked, "contents": contents}
 
 
 def _answer(session, row, user_id):
@@ -425,14 +434,18 @@ async def _handle(request: Request, model, work):
 @router.post("/list")
 async def list_datasets(request: Request):
     def work(session, user_id, _body):
+        long_ago = datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS)
         old = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id, UserDataset.status == "draft",
-            UserDataset.updated_at < datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS))).all()
+            UserDataset.updated_at < long_ago).with_for_update(skip_locked=True)).all()  # not one being changed in another tab
         for row in old:
             _remove(session, user_id, row.dataset_id)
         current = select(UserDataset.version).where(UserDataset.user_id == UserDatasetFile.user_id,
                                                     UserDataset.dataset_id == UserDatasetFile.dataset_id).scalar_subquery()
-        session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.version > current,
-            UserDatasetFile.uploaded_at < datetime.now(timezone.utc) - timedelta(days=DRAFT_DAYS)).execution_options(synchronize_session=False))
+        waiting = (UserDatasetFile.user_id == user_id, UserDatasetFile.version > current)
+        # Files that wait together go together, a week after the last of them came.
+        left = session.scalars(select(UserDatasetFile.dataset_id).where(*waiting).group_by(UserDatasetFile.dataset_id).having(func.max(UserDatasetFile.uploaded_at) < long_ago)).all()
+        if left:
+            session.execute(delete(UserDatasetFile).where(*waiting, UserDatasetFile.dataset_id.in_(left), UserDatasetFile.uploaded_at < long_ago).execution_options(synchronize_session=False))
         rows = session.scalars(select(UserDataset).where(UserDataset.user_id == user_id)
                                .order_by(UserDataset.updated_at.desc())).all()
         files = _files(session, user_id)
@@ -467,6 +480,16 @@ async def upload_file(request: Request):
             return _error(422, "empty_file", "The file is empty")
         if len(content) > MAX_FILE:
             return _error(413, "file_too_large", "The file is too large")
+        folder = None
+        incoming = {body.role: (body.filename, content)}
+        if body.role == "anemone":  # before the database is asked for anything, as it can take a while
+            try:
+                samples, detections, folder = anemone.convert(content)
+            except anemone.Unreadable as problem:
+                return _error(422, problem.code, "The ANEMONE folder could not be read")
+            if max(len(samples), len(detections)) > MAX_FILE:
+                return _error(422, "anemone_too_large", "The ANEMONE folder is too large")
+            incoming = {"samples": ("anemone-samples.csv", samples), "detections": ("anemone-detections.csv", detections)}
         _lock_owner(session, user_id)
         row = _one(session, user_id, body.id, lock=True)
         if row is None:
@@ -475,16 +498,6 @@ async def upload_file(request: Request):
             return _error(422, "invalid_request", "This dataset has no such file")
         if body.replace == (row.status == "draft"):
             return _error(409, "not_a_draft", "A saved dataset's files can only be replaced")
-        folder = None
-        incoming = {body.role: (body.filename, content)}
-        if body.role == "anemone":
-            try:
-                samples, detections, folder = anemone.convert(content)
-            except anemone.Unreadable as problem:
-                return _error(422, problem.code, "The ANEMONE folder could not be read")
-            if max(len(samples), len(detections)) > MAX_FILE:
-                return _error(422, "anemone_too_large", "The ANEMONE folder is too large")
-            incoming = {"samples": ("anemone-samples.csv", samples), "detections": ("anemone-detections.csv", detections)}
         version = row.version + body.replace
         used = session.scalar(select(func.coalesce(func.sum(UserDatasetFile.size_bytes), 0))
                               .where(UserDatasetFile.user_id == user_id, UserDatasetFile.role != SATELLITE))  # as in the space shown
@@ -492,7 +505,16 @@ async def upload_file(request: Request):
         leaving = [session.get(UserDatasetFile, (user_id, body.id, at, role)) for role in incoming for at in {version, row.version}]
         if used - sum(file.size_bytes for file in leaving if file) + sum(len(part) for _, part in incoming.values()) > MAX_TOTAL:
             return _error(409, "storage_full", "There is no space left for this file")
-        now = datetime.now(timezone.utc)
+        now, details, before = datetime.now(timezone.utc), json.loads(row.details_json), None
+        if body.replace:
+            files = _files(session, user_id, body.id)
+            if not any(f.version == version for f in files):
+                # Nothing waits yet: what was chosen for files that waited before is not for these.
+                row.details_json = _dump({k: v for k, v in details.items() if k not in (WAITING_ZONE, WAITING_UNITS, WAITING_CHOICES)})
+            elif details.get(WAITING_UNITS):
+                before = _replacement(session, row, files)["checked"]
+        elif details.get(UNITS):
+            before = {"columns": {}, **json.loads(row.report_json)}
         for role, (filename, part) in incoming.items():
             stored = session.get(UserDatasetFile, (user_id, body.id, version, role))
             if stored is None:
@@ -500,10 +522,17 @@ async def upload_file(request: Request):
                 session.add(stored)
             stored.filename, stored.size_bytes, stored.uploaded_at = filename, len(part), now
             stored.sha256, stored.content_gzip = hashlib.sha256(part).hexdigest(), gzip.compress(part, 6, mtime=0)
+        session.flush()
         if not body.replace:
             row.updated_at = now
-            session.flush()
             _recheck(session, row, _contents(session, row))
+        if before and before["columns"].get("profiles"):  # none: the units were chosen before there was a file
+            after = _replacement(session, row, _files(session, user_id, body.id))["checked"] if body.replace else json.loads(row.report_json)
+            of = WAITING_UNITS if body.replace else UNITS
+            if (kept := _still_read(details[of], before, after)) != details[of]:
+                row.details_json = _dump({**details, of: kept})
+                if not body.replace:
+                    _recheck(session, row, _contents(session, row))
         return {**_answer(session, row, user_id), **({"folder": folder} if folder else {})}
     return await _handle(request, Upload, work)
 
@@ -549,7 +578,7 @@ def _use(session, row, waiting):
     if waiting["units"]:
         details[UNITS] = waiting["units"]
     row.version, row.updated_at = new, datetime.now(timezone.utc)
-    row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+    row.details_json = _dump(details)
     present = {name for name, _ in waiting["checked"]["names"]}
     answers = {name: answer for name, answer in json.loads(row.report_json).get("answers", {}).items() if name in present}
     _store(row, {**waiting["checked"], "answers": answers})
@@ -587,7 +616,7 @@ async def replace_files(request: Request):
                 UserDatasetFile.version > row.version).execution_options(synchronize_session=False))
             details.pop(WAITING_UNITS, None)
             details.pop(WAITING_CHOICES, None)
-        row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+        row.details_json = _dump(details)
         return _answer(session, row, user_id)
     return await _handle(request, Replace, work)
 
@@ -618,17 +647,18 @@ async def update_dataset(request: Request):
                 return _error(*FILES_CHANGED)
         if body.details is not None:
             stored = json.loads(row.details_json)
-            before, kept = stored.get("time_zone"), {"chat": False, **{k: stored[k] for k in BESIDE if k in stored}}
-            if row.status != "draft" and body.details.time_zone != before:
+            before, sent = stored.get("time_zone"), body.details.model_dump(exclude_unset=True)  # what isn't sent stays
+            changed = sent.get("time_zone", before) != before
+            if row.status != "draft" and changed:
                 return _error(409, "not_a_draft", "Only a draft's time zone can be changed")
-            row.details_json = json.dumps({**body.details.model_dump(), **kept}, ensure_ascii=False, separators=(",", ":"))
-            if body.details.time_zone != before:
+            row.details_json = _dump({**Details().model_dump(), "chat": False, **stored, **sent})
+            if changed:
                 _recheck(session, row, _contents(session, row))
         if body.units is not None:
             if row.status != "draft":
                 return _error(409, "not_a_draft", "Only a draft's units can be changed")
             details = json.loads(row.details_json)
-            row.details_json = json.dumps({**details, UNITS: _with_units(details.get(UNITS), body.units)}, ensure_ascii=False, separators=(",", ":"))
+            row.details_json = _dump({**details, UNITS: _with_units(details.get(UNITS), body.units)})
             _recheck(session, row, _contents(session, row))
         if body.columns is not None:
             if row.status != "draft":
@@ -636,11 +666,11 @@ async def update_dataset(request: Request):
             details, before = json.loads(row.details_json), json.loads(row.report_json)
             chosen_before = details.get(CHOICES)
             details[CHOICES] = _with_columns(chosen_before, body.columns)
-            row.details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+            row.details_json = _dump(details)
             _recheck(session, row, _contents(session, row))
             units = _still_read(details.get(UNITS), before, json.loads(row.report_json)) if _same_sheets(chosen_before, details[CHOICES]) else {}
             if units != details.get(UNITS, {}):
-                row.details_json = json.dumps({**details, UNITS: units}, ensure_ascii=False, separators=(",", ":"))
+                row.details_json = _dump({**details, UNITS: units})
                 _recheck(session, row, _contents(session, row))
         if body.names and not _answer_names(row, body.names):
             return _error(422, "invalid_names", "These names could not be saved")
@@ -649,7 +679,7 @@ async def update_dataset(request: Request):
         if body.chat is not None:
             if row.status == "draft":
                 return _error(409, "still_a_draft", "Finish this dataset first")
-            row.details_json = json.dumps({**json.loads(row.details_json), "chat": body.chat}, ensure_ascii=False, separators=(",", ":"))
+            row.details_json = _dump({**json.loads(row.details_json), "chat": body.chat})
         if body.status is not None:
             if row.status == "draft" and body.status == "off":
                 return _error(409, "still_a_draft", "Finish this dataset first")
@@ -785,7 +815,7 @@ def _source(looked_up) -> str | None:
 def _set_satellite(row, progress):
     details = json.loads(row.details_json)
     details.pop(SATELLITE, None)
-    row.details_json = json.dumps({**details, **({SATELLITE: progress} if progress else {})}, ensure_ascii=False, separators=(",", ":"))
+    row.details_json = _dump({**details, **({SATELLITE: progress} if progress else {})})
 
 
 def _keep_satellite(session, user_id, dataset_id, version, values):

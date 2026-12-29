@@ -12,6 +12,7 @@ from __future__ import annotations
 from functools import lru_cache
 import os
 from pathlib import Path
+from threading import Lock
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
@@ -34,6 +35,9 @@ class _CastRequest(BaseModel):
     id: str = Field(min_length=1, max_length=120)
 
 
+_LOADING = Lock()  # so that they are read once
+
+
 @lru_cache(maxsize=2)
 def _pages(folder: str):
     from assistant.ctd_pages import CtdPages
@@ -45,14 +49,15 @@ def pages():
     folder = os.environ.get(DATA_ENV)
     if not folder or not all((Path(folder) / f"ctd_{name}.parquet").is_file() for name in ("casts", "profiles")):
         return None
-    return _pages(folder)
+    with _LOADING:
+        return _pages(folder)
 
 
 async def _read(request: Request, model, compute):
     body = await _body(request, model)
     if body is None:
         return _error(422, "invalid_request", "Unexpected request fields")
-    source = pages()
+    source = await run_in_threadpool(pages)  # the first time it reads the tables
     if source is None:
         return _error(503, "ctd_unavailable", "CTD pages are unavailable")
     try:

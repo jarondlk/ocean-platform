@@ -376,7 +376,7 @@ def catalogue_services_from_environment(settings, secret, environ):
 
 def create_from_environment():
     """Separate production factory: never reads DATABASE_URL or api.main."""
-    engine = None
+    engine, step = None, 'settings'
     try:
         path = Path(os.environ['OCEAN_V1_HOST_CONFIG'])
         if not path.is_absolute() or path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
@@ -402,17 +402,26 @@ def create_from_environment():
         # Socket/connector loopback targets still use the explicitly named beta
         # database/user. Direct public or legacy SQL endpoints are not accepted.
         secret = SecretStr(os.environ['OCEAN_V1_INTERNAL_AUTH_SECRET'])
-        engine = create_engine(dsn, pool_pre_ping=True, connect_args={'connect_timeout': 10})
+        engine = create_engine(dsn, pool_pre_ping=True, hide_parameters=True,
+            connect_args={'connect_timeout': 10, 'options': '-c statement_timeout=60000 -c lock_timeout=20000'})
         factory = sessionmaker(bind=engine, expire_on_commit=False)
         started = time.monotonic()
+        step = 'stored catalogue'
         services = catalogue_services_from_environment(settings, secret, os.environ)
         # uvicorn's own logger, so that it shows beside its start messages: the first visitor waits for this.
         logging.getLogger('uvicorn.error').info('Stored catalogue checked in %.1f s', time.monotonic() - started)
+        step = 'database and application'
         app = create_host_app(settings=settings, session_factory=factory, internal_secret=secret,
             services=services, _owned_engine=engine)
         app.state.v1_owned_engine = engine
         return app
-    except Exception:
+    except Exception as failure:
+        # Only the kinds of error: their texts could hold settings.
+        kinds, cause = [], failure
+        while cause is not None and len(kinds) < 8:
+            kinds.append(type(cause).__name__)
+            cause = cause.__cause__ or cause.__context__
+        logging.getLogger('uvicorn.error').error('OCEAN could not start: %s failed (%s)', step, ' < '.join(kinds))
         if engine is not None:
             engine.dispose()
         raise HostConfigurationError('Independent v1 host startup rejected; check explicit configuration and migration readiness') from None
