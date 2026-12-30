@@ -287,7 +287,7 @@ and general chat is explicitly approved.
 The database URL for a Cloud SQL Unix socket has this shape:
 
 ```text
-postgresql://USER:PASSWORD@/ocean_platform?host=/cloudsql/PROJECT_ID:REGION:CLOUD_SQL_INSTANCE
+postgresql+psycopg2://USER:PASSWORD@/ocean_platform?host=/cloudsql/PROJECT_ID:REGION:CLOUD_SQL_INSTANCE
 ```
 
 Add secret versions only after the OAuth client and database user exist.

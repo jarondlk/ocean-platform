@@ -46,6 +46,7 @@ def test_c17_url_accepts_only_dedicated_loopback_database(monkeypatch, raw):
     monkeypatch.setenv("C17_TEST_DATABASE_URL", raw)
     url = configured_disposable_url()
     assert url.database.startswith("ocean_c17_")
+    assert url.drivername == "postgresql+psycopg2"
     assert not url.query
 
 

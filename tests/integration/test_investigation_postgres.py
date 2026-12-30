@@ -23,6 +23,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, DBAPIError
 from sqlalchemy.orm import sessionmaker
 
+from config import with_postgres_driver
 from db.app_models import (
     AppUser,
     AuditEvent,
@@ -71,7 +72,7 @@ def configured_disposable_url():
     if not raw:
         raise ValueError("C17_TEST_DATABASE_URL is required; DATABASE_URL is never used")
     try:
-        url = make_url(raw)
+        url = make_url(with_postgres_driver(raw))
     except ArgumentError as error:
         raise ValueError("C17_TEST_DATABASE_URL must be a PostgreSQL URL") from error
     if (
