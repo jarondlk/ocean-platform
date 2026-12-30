@@ -1,6 +1,4 @@
-# ANEMONE fixtures
-
-`sample_listing.html` and `run_listing.html` are synthetic acquisition fixtures.
+# ANEMONE fixture
 
 `community_qc3nn_target.tsv` is the unchanged, user-approved ANEMONE reference
 received on 2026-09-11. Its SHA-256 is

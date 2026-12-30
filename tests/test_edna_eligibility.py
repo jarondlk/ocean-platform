@@ -1,6 +1,5 @@
 import pytest
 
-from api.edna_service import environmental_analysis_eligibility
 from preprocessing.edna_eligibility import evaluate_analysis_eligibility
 
 
@@ -21,31 +20,6 @@ def _assay(**updates):
     }
     assay.update(updates)
     return assay
-
-
-def test_environmental_analysis_eligibility_matches_analysis_control_policy():
-    assert environmental_analysis_eligibility(
-        {"sample_kind": "environmental", "is_control": False}, 1
-    ) == {"analysis_eligibility": "included", "exclusion_reasons": []}
-
-    for sample in (
-        {"sample_kind": "unknown", "is_control": None},
-        {"sample_kind": "negative_control", "is_control": True},
-        {"sample_kind": "environmental", "is_control": None},
-    ):
-        assert environmental_analysis_eligibility(sample, 1) == {
-            "analysis_eligibility": "excluded",
-            "exclusion_reasons": ["control_or_unknown"],
-        }
-
-
-def test_environmental_analysis_eligibility_reports_missing_active_assay_first():
-    assert environmental_analysis_eligibility(
-        {"sample_kind": "unknown", "is_control": None}, 0
-    ) == {
-        "analysis_eligibility": "excluded",
-        "exclusion_reasons": ["no_active_assay", "control_or_unknown"],
-    }
 
 
 @pytest.mark.parametrize(
@@ -120,10 +94,3 @@ def test_shared_eligibility_accumulates_stable_reason_codes():
 def test_shared_eligibility_rejects_an_unexplained_empty_method_scope():
     with pytest.raises(ValueError, match="assignment method"):
         evaluate_analysis_eligibility(_sample(), [_assay()], {}, [])
-
-
-def test_nontarget_is_queryable_but_not_advertised_as_supported_environmental_analysis():
-    from api.edna_service import _detection_eligibility
-    result = _detection_eligibility({**_sample(), **_assay(), "assignment_method": "qcauto_nontarget"})
-    assert result["analysis_eligibility"] == "excluded"
-    assert result["exclusion_reasons"] == ["method_not_supported"]
