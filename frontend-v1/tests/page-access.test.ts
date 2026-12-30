@@ -97,3 +97,12 @@ test("a person's loggers are shown on their own site, with the reason and the da
   assert.match(ja, /この地点の自分の水温ロガー/); assert.match(ja, /地点名が同じ・距離0\.1 km未満/); assert.match(ja, /採水日の記録はありません/);
   for (const none of [{ ...page, own: undefined }, { ...page, loggers: [] }, { own: true, temperature: [] }]) assert.equal(render(OwnLoggers, { page: none, locale: "en" }), "");
 });
+
+test("the timeline says when the CTD station pages go on longer than the catalogue's dataset", () => {
+  const { LaterCasts } = load("catalogue-home"), summary = JSON.parse(readFileSync(new URL("../../catalogue_sources/catalogue_summary.json", import.meta.url), "utf8"));
+  const note = (last: string | null, locale = "en", of = summary) => render(LaterCasts, { summary: of, last, locale, go() {} });
+  assert.match(note("2026-11-17"), /href="\/\?view=catalogue&amp;ctd=stations">CTD stations<\/a> and Ask OCEAN have casts up to 17 Nov 2026\./);
+  assert.match(note("2026-11-17", "ja"), /2026年11月17日までの観測/);
+  for (const last of [null, "2026-03-02", "2025-12-01"]) assert.equal(note(last), "");
+  assert.equal(note("2026-11-17", "en", { ...summary, datasets: [] }), "");
+});

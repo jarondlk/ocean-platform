@@ -7,7 +7,8 @@ import { reviewLabel, reviewState } from "./review";
 import { FAMILIES, distinctNames, datasetUrl, familyName, formatPeriod, formatPoint, groupSummary, matchesSearch, recordSummary, yearValue,
   type CatalogueSummary, type Family, type FamilyGroup, type Period, type SummaryDataset, type SummaryState } from "./catalogue-summary";
 import { Numbers } from "./edna-charts";
-import { CatalogueEntry } from "./edna-pages";
+import { stationsUrl } from "./ctd-model";
+import { CatalogueEntry, useLoad } from "./edna-pages";
 import { CatalogueMap, type MapLayers } from "./catalogue-map";
 import { sourceRecordUrl, type SourceRegister } from "./source-register";
 import { MyDatasets } from "./my-data-page";
@@ -77,6 +78,7 @@ export function mapLayers(summary: CatalogueSummary, datasets: SummaryDataset[],
 export function CatalogueHome({ client, mine, locale, go }: { client: CatalogueClient; mine?: MyDataClient; locale: Locale; go: (url: string) => void }) {
   const state = useCatalogueSummary(client);
   const register = useRegister(client);
+  const casts = useLoad(client.ctdStations && ((s) => client.ctdStations!(s)), "ctd-stations");
   const [family, setFamily] = useState<Family | "all">("all");
   const [query, setQuery] = useState("");
   const [project, setProject] = useState<string | null>(null);
@@ -85,7 +87,7 @@ export function CatalogueHome({ client, mine, locale, go }: { client: CatalogueC
       <div><h1>{say(locale, "Context Catalog", "コンテキストカタログ")}</h1></div>
       <a className="text-button ch-advanced" href="/?view=catalogue&tree=1" onClick={(event) => { event.preventDefault(); go("/?view=catalogue&tree=1"); }}><FolderTree size={15} />{say(locale, "Advanced: browse the raw catalogue tree", "詳細：カタログのツリーを閲覧")}</a>
     </header>
-    {state.status === "ready" ? <Overview summary={state.summary} mine={mine} register={register} locale={locale} go={go} family={family} setFamily={setFamily} query={query} setQuery={setQuery} project={project} setProject={setProject} />
+    {state.status === "ready" ? <Overview summary={state.summary} lastCast={casts.status === "ready" ? casts.value.coverage.last : null} mine={mine} register={register} locale={locale} go={go} family={family} setFamily={setFamily} query={query} setQuery={setQuery} project={project} setProject={setProject} />
       : state.status === "error" ? <div className="ch-notice ch-notice-error" role="alert"><div><strong>{say(locale, "The catalogue overview couldn't be loaded", "カタログの概要を読み込めませんでした")}</strong>
         <p>{say(locale, "Try again in a moment. Meanwhile you can browse the catalogue tree.", "少し待ってから再試行してください。その間もカタログのツリーは閲覧できます。")}</p>
         <p className="ch-error-code">{say(locale, "Error code", "エラーコード")}: <code>{state.code}</code></p></div>
@@ -96,8 +98,8 @@ export function CatalogueHome({ client, mine, locale, go }: { client: CatalogueC
   </section>;
 }
 
-function Overview({ summary, mine, register, locale, go, family, setFamily, query, setQuery, project, setProject }: {
-  summary: CatalogueSummary; mine?: MyDataClient; register: SourceRegister | null; locale: Locale; go: (url: string) => void;
+function Overview({ summary, lastCast, mine, register, locale, go, family, setFamily, query, setQuery, project, setProject }: {
+  summary: CatalogueSummary; lastCast: string | null; mine?: MyDataClient; register: SourceRegister | null; locale: Locale; go: (url: string) => void;
   family: Family | "all"; setFamily: (f: Family | "all") => void; query: string; setQuery: (q: string) => void; project: string | null; setProject: (p: string | null) => void;
 }) {
   const all = summary.datasets;
@@ -122,7 +124,8 @@ function Overview({ summary, mine, register, locale, go, family, setFamily, quer
     <CatalogueEntry locale={locale} go={go} />
     <div className="ch-visuals">
       <section className="ch-panel" aria-labelledby="ch-when"><h2 id="ch-when">{say(locale, "When the data was collected", "データを集めた時期")}</h2>
-        <Timeline summary={summary} locale={locale} active={family} onPick={(f) => { setFamily(f); setProject(null); }} /></section>
+        <Timeline summary={summary} locale={locale} active={family} onPick={(f) => { setFamily(f); setProject(null); }} />
+        <LaterCasts summary={summary} last={lastCast} locale={locale} go={go} /></section>
       <section className="ch-panel" aria-labelledby="ch-where"><h2 id="ch-where">{say(locale, "Where", "場所")}</h2>
         <CatalogueMap layers={layers} locale={locale} label={say(locale, "Map of where the catalogue data was collected", "カタログのデータを集めた場所の地図")} onPick={(key) => { setFamily("edna_metabarcoding"); setProject(key); setQuery(""); }} />
         <ul className="ch-legend">
@@ -181,6 +184,15 @@ export function Timeline({ summary, locale, active, onPick, only }: { summary: C
     <div className="ch-axis" aria-hidden="true"><span />{<div className="ch-axis-track">{years.map((year) => <span key={year} style={{ left: x(year) }}>{year % 2 === 0 || years.length < 8 ? year : ""}</span>)}</div>}</div>
     <Numbers title={say(locale, "Records per month", "月ごとの記録数")} locale={locale} {...monthTable(rows, locale)} />
   </div>;
+}
+
+/** The station pages and the chat use newer CTD files than the catalogue's own dataset: say so while theirs go on longer. */
+export function LaterCasts({ summary, last, locale, go }: { summary: CatalogueSummary; last: string | null; locale: Locale; go: (url: string) => void }) {
+  const end = groupSummary(summary, summary.datasets).find((g) => g.family === "ctd")?.period?.end;
+  if (!last || !end || last.slice(0, 7) <= end.slice(0, 7)) return null;
+  const pages = <a href={stationsUrl()} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); go(stationsUrl()); }}>{say(locale, "CTD stations", "CTD観測点")}</a>;
+  return <p className="ch-caption">{locale === "en" ? <>CTD: this catalogue’s dataset. {pages} and Ask OCEAN have casts up to {formatPoint(last, locale)}.</>
+    : <>CTD：このカタログのデータセットの期間です。{pages}と「OCEANに質問」には{formatPoint(last, locale)}までの観測があります。</>}</p>;
 }
 
 function TimelineRow({ row, locale, x, span, active, picked, onPick }: { row: FamilyGroup; locale: Locale; x: (v: number) => string; span: number; active: boolean; picked: boolean; onPick?: (family: Family) => void }) {
