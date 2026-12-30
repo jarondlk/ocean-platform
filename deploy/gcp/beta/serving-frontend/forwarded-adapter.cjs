@@ -4,6 +4,7 @@
 // accepted Next/auth code unchanged; remove only that redundant transport field.
 // Next reads a request's whole body before any route runs, so the limits on
 // bodies are here too.
+const crypto = require("node:crypto");
 const http = require("node:http");
 const context = process.env;
 // Each service may serve only its own addresses: the live site never answers as dev, and dev never as live.
@@ -46,10 +47,39 @@ function canonicalRequest(request) {
   return forwarded > 0 && Object.values(counts).every(count => count === 1);
 }
 
-const SESSION = /(?:^|;\s*)__Host-ocean-v1-session(?:\.\d+)?=[^;\s]/;
+const SESSION = "__Host-ocean-v1-session", CHUNK = /^__Host-ocean-v1-session(?:\.(\d+))?$/;
+// The key Auth.js derives for this cookie. The built host holds no copy of the library to load here; the tests compare the two.
+const sessionKey = context.V1_AUTH_SECRET
+  ? Buffer.from(crypto.hkdfSync("sha256", context.V1_AUTH_SECRET, SESSION, `Auth.js Generated Encryption Key (${SESSION})`, 64)) : null;
+
+/** The session cookie's value; Auth.js splits a long one into numbered parts. */
+function sessionToken(cookies = "") {
+  return cookies.split(";").map(pair => {
+    const at = pair.indexOf("="), name = CHUNK.exec(pair.slice(0, Math.max(at, 0)).trim());
+    return name && { part: Number(name[1] ?? 0), value: pair.slice(at + 1).trim() };
+  }).filter(chunk => chunk?.value).sort((a, b) => a.part - b.part).map(chunk => chunk.value).join("");
+}
+/** True for an unexpired session this host issued. It only widens the limits below: Next still decides who is signed in. */
+function verified(token) {
+  try {
+    const [header, wrapped, iv, data, tag, ...rest] = token.split(".");
+    const { alg, enc } = JSON.parse(Buffer.from(header, "base64url"));
+    if (!sessionKey || alg !== "dir" || enc !== "A256CBC-HS512" || wrapped !== "" || rest.length) return false;
+    const vector = Buffer.from(iv, "base64url"), sealed = Buffer.from(data, "base64url"), bits = Buffer.alloc(8);
+    bits.writeBigUInt64BE(BigInt(header.length * 8));
+    const expectedTag = crypto.createHmac("sha512", sessionKey.subarray(0, 32)).update(header).update(vector).update(sealed).update(bits).digest().subarray(0, 32);
+    const given = Buffer.from(tag, "base64url");
+    if (given.length !== 32 || !crypto.timingSafeEqual(given, expectedTag)) return false;
+    const cipher = crypto.createDecipheriv("aes-256-cbc", sessionKey.subarray(32), vector);
+    const { exp } = JSON.parse(Buffer.concat([cipher.update(sealed), cipher.final()]));
+    return typeof exp === "number" && exp > Date.now() / 1000 - 15; // the clock difference Auth.js allows
+  } catch { return false; }
+}
 /** The most bytes a request may send, and the time it has to arrive. lib/proxy.ts keeps the exact limit of each route. */
-function bodyLimits(path) {
-  if (path === "/login" || path.startsWith("/api/auth/")) return { signIn: true, bytes: 64 * 1024, milliseconds: 10_000 };
+function bodyLimits(path, token) {
+  const signIn = path === "/login" || path.startsWith("/api/auth/");
+  if (signIn) return { signIn, bytes: 64 * 1024, milliseconds: 10_000 };
+  if (!verified(token)) return { unverified: true, bytes: 64 * 1024, milliseconds: 10_000 };
   if (path === "/my-data/upload") return { bytes: 14 * 1024 * 1024, milliseconds: 65_000 };
   return { bytes: 1024 * 1024, milliseconds: 30_000 };
 }
@@ -64,8 +94,8 @@ function refuse(request, response, status, code, headers = {}) {
 
 /** False when the request has been answered here and must not reach Next. */
 function admitted(request, response) {
-  const limits = bodyLimits(request.url.split("?")[0]);
-  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !limits.signIn && !SESSION.test(request.headers.cookie ?? "")) {
+  const token = sessionToken(request.headers.cookie), limits = bodyLimits(request.url.split("?")[0], token);
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !limits.signIn && !token) {
     // A form on a page, such as "Sign out" after the session ended, goes to the sign-in page instead.
     const form = /^(?:multipart\/form-data|application\/x-www-form-urlencoded)\b/i.test(request.headers["content-type"] ?? "");
     if (request.headers["next-action"]) refuse(request, response, 401, "authentication_required", { "x-action-redirect": "/login;push" });
@@ -73,8 +103,10 @@ function admitted(request, response) {
     else refuse(request, response, 401, "authentication_required");
     return false;
   }
+  // Without a verified session the way on is to sign in, not to send less.
+  const tooLarge = () => limits.unverified ? refuse(request, response, 401, "authentication_required") : refuse(request, response, 413, "request_too_large");
   if (Number(request.headers["content-length"] ?? 0) > limits.bytes) {
-    refuse(request, response, 413, "request_too_large");
+    tooLarge();
     return false;
   }
   // A body sent without its length is counted as it arrives.
@@ -83,7 +115,7 @@ function admitted(request, response) {
   request.push = function (chunk, ...rest) {
     received += chunk?.length ?? 0;
     if (received <= limits.bytes) return Reflect.apply(push, this, [chunk, ...rest]);
-    refuse(request, response, 413, "request_too_large");
+    tooLarge();
     return false;
   };
   const timer = setTimeout(() => { if (!request.complete) refuse(request, response, 408, "request_deadline"); }, limits.milliseconds);
