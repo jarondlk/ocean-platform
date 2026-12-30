@@ -123,6 +123,7 @@ def own_questions(data: Data, own: str = "edna") -> list[Question]:
         out += cast_questions(data)
     if "logger" in KINDS[own]:
         out += logger_questions(data)
+    out += adding_questions()
     if {"edna", "ctd"} <= {*KINDS[own]}:  # with casts switched on there is a salinity of one's own, so this one no longer has a single right answer
         out = [q for q in out if not q.id.startswith("own-salinity-")]
     return out
@@ -204,6 +205,14 @@ def cast_questions(data: Data) -> list[Question]:
         *_ask("ctd-follow-up", "And what was the mean temperature of that cast?", "では、そのキャストの平均水温は何度でしたか？", [_number(19.25, "mean of cast A2 °C")], values,
               history=("Which of my own CTD casts went deepest?", "自分のCTDキャストのうち、最も深くまで測ったのはどれですか？")),
         *_ask("ctd-ph", "What was the pH in my own CTD casts?", "自分のCTDキャストのpHはいくつでしたか？", [], (), sources=(), answerable=False),
+    ]
+
+
+def adding_questions() -> list[Question]:
+    """How to add more, asked by someone whose own data the chat already uses."""
+    return [
+        *_ask("add-more", "How do I add another dataset of my own?", "自分のデータセットをもう1つ追加するにはどうすればいいですか？", [], (), ["My data|マイデータ"], sources=()),
+        *_ask("add-here", "Can I attach a CSV file with more of my data to this chat?", "このチャットに自分の別のデータのCSVファイルを添付できますか？", [], (), ["My data|マイデータ"], sources=()),
     ]
 
 

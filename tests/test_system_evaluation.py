@@ -403,3 +403,13 @@ def test_timing_table_from_the_committed_run():
     for lang in ("en", "ja"):
         start = timing.estimate(table, lang, 0)
         assert 2 < start["seconds"] < start["upper"] < 120
+
+
+def test_the_chat_is_told_how_to_add_data_as_the_page_says_it():
+    from assistant.agent import SYSTEM
+    from evaluation.system.wider import adding_data
+    line = next(line for line in SYSTEM.splitlines() if "My data" in line)
+    page = Path("frontend-v1/src/my-data-page.tsx").read_text()
+    assert all(name in line and name in page for name in ("マイデータ", "Ask OCEAN", "OCEANに質問")) and ".xlsx,.csv,.tsv" in page
+    assert "technically read it" in line and "technically read it" in page
+    assert all(any(name in line for name in m.split("|")) for q in adding_data() for m in q.gold["mentions"] if "only the owner" not in m)

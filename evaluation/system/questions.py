@@ -27,7 +27,7 @@ import pandas as pd
 
 from assistant.places import AREAS
 
-VERSION = "ocean-eval-questions-v3"
+VERSION = "ocean-eval-questions-v4"
 HELPERS = ("find_places", "explain_limits", "overview")
 # Areas with enough samples to ask about; Onagawa and Ishinomaki hold almost no eDNA samples.
 EDNA_AREAS = ("Hokkaido", "Mutsu Bay", "Sanriku coast", "Miyagi", "Shizugawa Bay", "Tokyo Bay",
