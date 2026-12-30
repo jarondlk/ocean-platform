@@ -74,6 +74,11 @@ See the [repository audit of Dec 3](../../../REPOSITORY_AUDIT_2026-12-03.md).
 | Remove legacy-only modules once the legacy site is retired | CLI | **Done Dec 3** ([PR #155](https://github.com/jarondlk/ocean-platform/pull/155)): the legacy frontend, `api/main.py` and every Python module that nothing in v1 imports (found by an import graph from the v1 entry points), their tests and the legacy deploy templates are gone; the legacy site builds from tag `v0.7.8-legacy`. Tests green |
 | Upgrade `google-genai` and `pandas` major versions on their own branch | CLI | **On hold** (owner, Dec 3). When resumed: evaluation run shows no regression |
 
+## To do
+
+1. You: create the alert for the site being down ([STATUS.md, Open items](../STATUS.md#open-items)).
+2. You and the lab: try one real temperature-logger, CTD and eDNA file in My data.
+
 ## Decisions needed from you
 
 1. Restart deployment receipts, or keep the current records?
