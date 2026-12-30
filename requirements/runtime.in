@@ -14,7 +14,7 @@ requests==2.34.2
 urllib3==2.8.1
 google-genai==2.34.0
 google-cloud-storage==3.18.2
-sqlalchemy==2.0.52
+sqlalchemy==2.1.10
 # SQLAlchemy requires greenlet on the Linux/x86_64 Cloud Build and Cloud Run
 # targets, but pip-compile omits that conditional dependency on Apple Silicon.
 greenlet==3.5.6
