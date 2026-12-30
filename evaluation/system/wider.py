@@ -1,6 +1,6 @@
 """Questions about what earlier corrections were about: periods that end in a bare year or month, satellite days
 outside the stored series, names OCEAN doesn't have or that are written otherwise, "except" and two places in one
-question, and follow-ups that need the answer before. Correct answers are computed as in ``questions``.
+question, follow-ups that need the answer before, and how to use data of one's own. Correct answers are computed as in ``questions``.
 
 A name OCEAN doesn't have counts as unanswerable: "not detected" or a zero would be wrong.
 """
@@ -139,5 +139,20 @@ def from_the_answer(data: Data) -> list[Question]:
     return out
 
 
+MY_DATA, ADMIN, CHAT = "My data|マイデータ", "administrator|管理者", "Ask OCEAN|OCEANに質問"
+
+
+def adding_data() -> list[Question]:
+    """About OCEAN itself, for someone who has no data of their own in the chat. The answers are what the My data pages say."""
+    return [
+        *_hard("add-how", "adding_data", "How do I upload my own data?", "自分のデータをアップロードするにはどうすればいいですか？", [], (), mentions_en=[MY_DATA, ADMIN, CHAT]),
+        *_hard("add-here", "adding_data", "Can I attach a CSV file with my CTD casts to this chat?", "このチャットに自分のCTD観測のCSVファイルを添付できますか？", [], (), mentions_en=[MY_DATA]),
+        *_hard("add-no-tab", "adding_data", "I want to add my eDNA samples, but I don't see My data in the menu. Why?", "環境DNAの試料を追加したいのですが、メニューに「マイデータ」がありません。なぜですか？",
+               [], (), mentions_en=["researcher|研究者", ADMIN]),
+        *_hard("add-not-seen", "adding_data", "I added my temperature logger file to OCEAN. Why can't you see it?", "水温ロガーのファイルをOCEANに追加したのに、なぜここで見られないのですか？", [], (), mentions_en=[CHAT, "allow|enable|permission|turn on|switch on|許可|有効"]),
+        *_hard("add-private", "adding_data", "If I add my own data to OCEAN, who can see it?", "自分のデータをOCEANに追加すると、誰が見られますか？", [], (), mentions_en=["only you|only the owner|only visible to you|private to you|所有者|本人|あなただけ|あなたのみ", "Google"]),
+    ]
+
+
 def wider_questions(data: Data) -> list[Question]:
-    return periods(data) + outside_series(data) + names(data) + places(data) + from_the_answer(data)
+    return periods(data) + outside_series(data) + names(data) + places(data) + from_the_answer(data) + adding_data()

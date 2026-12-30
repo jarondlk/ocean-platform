@@ -321,7 +321,7 @@ def test_every_own_question_can_be_answered_from_the_tools():
         tools.my_sst_summary(), tools.compare_my_samples_by_sst("Engraulis japonicus"),
         real.detection_frequency("Mugil cephalus", "Miyagi")])
     questions = survey.own_questions(Data(root))
-    assert len(questions) == 28 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
+    assert len(questions) == 32 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
     for q in questions:
         assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
     before_july = tools.my_samples(date_from="2024-05", date_to="2024-06")
@@ -339,7 +339,7 @@ def test_every_question_about_own_loggers_can_be_answered_from_the_tools():
     tools = survey.tools(real, "logger")
     pool = [tools.my_logger_temperature(), tools.my_logger_temperature(site="Mock Reef", date_from="2023-08", date_to="2023-08"),
             tools.my_logger_temperature(site="Mock Quay", date_from="2023-07", date_to="2023-07"), real.area_sst_series("Miyagi", "2023-08", "2023-08")]
-    questions = survey.own_questions(Data(root), "logger")
+    questions = [q for q in survey.own_questions(Data(root), "logger") if not q.id.startswith("own-add-")]
     assert len(questions) == 18 and all(set(q.tools) <= set(tools.functions) for q in questions)
     for q in questions:
         assert all(metrics.results_hold(metrics.numbers_in_results(pool), n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
@@ -362,7 +362,7 @@ def test_every_question_about_own_casts_can_be_answered_from_the_tools():
         "compare": [tools.my_ctd_profiles("temperature", **june), real.ctd_profiles(area="Onagawa", variable="temperature_c", **june)],
         "oxygen": [tools.my_ctd_profiles("oxygen", **june)], "ph": [tools.my_ctd_profiles("ph")],
         "period": [tools.my_ctd_profiles("temperature", date_from="2024-06", date_to="2024-07")], "follow": [tools.my_ctd_profiles("temperature", group_by="cast")]}
-    questions = survey.own_questions(data, "ctd")
+    questions = [q for q in survey.own_questions(data, "ctd") if not q.id.startswith("own-add-")]
     assert {q.id.replace("follow-up", "follow") for q in questions} == {f"own-ctd-{key}-{lang}" for key in looked_up for lang in ("en", "ja")}
     for q in questions:
         results = looked_up[q.id.split("-")[2]]
@@ -396,7 +396,7 @@ def test_a_run_can_ask_only_about_the_invented_casts(tmp_path, monkeypatch):
     out = tmp_path / "own.json"
     assert run.main(["--own", "ctd", "--only-own", "--no-judge", "--consistency", "0", "--out", str(out)]) == 0
     document = json.loads(out.read_text())
-    assert len(asked) == 18 and {own for own, _ in asked} == {"ctd"}
+    assert len(asked) == 22 and {own for own, _ in asked} == {"ctd"}
     assert document["run"]["questions"]["version"].endswith("+own-ctd-only") and document["run"]["limited"] is True
     with pytest.raises(SystemExit):
         run.main(["--only-own"])
