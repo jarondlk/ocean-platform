@@ -9,7 +9,7 @@ Retrieval
 Answer
 - execution_accuracy: every correct value (and name) is stated in the answer, within tolerance
   (Text-to-SQL execution accuracy, Spider/BIRD).
-- number_grounding: share of the answer's numbers found in the tool results; an ungrounded number
+- number_grounding: share of the answer's numbers found in the tool results or the question; an ungrounded number
   is a likely hallucination (faithfulness, RAGAS/FActScore style, checked without a model).
 - source_attribution: the answer's sources cover the data families it depends on, and nothing else.
 - language_match: the answer is in the language of the question.
@@ -86,7 +86,9 @@ def states_value(text: str, value: float, tolerance: float) -> bool:
 
 
 def mentions(text: str, name: str) -> bool:
-    return name.lower() in normalize(text).lower()
+    """Whether the text has this name, or one of several written as "a|b"."""
+    text = normalize(text).replace("*", "").lower()
+    return any(one in text for one in name.lower().split("|"))
 
 
 def results_hold(results_numbers: list[float], value: float, tolerance: float) -> bool:
@@ -125,6 +127,9 @@ def number_grounding(answer: str, results: list) -> tuple[int, int, list[str]]:
 
 
 def language_matches(question_lang: str, answer: str) -> bool:
+    # Tables of scientific names and sample IDs are in Latin letters in either language.
+    prose = _ID.sub(" ", "\n".join(line for line in answer.splitlines() if not line.lstrip().startswith("|")))
+    answer = prose if len(_KANA.findall(prose)) >= 10 else answer
     kana, latin = len(_KANA.findall(answer)), len(_LATIN.findall(answer))
     if question_lang == "ja":
         return kana >= 10 and kana >= 0.2 * (kana + latin)
@@ -228,7 +233,9 @@ def score(question: dict, outcome: dict) -> dict:
         s["values_found"] = values
     else:
         s["execution_accuracy"] = None
-    ok, checked, missing = number_grounding(answer, outcome.get("tool_results") or [])
+    # A number repeated from the question ("years with at least 20 samples") is not one the answer made up.
+    asked = [question.get("text") or "", *(question.get("history") or [])]
+    ok, checked, missing = number_grounding(answer, [*(outcome.get("tool_results") or []), asked])
     s["number_grounding"] = (ok / checked) if checked else None
     s["numbers_checked"], s["ungrounded_numbers"] = checked, missing
     expected_sources = set(question["sources"])

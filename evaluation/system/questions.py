@@ -7,13 +7,13 @@ shared on purpose. Every question is asked in English and in Japanese.
 
 Each question names:
 - ``gold.numbers``: values the answer must state ({"value", "tolerance", "label"});
-- ``gold.mentions``: names the answer must contain;
+- ``gold.mentions``: names the answer must contain ("a|b": either of them);
 - ``gold.answerable``: False when the honest answer is that the data cannot answer it;
 - ``tools``: tools any one of which retrieves what is needed (empty when none applies);
 - ``args``: arguments a correct retrieval must use (place, year, month, taxon, sample);
 - ``sources``: data source families the answer depends on (edna, sst, ctd);
 - ``difficulty``: "core" (one lookup) or "hard" (comparisons, two-step questions, follow-ups,
-  filtered measurements and misleading questions);
+  filtered measurements, misleading questions and those of ``wider``);
 - ``history``: earlier user turns asked first in the same conversation (follow-up questions).
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ import pandas as pd
 
 from assistant.places import AREAS
 
-VERSION = "ocean-eval-questions-v2"
+VERSION = "ocean-eval-questions-v4"
 HELPERS = ("find_places", "explain_limits", "overview")
 # Areas with enough samples to ask about; Onagawa and Ishinomaki hold almost no eDNA samples.
 EDNA_AREAS = ("Hokkaido", "Mutsu Bay", "Sanriku coast", "Miyagi", "Shizugawa Bay", "Tokyo Bay",
@@ -248,8 +248,9 @@ def build(root: Path, difficulty: str = "all") -> tuple[list[Question], dict]:
     questions = (inventory(data) + place_counts(data) + place_years(data) + taxon_frequency(data) + top_taxon(data)
                  + sst_means(data) + ctd(data) + sample_taxa(data) + unanswerable())
     from evaluation.system.hard import hard_questions
+    from evaluation.system.wider import wider_questions
 
-    questions += hard_questions(data)
+    questions += hard_questions(data) + wider_questions(data)
     if difficulty != "all":
         questions = [q for q in questions if q.difficulty == difficulty]
     ids = [q.id for q in questions]

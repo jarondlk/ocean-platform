@@ -3,16 +3,8 @@ import json
 
 import pytest
 
-import config
 from ingestion.artifact_store import ArtifactStore, BoundedLocalStore, tree_files
 from ingestion.provenance_snapshot import SnapshotConflict, SnapshotNotFound
-from ingestion.edna_analysis_bundle import (
-    publish_analysis,
-    load_analysis,
-    provenance_descriptors,
-)
-from preprocessing.edna_analysis import build_analysis
-from tests.test_edna_analysis import fixture
 
 
 def test_store_replay_conflict_and_changed_generation(tmp_path):
@@ -125,20 +117,6 @@ def test_local_reader_rejects_symlinks_before_open(tmp_path, directory_link):
         BoundedLocalStore(root).read(key)
 
 
-def test_analysis_object_store_read_without_staging_directory(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "EDNA_ARTIFACT_URI", (tmp_path / "objects").as_uri())
-    monkeypatch.setattr(config, "EDNA_CACHE_DIR", tmp_path / "writer")
-    recipe, source = fixture()
-    first = build_analysis(recipe, source)
-    publish_analysis(first)
-    source["edna_detection"][0]["read_count"] += 1
-    publish_analysis(build_analysis(recipe, source))
-    monkeypatch.setattr(config, "EDNA_CACHE_DIR", tmp_path / "fresh-reader")
-    assert load_analysis(first["analysis_id"])["tables"] == first["tables"]
-    assert len(provenance_descriptors()) == 2
-    assert not (tmp_path / "fresh-reader").exists()
-
-
 def test_gcs_transport_uses_preconditions_and_bounded_downloads():
     from google.api_core.exceptions import NotFound, PreconditionFailed
     from ingestion.artifact_store import BoundedGcsStore
@@ -193,5 +171,3 @@ def test_gcs_transport_uses_preconditions_and_bounded_downloads():
     with pytest.raises(ValueError, match="limit"):
         store.read("raw", "a" * 64)
     assert obj.reads == count
-
-

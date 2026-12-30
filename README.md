@@ -122,7 +122,9 @@ npm --prefix frontend-v1/hosting test
 
 The full Python suite takes about 3 minutes. Tests that need PostgreSQL skip
 when no database is available. The evaluation set (`python -m
-evaluation.system.run`) makes billable model calls, so run it on purpose.
+evaluation.system.run`) makes billable model calls, so run it on purpose. After
+a change that can reach the chat, `python -m evaluation.system.check` asks about
+60 questions of every kind in about two minutes and prints each wrong answer.
 
 ## Repository map
 

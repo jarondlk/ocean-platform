@@ -46,6 +46,11 @@ def test_unknown_experiment_actions_never_inherit_a_permission_or_rate_policy(su
     assert policy_for_request('POST', path) is None
 
 
+@pytest.mark.parametrize('path', ['/research-registry-reviews', '/research-registry-reviews/id/decision'])
+def test_registry_reviews_need_the_classification_permission(path):
+    assert route_permission('POST', path) == 'classification:decide'
+
+
 def test_experiments_reuse_roles_without_expanding_existing_permission_epochs():
     assert 'data:read' not in ROLE_PERMISSIONS['viewer']
     assert all({'chat:use', 'data:read', 'data:export'} <= ROLE_PERMISSIONS[role] for role in ('researcher', 'admin'))

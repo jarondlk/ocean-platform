@@ -72,7 +72,7 @@ def test_a_japanese_logger_file_is_read_in_every_usual_encoding(encoding):
 
 
 @pytest.mark.parametrize("rows, code", [
-    (",,,m,degC,PSU\nC,S,2024-06-01,1,16,33\n", "bad_number"),  # a second header line with the units
+    (",,2024-06-01,m,degC,PSU\nC,S,2024-06-01,1,16,33\n", "bad_number"),  # a line of units holds nothing else
     ("C,S,2024-06-01,-999,16,33\n", "negative_depth"),
     ("C,S,2024-06-01,1,inf,33\n", "bad_number"),
     ("C,S,2024-06-01 8:10 PM,1,16,33\n", "bad_date"),

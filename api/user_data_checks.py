@@ -17,7 +17,7 @@ from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MAX_TEXT, MEASUREMENTS, NINES, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 10  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, rows without a depth, 10: "1_5" is no number, and more names of a logger's site
+RULES = 11  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, rows without a depth, 10: "1_5" is no number, and more names of a logger's site, 11: columns that are no species, Sea-Bird's names, lines of units, depths just above the surface, days in the offset of the times, and clearer remarks on loggers
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
 LEVELS = ("error", "warning", "note")
@@ -130,6 +130,26 @@ def parse_time(text: str, zone: str | None):
         return None, "bad_date"
 
 
+def zone_name(minutes: int) -> str:
+    return "UTC" if not minutes else f"UTC{'-' if minutes < 0 else '+'}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
+_OFFSET = re.compile(r":\d{2}(?:\.\d+)?\s*(?:Z|([+-])(\d{2}):?(\d{2}))$", re.I)
+
+
+def own_zone(text: str) -> int | None:
+    """The time zone a time states itself, in minutes ahead of UTC."""
+    found = _OFFSET.search(text if text.isascii() else western(text))
+    return found and (0 if not found[1] else (int(found[2]) * 60 + int(found[3])) * (-1 if found[1] == "-" else 1))
+
+
+def _say_own_zones(times, zone, file, report):
+    """Point out that times stating their own zone were read in it, where the person chose none."""
+    stated = set() if zone in TIME_ZONES else {own for when in times if (own := own_zone(when)) is not None}
+    if stated:
+        report.add("zone_in_times", file, level="note", to=", ".join(map(zone_name, sorted(stated)[:5])) + (", …" if len(stated) > 5 else ""))
+
+
 def _required(report, file, row, record):
     good = True
     for name in REQUIRED[file]:
@@ -180,7 +200,7 @@ def _list_sites(sites, points, lines, file, report):
 
 def _samples(table, zone, report, now):
     known, first, last, sites, controls, placed, points, lines = {}, None, None, {}, 0, 0, {}, {}
-    timed, untimed = False, []
+    timed, untimed, read = False, [], set()
     for row, record in table:
         file, identifier = "samples", record.get("sample_id", "")
         good = _required(report, file, row, record)
@@ -197,6 +217,7 @@ def _samples(table, zone, report, now):
                 report.add("future_date", file, column="collected_at", row=row, value=when)
             else:
                 first, last = min(first or time, time), max(last or time, time)
+                read.add(when)
                 if re.search(r"\d[T ]\s*\d|[:：時]", when):
                     timed = True
                 else:
@@ -225,6 +246,7 @@ def _samples(table, zone, report, now):
             report.add("maybe_control", file, level="warning", row=row, value=identifier)
         if good:
             sites[record["site"]] = sites.get(record["site"], 0) + (flag not in TRUE)
+    _say_own_zones(read, zone, "samples", report)
     for row, when in untimed if timed else []:
         report.add("read_as_midday", "samples", level="note", row=row, value=when)
     report.summary.update(samples=len(known), sites=len(sites), controls=controls, with_coordinates=placed,
@@ -263,13 +285,29 @@ def _detections(table, samples, report):
             report.add("no_empty_samples", "samples", level="warning")
 
 
-def written_day(time: datetime, zone: str | None) -> str:
-    """The day of a cast in the time zone the person chose, so that a morning cast in Japan keeps its date."""
-    return (time + TIME_ZONES.get(zone, timedelta(0))).date().isoformat()
+def written_day(time: datetime, zone: str | None, when: str) -> str:
+    """The day of a cast in the time zone the person chose or else the one its time states, so that a morning cast in Japan keeps its date. `when`: the time as written."""
+    return (time + (TIME_ZONES[zone] if zone in TIME_ZONES else timedelta(minutes=own_zone(when) or 0))).date().isoformat()
+
+
+CLOSE = timedelta(minutes=30)  # between the last reading before midnight and the first after it, of what may be one cast
+
+
+def _over_midnight(casts, report):
+    """Point out casts made from station and day that may be one cast that passed midnight."""
+    stations: dict[str, list] = {}
+    for name, cast in casts.items():
+        if cast["first"]:
+            stations.setdefault(cast["station"], []).append((cast["first"], cast["last"], name, cast["row"]))
+    for found in stations.values():
+        found.sort()
+        for (_, end, before, _), (start, _, after, row) in zip(found, found[1:]):
+            if timedelta(0) <= start - end <= CLOSE:
+                report.add("cast_over_midnight", "profiles", level="warning", row=row, value=f"{before}, {after}")
 
 
 def _profiles(table, stated, zone, units, report, now):
-    file, casts, stations, points, lines, times = "profiles", {}, {}, {}, {}, {}
+    file, casts, stations, points, lines, times, days = "profiles", {}, {}, {}, {}, {}, set()
     measured = {name: stated[name][1] if stated[name][1] is not None else units.get(name) for name in MEASUREMENTS if name in stated}
     counts, impossible, marks, deepest = dict.fromkeys(measured, 0), dict.fromkeys(measured, 0), dict.fromkeys(measured, 0), None
     for name, unit in measured.items():
@@ -281,6 +319,8 @@ def _profiles(table, stated, zone, units, report, now):
         cast, station, when = record["cast_id"], record["station"], record["date"]
         if when and when not in times:
             times[when] = parse_time(when, zone)
+            if times[when][0] and times[when][0] <= now + timedelta(days=1):
+                days.add(written_day(times[when][0], zone, when))
         time, why = times.get(when, (None, None))
         if why:
             report.add(why, file, column="date", row=row, value=when)
@@ -315,7 +355,7 @@ def _profiles(table, stated, zone, units, report, now):
         spot = _coordinates(record, file, row, report)
         if not cast or not station:
             continue
-        known = casts.setdefault(cast, {"station": station, "first": time, "last": time, "depths": set(), "placed": False})
+        known = casts.setdefault(cast, {"station": station, "first": time, "last": time, "depths": set(), "placed": False, "row": row})
         if known["station"] != station:
             report.add("cast_two_stations", file, column="cast_id", row=row, value=f"{cast}: {known['station']}, {station}")
         if time:
@@ -324,6 +364,7 @@ def _profiles(table, stated, zone, units, report, now):
             if known["last"] - known["first"] >= timedelta(days=1):
                 report.add("cast_two_dates", file, column="cast_id", row=row, value=f"{cast}: {when}")
         if depth is not None:
+            depth = _number(record.get("depth_written", "")) or depth  # two depths read as 0 are not one repeated
             if depth in known["depths"]:
                 report.add("duplicate_depth", file, level="warning", row=row, value=f"{cast}: {record['depth_m']}")
             known["depths"].add(depth)
@@ -339,7 +380,9 @@ def _profiles(table, stated, zone, units, report, now):
     for name, count in counts.items():
         if not count and name != "depth_m":
             report.add("empty_column", file, level="warning", column=stated[name][0])
-    days = [written_day(time, zone) for cast in casts.values() for time in (cast["first"], cast["last"]) if time]
+    _say_own_zones([when for when, (time, _) in times.items() if time], zone, file, report)
+    if any(code == "made_column" and column == "cast_id" for code, _, column in report.problems):
+        _over_midnight(casts, report)
     report.summary.update(casts=len(casts), stations=len({cast["station"] for cast in casts.values()}), depths=len(table), max_depth=deepest,
         with_coordinates=sum(bool(cast["placed"]) for cast in casts.values()), first=min(days, default=None), last=max(days, default=None),
         measurements=[{"name": name, "column": stated[name][0][:60], "unit": unit, "values": counts[name], "stated": stated[name][1] is not None,

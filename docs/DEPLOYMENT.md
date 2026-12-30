@@ -147,7 +147,7 @@ CORS_ORIGINS=https://rag.example.org
 POSTGRES_USER=ocean
 POSTGRES_PASSWORD=<random database password>
 POSTGRES_DB=ocean_platform
-DATABASE_URL=postgresql://ocean:<url-encoded-password>@postgres:5432/ocean_platform
+DATABASE_URL=postgresql+psycopg2://ocean:<url-encoded-password>@postgres:5432/ocean_platform
 OLLAMA_BASE_URL=http://<private-ollama-host>:11434
 ```
 
