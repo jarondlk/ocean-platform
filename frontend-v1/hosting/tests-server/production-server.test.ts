@@ -9,7 +9,7 @@ import { jwtVerify } from "jose";
 import { ACCOUNT, ENV, IDENTITY, SETTINGS } from "../tests/fixtures.ts";
 import { SESSION_COOKIE } from "../lib/auth-config.ts";
 
-test("built Next host performs guarded login, encrypted session, private proxy, revocation and logout over actual HTTP", { timeout: 90000 }, async () => {
+test("built Next host performs guarded login, encrypted session, private proxy, revocation and logout over actual HTTP", { timeout: 150000 }, async () => {
   let account: "active" | "suspended" | "unchecked" = "active", meCalls = 0, runtimeCalls = 0, submissionCalls = 0;
   const backend = createServer(async (req, res) => {
     try {
@@ -30,6 +30,14 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
       else if (req.url === "/my-data/upload") {
         let bytes = 0; for await (const chunk of req) bytes += (chunk as Buffer).length;
         res.end(JSON.stringify({ bytes }));
+      }
+      else if (req.url === "/research/assistant/chats/save" || req.url === "/research/assistant/chat") {
+        let bytes = 0; for await (const chunk of req) bytes += (chunk as Buffer).length;
+        if (req.url.endsWith("/chat")) {
+          res.setHeader("Content-Type", "application/x-ndjson"); res.write(JSON.stringify({ type: "text", delta: String(bytes) }) + "\n");
+          await new Promise(resolve => setTimeout(resolve, 12_000)); // an answer takes longer than an unverified request may
+          res.end(JSON.stringify({ type: "done" }) + "\n");
+        } else res.end(JSON.stringify({ bytes }));
       }
       else { res.statusCode = 404; res.end("{}"); }
     } catch { res.statusCode = 401; res.end("{}"); }
@@ -86,6 +94,18 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     const outgoing = httpRequest(local + path, { method: "POST", agent: false, headers: { Host: "beta.oceaninfobio.com", Origin: SETTINGS.origin, "Content-Length": "1000", ...headers } },
       incoming => { incoming.resume(); resolve({ status: incoming.statusCode, seconds: (Date.now() - started) / 1000 }); });
     outgoing.on("error", reject); outgoing.write("x");
+  });
+  /** Sends a whole body evenly over some seconds, as a slow line does. */
+  const slowly = (path: string, cookie: string, bytes: number, seconds: number) => new Promise<{ status?: number; text: string }>((resolve, reject) => {
+    const outgoing = httpRequest(local + path, { method: "POST", agent: false, headers: { Host: "beta.oceaninfobio.com", Origin: SETTINGS.origin, "Content-Type": "application/json", "X-Forwarded-Proto": "https", "X-Forwarded-Port": "443", "Content-Length": String(bytes), Cookie: cookie } }, incoming => {
+      let text = ""; incoming.on("data", chunk => { text += chunk; }); incoming.on("error", reject); incoming.on("end", () => resolve({ status: incoming.statusCode, text }));
+    });
+    outgoing.on("error", reject);
+    let sent = 0, step = 0; const steps = seconds * 4;
+    const timer = setInterval(() => {
+      const until = Math.floor(bytes * ++step / steps); outgoing.write("x".repeat(until - sent)); sent = until;
+      if (step === steps) { clearInterval(timer); outgoing.end(); }
+    }, 250);
   });
   try {
     await ready;
@@ -167,6 +187,29 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     assert.match(await missing.text(), /Page not found/);
     account = "active";
     assert.equal((await call("/v1/runtime", { headers: sessionHeaders })).status, 200); assert.equal(runtimeCalls, 2);
+
+    // The host renews a session by sending it again; that cookie, one in several parts, and the first one all keep the full allowance.
+    const renewed = (await call("/api/auth/session", { headers: sessionHeaders })).headers.getSetCookie().find(c => c.startsWith(SESSION_COOKIE + "="))!.split(";")[0];
+    assert.notEqual(renewed, sessionHeaders.Cookie);
+    const long = await encode({ token: { sub: IDENTITY.subject, v1Identity: IDENTITY, filler: "y".repeat(5000) }, secret: SETTINGS.authSecret, salt: SESSION_COOKIE, maxAge: 3600 });
+    const inParts = `${SESSION_COOKIE}.1=${long.slice(3900)}; ${SESSION_COOKIE}.0=${long.slice(0, 3900)}`;
+    assert.deepEqual((await (await call("/api/auth/session", { headers: { Cookie: inParts } })).json()).v1Identity, IDENTITY);
+    const madeUp = SESSION_COOKIE + "=x";
+    const ended = SESSION_COOKIE + "=" + await encode({ token: { sub: IDENTITY.subject, v1Identity: IDENTITY }, secret: SETTINGS.authSecret, salt: SESSION_COOKIE, maxAge: -60 });
+    const [file, fileInParts, saved, question, ...held] = await Promise.all([
+      slowly("/my-data/upload", renewed, 13_985_109, 20), slowly("/my-data/upload", inParts, 13_985_109, 20),
+      slowly("/research/assistant/chats/save", renewed, 899_999, 12), slowly("/research/assistant/chat", renewed, 390_000, 12),
+      ...[madeUp, ended].flatMap(cookie => ["/my-data/upload", "/research/assistant/chat"].map(path => unfinished(path, { "Content-Type": "application/json", Cookie: cookie }))),
+    ]);
+    for (const [answer, bytes] of [[file, 13_985_109], [fileInParts, 13_985_109], [saved, 899_999]] as const) assert.deepEqual([answer.status, JSON.parse(answer.text)], [200, { bytes }]);
+    assert.equal(question.status, 200); assert.deepEqual(question.text.trim().split("\n").map(line => JSON.parse(line)), [{ type: "text", delta: "390000" }, { type: "done" }]);
+    for (const answer of held) { assert.equal(answer.status, 408); assert(answer.seconds > 9 && answer.seconds < 15, String(answer.seconds)); }
+    // Signing out after the session ended leads to the sign-in page, with the old cookie or without one.
+    for (const cookie of [ended, "other=1"]) {
+      const gone = await call("/", { method: "POST", headers: { Cookie: cookie, Origin: SETTINGS.origin, "Content-Type": logoutAction.contentType }, body: logoutAction.body });
+      assert.equal(gone.status, 303); assert.equal(new URL(gone.headers.get("location")!, SETTINGS.origin).pathname, "/login");
+    }
+    assert.equal((await call("/research/assistant/chat", { method: "POST", headers: { Cookie: ended, Origin: SETTINGS.origin, "Content-Type": "application/json" }, body: "{}" })).status, 401);
 
     const early = await unfinished("/my-data/upload", { "Content-Type": "application/json" });
     assert.equal(early.status, 401); assert(early.seconds < 2);

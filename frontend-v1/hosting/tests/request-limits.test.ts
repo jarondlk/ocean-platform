@@ -4,11 +4,16 @@ import { createServer, request as httpRequest, type ClientRequest, type Incoming
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import test, { after, before, mock } from "node:test";
+import { encode } from "next-auth/jwt";
+import { SESSION_COOKIE } from "../lib/auth-config.ts";
+import { IDENTITY, SETTINGS } from "./fixtures.ts";
 
-Object.assign(process.env, { K_SERVICE: "ocean-v1-beta-serving", DEPLOYMENT_ENV: "production", AUTH_MODE: "required", V1_PUBLIC_ORIGIN: "https://oceaninfobio.com" });
+Object.assign(process.env, { K_SERVICE: "ocean-v1-beta-serving", DEPLOYMENT_ENV: "production", AUTH_MODE: "required", V1_PUBLIC_ORIGIN: "https://oceaninfobio.com", V1_AUTH_SECRET: SETTINGS.authSecret });
 createRequire(import.meta.url)("../../../deploy/gcp/beta/serving-frontend/forwarded-adapter.cjs");
 
-const COOKIE = "other=1; __Host-ocean-v1-session.0=abc";
+/** A session cookie as the sign-in library makes it. */
+const session = (options: Partial<Parameters<typeof encode>[0]> = {}) => encode({ token: { sub: IDENTITY.subject, v1Identity: IDENTITY }, secret: SETTINGS.authSecret, salt: SESSION_COOKIE, maxAge: 3600, ...options });
+const TOKEN = await session(), COOKIE = `other=1; ${SESSION_COOKIE}=${TOKEN}`, UNKNOWN = `${SESSION_COOKIE}=x`;
 let reached = 0, port = 0;
 // Reads the whole body first, as Next does, then answers with its size.
 const server = createServer(async (req, res) => {
@@ -62,12 +67,30 @@ test("a body over the limit is refused, with or without a stated length", async 
   }
 });
 
-test("a body must arrive in time: 10 seconds for sign-in, 65 for a file, 30 for the rest", async () => {
+test("the larger allowance is for sessions this site issued", async () => {
+  const send = async (cookie: string) => { const req = open("/my-data/upload", { Cookie: cookie }); req.end("x".repeat(100_000)); return (await answer(req)).status; };
+  const long = await session({ token: { v1Identity: IDENTITY, filler: "y".repeat(40_000 / 4) } });
+  const parts = Array.from({ length: Math.ceil(long.length / 1000) }, (_, i) => `${SESSION_COOKIE}.${i}=${long.slice(i * 1000, i * 1000 + 1000)}`);
+  assert(parts.length > 10); // so that .10 must come after .9, whatever order the browser sends
+  for (const cookie of [COOKIE, parts.join("; "), [...parts].reverse().join(";"), `${SESSION_COOKIE}=${await session({ maxAge: -5 })}`]) assert.equal(await send(cookie), 200);
+  const cut = TOKEN.split("."), changed = (part: number) => cut.map((text, i) => i === part ? (text[0] === "A" ? "B" : "A") + text.slice(1) : text).join(".");
+  const refused = { "made up": "x", "header changed": changed(0), "vector changed": changed(2), "content changed": changed(3), "seal changed": changed(4), "no seal": cut.slice(0, 4).join(".") + ".",
+    "a part more": TOKEN + ".x", ended: await session({ maxAge: -60 }), "another secret": await session({ secret: "c".repeat(64) }), "another cookie's": await session({ salt: "__Host-ocean-v1-state" }) };
+  for (const [name, token] of Object.entries(refused)) assert.equal(await send(`${SESSION_COOKIE}=${token}`), 413, name);
+  assert.equal(await send(parts.slice(1).join("; ")), 413);
+});
+
+test("a small request with a session that can't be verified still reaches the site, which decides", async () => {
+  const req = open("/research/assistant/chat", { Cookie: UNKNOWN }); req.end("x".repeat(60_000));
+  assert.equal((await answer(req)).text, "60000");
+});
+
+test("a body must arrive in time: 65 seconds for a file, 30 for the rest, 10 for sign-in or without a verified session", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    for (const [path, milliseconds] of [["/login", 10_000], ["/catalogue/list", 30_000], ["/my-data/upload", 65_000]] as const) {
+    for (const [path, milliseconds, cookie] of [["/login", 10_000, COOKIE], ["/catalogue/list", 30_000, COOKIE], ["/my-data/upload", 65_000, COOKIE], ["/catalogue/list", 10_000, UNKNOWN], ["/my-data/upload", 10_000, UNKNOWN]] as const) {
       reached = 0; let answered = false;
-      const req = unfinished(path, { Cookie: COOKIE }), late = answer(req).finally(() => { answered = true; });
+      const req = unfinished(path, { Cookie: cookie }), late = answer(req).finally(() => { answered = true; });
       while (!reached) await new Promise(resolve => setImmediate(resolve));
       mock.timers.tick(milliseconds - 1);
       for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve));

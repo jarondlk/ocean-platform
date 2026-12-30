@@ -46,8 +46,22 @@ test("bold-italic species names render without stray markers", () => {
   assert.doesNotMatch(out, /\*/);
 });
 test("links open only http(s) addresses", () => {
-  assert.match(html("[ANEMONE](https://db.anemone.bio/)"), /<a href="https:\/\/db.anemone.bio\/" target="_blank" rel="noreferrer noopener">ANEMONE<\/a>/);
+  assert.match(html("[ANEMONE](https://db.anemone.bio/)"), /<a href="https:\/\/db.anemone.bio\/" target="_blank" rel="noreferrer noopener">ANEMONE<small> \(db.anemone.bio\)<\/small><\/a>/);
   assert.doesNotMatch(html("[x](javascript:alert(1))"), /<a /);
+});
+test("a link says which site it leads to, unless its label does", () => {
+  const { linkSite } = markdown;
+  for (const label of ["https://db.anemone.bio/", "db.anemone.bio", "HTTPS://DB.anemone.bio/a?b", "www.db.anemone.bio"]) assert.equal(linkSite(label, "https://db.anemone.bio/x"), null, label);
+  assert.equal(linkSite("https://db.anemone.bio/", "https://example.org/"), "example.org");
+  assert.equal(linkSite("example.org.example.net", "https://example.org/"), "example.org");
+  assert.equal(linkSite("db.anemone.bio", "https://db.anemone.bio@example.org/"), "example.org");
+  assert.equal(linkSite("例え", "https://例え.jp/"), "xn--r8jz45g.jp");
+  assert.equal(linkSite("broken", "https://%%%/"), "https://%%%/");
+});
+test("arrow keys go through the marks of a map and stop at its ends", () => {
+  const { markAfter } = load("catalogue-map.tsx");
+  assert.deepEqual(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End", "Tab", "a"].map(key => markAfter(key, 1, 5)), [2, 2, 0, 0, 0, 4, null, null]);
+  assert.equal(markAfter("ArrowLeft", 0, 5), 0); assert.equal(markAfter("ArrowRight", 4, 5), 4);
 });
 test("stream reader splits events across chunk boundaries", async () => {
   const parts = ['{"type":"tool","name":"overview"}\n{"type":"te', 'xt","delta":"日本"}\n', '{"type":"done"}'];
