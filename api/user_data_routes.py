@@ -7,7 +7,7 @@ dataset id is simply "not found". Nothing here is cached between requests.
 - /my-data/list     {}                                  -> {"datasets", "usage", "limits"}
 - /my-data/create   {"name", "kind"}                    -> {"dataset"}   (a draft)
 - /my-data/upload   {"id", "role", "filename", "content", "replace"?} -> {"dataset"} (content is base64)
-- /my-data/replace  {"id", "action", "time_zone"?, "units"?, "columns"?} -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's)
+- /my-data/replace  {"id", "action", "time_zone"?, "units"?, "columns"?} -> {"dataset"}   (check, use or cancel the files waiting to replace a saved dataset's; what isn't sent stays)
 - /my-data/get      {"id"}                              -> {"dataset"}
 - /my-data/update   {"id", "name"?, "status"?, "details"?, "names"?, "chat"?, "units"?, "columns"?} -> {"dataset"}
 - /my-data/download {"id", "role"}                      -> {"filename", "content"}
@@ -32,6 +32,7 @@ time zone they change how a file is read, so a saved dataset's change only with 
 "columns": which of the person's columns holds what, where OCEAN doesn't recognise it or reads it wrongly:
 {file: {template column: their column, "" for none, or null for what OCEAN recognises}}. Kept as the units are.
 Beside those columns, "sheet" is the name of the sheet to read in an Excel file where several have something in them.
+Beside them, "not:" and the name of a column that was read as a species, with "", says that it is none.
 For a logger's file without a column for the site, its "site" is "=" and the name the person gave for the whole file.
 Another sheet is another table: the columns and units chosen for the one before are dropped.
 
@@ -81,7 +82,7 @@ from api import user_data_anemone as anemone
 from api import user_data_satellite as satellite
 from api.user_data_casts import MAX_CASTS, cast_list, profile
 from api.user_data_checks import RULES, KINDS, MAX_NAMES, check
-from api.user_data_layouts import CHOICES, DATE_ORDER, MAX_CHOICE, MEASUREMENTS, REQUIRED, SHEET, choosable, is_made
+from api.user_data_layouts import CHOICES, DATE_ORDER, LEFT_OUT, MAX_CHOICE, MAX_LEFT_OUT, MEASUREMENTS, REQUIRED, SHEET, choosable, is_made
 from api.user_data_loggers import MAX_DAYS, UNITS as LOGGER_UNITS, beside, has_site, overview, read as read_loggers, zone_name
 from api.user_data_names import KnownNames
 from api.user_data_sites import site_page, taxon_in
@@ -156,7 +157,11 @@ def _known_units(units):
 
 
 def _known_columns(columns):
-    for file, chosen in (columns or {}).items():
+    for file, every in (columns or {}).items():
+        left = [target for target in every if file == "detections" and target.startswith(LEFT_OUT)]
+        if any(every[target] or not 0 < len(target) - len(LEFT_OUT) <= MAX_CHOICE for target in left):
+            raise ValueError("Unknown column")
+        chosen = {target: name for target, name in every.items() if target not in left}
         used = [name for target, name in chosen.items() if name and target != SHEET]
         if (file not in REQUIRED or any(target != SHEET and target not in choosable(file) for target in chosen) or any(len(name or "") > MAX_CHOICE for name in chosen.values())
                 or len(set(used)) < len(used) or chosen.get(SHEET) == "" or chosen.get(DATE_ORDER) is not None and not is_made(file, DATE_ORDER, chosen[DATE_ORDER])):
@@ -219,6 +224,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
+TOO_MANY_COLUMNS = (422, "too_many_choices", "Too many columns were left out")
 FILES_CHANGED = (409, "files_changed", "These files were changed after this check")
 NOT_FOUND = (404, "not_found", "This dataset does not exist")
 
@@ -434,6 +440,11 @@ def _with_columns(choices, change) -> dict:
     return {file: chosen for file, chosen in kept.items() if chosen}
 
 
+def _too_many_left_out(choices) -> bool:
+    """Whether the columns said to be no species take more room than the details have for them."""
+    return sum(len(target) for target in (choices or {}).get("detections", {}) if target.startswith(LEFT_OUT)) > MAX_LEFT_OUT
+
+
 def _same_sheets(before, after) -> bool:
     one, other = [{file: chosen[SHEET] for file, chosen in (choices or {}).items() if SHEET in chosen} for choices in (before, after)]
     return one == other
@@ -612,9 +623,9 @@ def _use(session, row, waiting):
     details.pop(WAITING_CHOICES, None)
     details.pop(CHOICES, None)
     # A choice of a sheet or column the new file doesn't have was pointed out in the check, and has no use from here on.
-    listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items()}
+    listed = {file: columns["names"] for file, columns in waiting["checked"]["columns"].items() if columns["names"]}
     sheets = {file: sheets["names"] for file, sheets in waiting["checked"]["sheets"].items()}
-    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else not name or is_made(file, target, name) or file not in listed or name in listed[file])}
+    choices = {file: {target: name for target, name in chosen.items() if (name in sheets.get(file, ()) if target == SHEET else file not in listed or target.removeprefix(LEFT_OUT) in listed[file] if target.startswith(LEFT_OUT) else not name or is_made(file, target, name) or file not in listed or name in listed[file])}
                for file, chosen in waiting["columns"].items()}
     if choices := {file: chosen for file, chosen in choices.items() if chosen}:
         details[CHOICES] = choices
@@ -649,21 +660,23 @@ async def replace_files(request: Request):
             _use(session, row, waiting)
             return _answer(session, row, user_id)
         details = json.loads(row.details_json)
-        details.pop(WAITING_ZONE, None)
         if body.action == "check":
-            details[WAITING_ZONE] = body.time_zone
+            if "time_zone" in body.model_fields_set:  # a tab that changes a unit or a column says nothing about the zone
+                details[WAITING_ZONE] = body.time_zone
             if body.units is not None:
                 details[WAITING_UNITS] = _with_units(waiting["units"], body.units)
             if body.columns is not None:
                 details[WAITING_CHOICES] = _with_columns(waiting["columns"], body.columns)
+                if _too_many_left_out(details[WAITING_CHOICES]):
+                    return _error(*TOO_MANY_COLUMNS)
                 if waiting["units"]:
-                    after = check(row.kind, {**waiting["contents"], CHOICES: details[WAITING_CHOICES]}, body.time_zone, waiting["units"])
+                    after = check(row.kind, {**waiting["contents"], CHOICES: details[WAITING_CHOICES]}, details.get(WAITING_ZONE, waiting["time_zone"]), waiting["units"])
                     details[WAITING_UNITS] = _still_read(waiting["units"], waiting["checked"], after) if _same_sheets(waiting["columns"], details[WAITING_CHOICES]) else {}
         else:
             session.execute(delete(UserDatasetFile).where(UserDatasetFile.user_id == user_id, UserDatasetFile.dataset_id == body.id,
                 UserDatasetFile.version > row.version).execution_options(synchronize_session=False))
-            details.pop(WAITING_UNITS, None)
-            details.pop(WAITING_CHOICES, None)
+            for name in (WAITING_ZONE, WAITING_UNITS, WAITING_CHOICES):
+                details.pop(name, None)
         row.details_json = _dump(details)
         return _answer(session, row, user_id)
     return await _handle(request, Replace, work)
@@ -714,6 +727,8 @@ async def update_dataset(request: Request):
             details, before = json.loads(row.details_json), json.loads(row.report_json)
             chosen_before = details.get(CHOICES)
             details[CHOICES] = _with_columns(chosen_before, body.columns)
+            if _too_many_left_out(details[CHOICES]):
+                return _error(*TOO_MANY_COLUMNS)
             row.details_json = _dump(details)
             _recheck(session, row, _contents(session, row))
             units = _still_read(details.get(UNITS), before, json.loads(row.report_json)) if _same_sheets(chosen_before, details[CHOICES]) else {}

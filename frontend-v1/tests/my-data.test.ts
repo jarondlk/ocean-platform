@@ -167,6 +167,9 @@ test("column choices are sent as they are, and the new files' with their check",
   await client.update(id, { columns: { samples: { site: "spot", lat: "" } } });
   await client.replace(id, "check", "UTC", undefined, undefined, { samples: { site: null } });
   assert.deepEqual(sent, [{ id, columns: { samples: { site: "spot", lat: "" } } }, { id, action: "check", time_zone: "UTC", columns: { samples: { site: null } } }]);
+  // A change of a unit or column says nothing about the time zone, which another tab may have changed.
+  await client.replace(id, "check", undefined, { salinity: "PSU" }); assert.deepEqual(sent.at(-1), { id, action: "check", units: { salinity: "PSU" } });
+  await client.replace(id, "check", undefined, undefined, undefined, { detections: { "not:pH": "" } }); assert.deepEqual(sent.at(-1), { id, action: "check", columns: { detections: { "not:pH": "" } } });
 });
 
 test("every column a person can choose has a name in both languages", () => {

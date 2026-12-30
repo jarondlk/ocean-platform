@@ -19,7 +19,7 @@ import unicodedata
 
 import numpy as np
 
-from api.user_data_checks import EXAMPLES, FIRST_YEAR, TIME_ZONES, _coordinates, _list_sites, _number, _Report, place, western
+from api.user_data_checks import EXAMPLES, FIRST_YEAR, TIME_ZONES, _coordinates, _list_sites, _number, _Report, place, western, zone_name
 from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, DATE_ORDER, DATE_ORDERS, MAX_COLUMNS, MAX_NAME, MAX_ROWS, MAX_TEXT, MEASURED_AS, MEASUREMENTS, NO_READING, NO_VALUE, _MIDNIGHT, _bare, _cell, _chosen, _columns,
                                    _explain, _measured, _offer, _open, _plain, _stopped, _usable)
@@ -36,6 +36,7 @@ EDGE = 3 * 86400  # seconds from the start and the end in which a jump suggests 
 JUMP, JUMP_TIMES = 3.0, 5  # °C, and times the largest usual change between two readings: a jump is more than both
 NONE = 10**6  # minutes: no time zone stated
 NO_DAY = -(10**7)
+FEW_DATES = 5  # up to so many days that settle the order of all the others may themselves be mistyped
 UNITS = ("°C", "°F")  # to choose from where the column's name states none
 WARMEST, COLDEST = 35, 0  # °C: beyond these for most values the unit is likely another one
 DAY = 86400
@@ -51,10 +52,19 @@ _HOURS_BEFORE = re.compile(r"(?:^|(?<=[\s(\[「【,;_]))(?P<sign>[+\-−])(?P<ho
 _MORE_BEFORE = re.compile(r"(?:[+\-−±‐–—ー]\s*\d[\d:.]*" + _SPAN + r"[\s_)\](\[」】「【,;:=]*|(?<![A-Za-z\d])\d[\d:.]*" + _SPAN + r"[\s_]*|(?:[+\-−]?\d[\d:.]*" + _SPAN + r"\s*)?(?:ahead|behind|before|after)(?:\s*of)?[\s_]*)$", re.I)
 _ETC = re.compile(r"(?<![A-Za-z])Etc/$", re.I)  # there the signs are turned round: Etc/GMT-9 is 9 hours ahead
 _DENIED = re.compile(r"(?:(?<![A-Za-z])(?:not?|non|from|except|instead)(?![A-Za-z])[^,;()]{0,20}|local\s*/\s*|非)$", re.I)
+_LOCAL = re.compile(r"(?<![A-Za-z])local|現地", re.I)  # beside "UTC" without hours, it isn't clear which of the two the times are in
+_ELSEWHERE = re.compile(r"\s*(?:is\s+)?(?:also\s+)?available", re.I)  # "Local time, UTC available": the times are not in UTC
+_AS_JAPAN = re.compile(r"Asia/(?:Tokyo|Seoul)|(?:(?:time|date|stamp)[\s_]*)?KST|Tokyo|Japan|Osaka|Seoul|Korea|東京|韓国|ソウル", re.I)  # nine hours ahead, as JST
+# Zones that are named but not read: "EST" can be one of two, and a place says it only in words. The person's choice counts, and that is said.
+_OTHER_ZONE = re.compile(r"(?<![A-Za-z])(?:[ECMP][SD]T|AK[SD]T|HST|KST|CES?T|EES?T|WES?T|BST|IST|MSK|SGT|HKT|PHT|ICT|WIB|A[CEW][SD]T|NZ[SD]T)(?![A-Za-z])|(?i:(?:time|date|stamp)[\s_]*(?:kst|est|edt|cst|cdt|mst|mdt|pst|pdt|hst|cet|cest|bst)(?![A-Za-z]))"
+                         r"|(?<![A-Za-z])(?i:Asia|Europe|America|Australia|Pacific|Atlantic|Africa|Indian)/[A-Za-z]")
+_PLACE_ZONE = re.compile(r"(?<![A-Za-z])(?:Tokyo|Japan(?:ese)?|Osaka|Seoul|Korean?|China|Chinese|Beijing|Taipei|Taiwan|Hawaii(?:an)?|Eastern|Central|Mountain|Pacific)[\s_]*(?:standard|daylight)?[\s_]*time(?![A-Za-z])|(?:東京|韓国|中国|台湾|ソウル|北京|米国|ハワイ)(?:標準)?時(?:間|刻)|協定世界時|世界標準時", re.I)
 _SERIAL_NUMBER = re.compile(r"S/N", re.I)
 _CHANNEL = re.compile(r"^\s*ch(?:annel)?[\s.:]*\d{1,3}\s*[-:]\s*", re.I)
 _UNIT = (r"°\s*{0}(?![A-Za-z])|(?<![A-Za-z])deg(?:rees?)?[\s._]*{0}(?![A-Za-z])|[(\[]\s*{0}\s*[)\]]|(?:temp(?:erature)?|sst|水温)[\s_.,/\-]*{0}(?![A-Za-z])")
 _FAHRENHEIT = re.compile(_UNIT.format("F") + "|fahrenheit|華氏", re.I)
+# Names that may state °F, such as "T_F", "温度F", "カ氏" or "Temp in F". They don't settle it: the unit is asked for, and °C is pointed out.
+_MAYBE_FAHRENHEIT = re.compile(r"(?:^|[\s_.,/\-(\[]|[^\W\da-z_])o?F(?![A-Za-z\d])|カ氏", re.I)
 _CELSIUS = re.compile(_UNIT.format("C") + r"|celsius|centigrade|摂氏|(?:水温|[(\[])\s*度", re.I)
 _WHEN = re.compile(r"(\d{1,4})([-/.])(\d{1,2})\2(\d{1,4})(?:[T ] *(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)? ?([AP]M)? ?(Z|[+-]\d{2}:?\d{2})?)?", re.I)
 _EXCEL_DAY = re.compile(r"^(?:1899-12-3[01]|1900-01-0[01])[T ]\s*(?=\d)")  # before a cell that holds only a time, once saved as text
@@ -99,16 +109,12 @@ def _iso_time(seconds: int, minutes: int) -> str:
     return (datetime(1970, 1, 1) + timedelta(seconds=int(seconds) + minutes * 60)).strftime("%Y-%m-%d %H:%M")
 
 
-def zone_name(minutes: int) -> str:
-    return "UTC" if not minutes else f"UTC{'-' if minutes < 0 else '+'}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
-
-
 def _zone(name: str) -> tuple[str, int | None, bool]:
-    """A column's name without the time zone it states, that zone in minutes ahead of UTC, and whether it seems to state one that can't be read for certain."""
+    """A column's name without the time zone it states, that zone in minutes ahead of UTC, and whether there is a doubt: one that can't be read for certain, or another one beside it."""
     text = unicodedata.normalize("NFKC", name[:MAX_NAME])
     found = list(_ZONE.finditer(text))
     if not found:
-        return name, None, False
+        return name, None, bool(_OTHER_ZONE.search(text) or _PLACE_ZONE.search(text))
     zones, end, cut = set(), 0, None
     for one in found:
         after, utc = text[one.end():], one[0].upper() in ("GMT", "UTC")
@@ -119,7 +125,7 @@ def _zone(name: str) -> tuple[str, int | None, bool]:
             if _ETC.search(text[:one.start()]):
                 stated = -stated
             minutes = stated if abs(stated) <= 14 * 60 and not (sign == "±" and ahead) and (utc or stated == 540) else None
-        elif _MORE.match(after):
+        elif _MORE.match(after) or utc and _ELSEWHERE.match(after) and any(not _DENIED.search(text[:local.start()]) for local in _LOCAL.finditer(text[:one.start()])):
             minutes = None
         between = text[end:one.start()]  # what stands before it, without the hours of a zone named earlier
         if earlier := _HOURS_BEFORE.search(between):
@@ -135,7 +141,14 @@ def _zone(name: str) -> tuple[str, int | None, bool]:
     before = _DENIED.sub("", _ETC.sub("", text[:cut])).rstrip(" ,;([-_.")
     if len(zones) > 1 or None in zones:  # "UTC→JST": no telling which
         return before or name, None, True
-    return before or text[end:].lstrip(" ,;)]-_"), zones.pop(), False
+    stated = zones.pop()
+    return before or text[end:].lstrip(" ,;)]-_"), stated, not any(_HOURS.match(text[one.end():]) for one in found) and _another_zone(text, stated)
+
+
+def _another_zone(text: str, stated: int) -> bool:
+    """Whether a name also speaks of a zone that differs from the one it states. "UTC, not EST" and "JST (Asia/Tokyo)" don't."""
+    others = [*_OTHER_ZONE.finditer(text), *_PLACE_ZONE.finditer(text), *(_LOCAL.finditer(text) if stated == 0 else ())]
+    return any(not _DENIED.search(text[:one.start()]) and not (stated == 540 and _AS_JAPAN.match(text, one.start())) for one in others)
 
 
 def _zone_in(name: str) -> tuple[str, int | None]:
@@ -185,6 +198,11 @@ def _stated_unit(name: str) -> str | None:
     return _unit_in(_words(name[:MAX_NAME]))
 
 
+def _may_be_fahrenheit(name: str) -> bool:
+    words = _words(name[:MAX_NAME])
+    return not _CELSIUS.search(words) and _MAYBE_FAHRENHEIT.search(words) is not None
+
+
 def has_site(content: bytes, choices: dict | None) -> bool:
     """Whether a file has a column for the site, so that a name typed for the file before it no longer stands for all of it."""
     opened = _open(content, FILE, _Report(), choices)
@@ -201,6 +219,16 @@ class _Dates:
         self.open = np.array([len(day[0]) < 4 for day in days])
         self.read = np.array([[NO_DAY if (found := _ordinal(day, ORDERS["year/month/day"] if len(day[0]) == 4 else order)) is None else found for day in days] for order in ORDERS.values()])
         self.years = (self.read.astype("datetime64[D]").astype("datetime64[Y]")).astype(int)
+
+    def doubt(self, days, order: int) -> int | None:
+        """The other of month/day and day/month, where it also gives a date for most of these days: then the few that settled the order may be the mistake."""
+        valid = self.read[:, days] != NO_DAY
+        other, most = 1 - order, int(valid.any(axis=0).sum())
+        if order > 1:
+            return None
+        fits = int(valid[other].sum())
+        follow = valid[order].sum() == most and np.ptp(self.read[order, days]) == most - 1  # one day after the other
+        return other if not follow and 2 <= most - fits <= min(FEW_DATES, fits / 2) else None
 
     def orders(self, days) -> list[int]:
         """The orders possible for a logger's days written without a year of four digits. One: it is settled."""
@@ -256,8 +284,9 @@ def _find_columns(header, report, chosen):
         for at, unit in found:
             if unit == "?":
                 report.add("unknown_unit", FILE, level="warning", column=header[at])
-        found = [at for at, unit in found if unit != "?"]
-        found = _temperatures(header, taken) if found else []
+        known = any(unit != "?" for _, unit in found)
+        found = _temperatures(header, taken)
+        found = found if known or len(found) > 1 else []  # a single name OCEAN doesn't know is left to the person
         if len(found) == 1 and not _AIR.search(header[found[0]][:MAX_NAME]):
             columns["temperature"] = found[0]
         elif len(found) > 1:  # water and air, or two depths
@@ -304,6 +333,8 @@ def read(files: dict, zone: str | None, units: dict | None, report=None) -> tupl
     if unit is None and (unit := (units or {}).get("temperature")) not in UNITS:
         unit = None
         report.add("needs_unit", FILE, column=named["temperature"], to="temperature")
+    if unit == "°C" and not unit_stated and _may_be_fahrenheit(named["temperature"]):
+        report.add("maybe_fahrenheit", FILE, level="warning", column=named["temperature"])
     serial = _SERIAL.search(named["temperature"][:MAX_NAME]) if "logger_id" not in columns else None
     try:
         table = _Table(rows, header, columns, named, events, written, serial[1] if serial else "", unit, report)
@@ -320,6 +351,8 @@ def read(files: dict, zone: str | None, units: dict | None, report=None) -> tupl
     chosen = int(TIME_ZONES[zone].total_seconds() // 60) if zone in TIME_ZONES else None
     if stated is None and NONE in table.offsets and any(_zone(header[columns[name]])[2] for name in ("clock", "time") if name in columns):
         report.add("zone_unclear", FILE, level="warning", column=named["time"])
+    if stated is not None and NONE in table.offsets and (doubtful := next((named[name] for name in ("clock", "time") if name in columns and _zone(named[name])[1:] == (stated, True)), None)):
+        report.add("another_zone", FILE, level="warning", column=doubtful, to=zone_name(stated))
     found = table.loggers(stated, chosen, report, ((choices or {}).get(DATE_ORDER) or "").removeprefix("="))
     if found is None:
         return None
@@ -506,6 +539,9 @@ class _Table:
                 if len(able) > 1:
                     options |= set(able)
                     able = [at for at in able if DATE_ORDERS[at] == chosen]
+                elif (other := dates.doubt(pairs[mine] % len(days), able[0])) is not None:
+                    odd = mine[dates.read[other, pairs[mine] % len(days)] == NO_DAY]
+                    report.add("few_dates_settle", FILE, level="warning", column=column, to=DATE_ORDERS[able[0]], count=len(odd), row=self.lines[int(first[odd].min())], value=self.texts[int(first[odd].min())])
                 order = able[0] if able else None
                 if order is None:
                     unclear = True

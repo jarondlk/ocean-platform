@@ -21,6 +21,7 @@ from sqlalchemy import Column, MetaData, String, Table, create_engine, delete, i
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
+from config import with_postgres_driver
 from ingestion.catalogue_snapshot import LocalCatalogueSnapshotStore, SnapshotCommitUncertain
 from ingestion.catalogue_snapshot_capture import (
     CaptureBudget, CaptureError, CapturePublicationUncertain, CaptureRollover,
@@ -61,7 +62,7 @@ def disposable_database():
     raw = os.environ.get("C09_TEST_DATABASE_URL")
     if not raw:
         pytest.fail("C09_TEST_DATABASE_URL is required; DATABASE_URL is never used")
-    url = make_url(raw)
+    url = make_url(with_postgres_driver(raw))
     if url.get_backend_name() != "postgresql" or url.host not in {
         "127.0.0.1", "localhost", "::1",
     } or not re.fullmatch(r"ocean_c09_[a-z0-9_]+", url.database or ""):

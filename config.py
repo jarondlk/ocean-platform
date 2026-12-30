@@ -82,10 +82,15 @@ DIVERSITY_ANOMALY_SIGMA = float(os.environ.get("DIVERSITY_ANOMALY_SIGMA", "2.0")
 # ---------------------------------------------------------------------------
 # Database (PostgreSQL + pgvector)
 # ---------------------------------------------------------------------------
-DATABASE_URL = os.environ.get(
+def with_postgres_driver(address: str) -> str:
+    """Name psycopg2 in a plain address: SQLAlchemy 2.1 would look for psycopg 3."""
+    return re.sub(r"^postgresql://", "postgresql+psycopg2://", address)
+
+
+DATABASE_URL = with_postgres_driver(os.environ.get(
     "DATABASE_URL",
-    "postgresql://ocean:ocean@localhost:5433/ocean_platform",
-)
+    "postgresql+psycopg2://ocean:ocean@localhost:5433/ocean_platform",
+))
 
 
 def _environment_int(name: str, default: int, *, minimum: int = 0) -> int:
