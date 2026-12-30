@@ -1,9 +1,5 @@
 /**
  * Context Catalogue v1's only browser wire boundary.
- *
- * This module is deliberately opt-in until C15/C16 connect real transport. It
- * never imports the prototype fixtures or treats missing transport as sample
- * data. Generated wire types remain available beside the P00 view projection.
  */
 import { catalogueContractSchema } from "./catalogue-contract.generated.ts";
 import type {
@@ -11,7 +7,6 @@ import type {
   CatalogueNode as WireNode, EDNADescriptor, ListingRequest, OperationReceipt,
   OperationRequest, QueryResult,
 } from "./catalogue-contract.generated.ts";
-import type { CatalogueNode as PrototypeNode, Source } from "./model.ts";
 
 export * from "./catalogue-contract.generated.ts";
 
@@ -347,60 +342,3 @@ export async function parseCatalogueContractModel<K extends keyof CatalogueModel
   await walkSemantics(definition, parsed, "$");
   return parsed as CatalogueModels[K];
 }
-
-export type CurrentCatalogueAccess = {
-  snapshotId: string;
-  accessRevision: string;
-  accessBinding: string;
-  /** Current authenticated authorization result, not a permission cached in the snapshot. */
-  allowedIds: ReadonlySet<string>;
-};
-export type CatalogueBoundaryResult =
-  | { status: "ready"; contract: CatalogueListing; items: PrototypeNode[]; total: number | null; returned: number; complete: boolean }
-  | { status: "unavailable" | "revoked"; items: []; total: null; returned: 0; complete: false; reason: string };
-
-const SOURCE_LABELS: Record<NonNullable<WireNode["source_family"]>, Source> = {
-  ctd: "CTD", remote_sensing: "SST", metagenome: "Metagenome", edna_metabarcoding: "eDNA",
-};
-/** Legacy/P00 labels enter through the Python-owned positive alias registry. */
-export function canonicalSourceFamily(value: unknown): NonNullable<WireNode["source_family"]> {
-  if (typeof value !== "string") return fail("$.source_family", "unknown source family");
-  const key = value.replace(/^[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/gu, "").toLowerCase();
-  const aliases = catalogueContractSchema["x-source-aliases"] as Record<string, NonNullable<WireNode["source_family"]>>;
-  if (!own(aliases, key)) return fail("$.source_family", "unknown source family");
-  return aliases[key];
-}
-function projectNode(node: WireNode): PrototypeNode {
-  const kind = ["root", "directory"].includes(node.kind) ? "directory"
-    : ["dataset", "analysis", "workflow"].includes(node.kind) ? node.kind as PrototypeNode["kind"] : "reference";
-  const qualification = node.availability.reason ?? `${node.authority}; scientific approval: ${node.lifecycle.scientific_approval}.`;
-  return {
-    id: node.id, parentId: node.parent_id, title: { ...node.title }, root: node.root, kind,
-    ...(node.source_family ? { source: SOURCE_LABELS[node.source_family] } : {}),
-    purpose: { ...node.purpose }, limitation: { en: qualification, ja: qualification }, relatedIds: [...(node.related_ids ?? [])],
-  };
-}
-
-/** C15/C16 adopt this seam; existing P00 fixture transport remains visibly local. */
-export const catalogueAdapterV1 = {
-  version: VERSION,
-  async list(payload: unknown, access: CurrentCatalogueAccess): Promise<CatalogueBoundaryResult> {
-    const unavailable = (reason: string): CatalogueBoundaryResult => ({ status: "unavailable", items: [], total: null, returned: 0, complete: false, reason });
-    if (payload == null) return unavailable("Catalogue transport is unavailable.");
-    let contract: CatalogueListing;
-    try { contract = await parseCatalogueContractModel("CatalogueListing", payload); } catch (error) {
-      return unavailable(error instanceof CatalogueContractError ? error.message : "Catalogue payload could not be validated.");
-    }
-    if (contract.request.snapshot_id !== access.snapshotId) return unavailable("Catalogue snapshot does not match the selected snapshot.");
-    if (contract.request.access_revision !== access.accessRevision || contract.request.access_binding !== access.accessBinding
-      || contract.items.some((node) => [node.id, ...(node.related_ids ?? []), ...(node.parent_id ? [node.parent_id] : [])].some((id) => !access.allowedIds.has(id)))) {
-      return { status: "revoked", items: [], total: null, returned: 0, complete: false, reason: "Current permission no longer authorizes this catalogue membership." };
-    }
-    if (contract.availability.status !== "available") return unavailable(contract.availability.reason ?? "Catalogue availability is unknown.");
-    return {
-      status: "ready", contract, items: contract.items.map(projectNode),
-      total: contract.total.value ?? null, returned: contract.returned_count,
-      complete: contract.query_completion === "complete",
-    };
-  },
-};

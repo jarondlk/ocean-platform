@@ -5,7 +5,6 @@ import pytest
 from pydantic import ValidationError
 
 from api.schemas import ChatRequest
-from orchestration.evidence_scope import context_matches_source_scope
 from retrieval.local_retriever import LocalRetriever
 from retrieval.source_scope import EvidenceScope, FAMILIES, document_matches, scope_sql
 
@@ -90,19 +89,7 @@ def test_sql_values_bound_and_taxon_exact_canonical():
     assert params['scope_0_taxon'] == "a'; DROP TABLE x; --"
 
 
-def test_derived_context_requires_whole_coverage_and_containment():
-    envelope = scope('ctd')
-    envelope['sources']['ctd']['filters'] = {'time_from': '2026-01-10', 'time_to': '2026-01-20'}
-    document = {'id': 'derived', 'covered_source_types': ['ctd'], 'metadata': {'time_from': '2026-01-01', 'time_to': '2026-01-15'}}
-    assert not context_matches_source_scope(document, envelope)
-    document['metadata']['time_from'] = '2026-01-11'
-    assert context_matches_source_scope(document, envelope)
-    document['covered_source_types'].append('metagenome')
-    assert not context_matches_source_scope(document, envelope)
-    assert not context_matches_source_scope({'text': 'unknown coverage'}, envelope)
-    assert context_matches_source_scope({'text': 'legacy all'}, scope(*FAMILIES))
+def test_unknown_coordinates_never_match_a_bounded_area():
     envelope = scope('remote_sensing')
     envelope['sources']['remote_sensing']['filters']['lat_min'] = 0
     assert not document_matches({'source_type': 'remote_sensing', 'lat': float('nan')}, envelope)
-
-

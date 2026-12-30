@@ -35,12 +35,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from typing import Annotated, Any, Literal, Optional, Union
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_validator, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -228,6 +229,11 @@ class ChatBody(_Strict):
     messages: list[StoredMessage] = Field(max_length=MAX_MESSAGES)
     base: Optional[str] = Field(default=None, pattern=VERSION)  # version this copy was based on
     format: int = Field(default=1, ge=1, le=FORMAT)
+
+    @field_validator("title")
+    @classmethod
+    def _printable(cls, title: str) -> str:
+        return re.sub(r"[\x00-\x1f\x7f]", " ", title)  # PostgreSQL refuses a NUL in a text
 
 
 class Empty(_Strict):

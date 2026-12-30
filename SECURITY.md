@@ -21,13 +21,12 @@ and publish an advisory after users have a safe upgrade path.
 
 ## Supported Version
 
-This repository is an active MVP. Security fixes are made on the current default
-branch; older commits and the archived Streamlit application are not maintained
-as supported releases.
+Security fixes are made for the version that runs at oceaninfobio.com, on the default
+branch. Older commits and the previous site (tag `v0.7.8-legacy`) are not maintained.
 
 ## Security Documentation
 
-The application threat model and authorization matrix are in
-[`docs/SECURITY.md`](docs/SECURITY.md). Production configuration, secret
-handling, TLS, backup, and rollback requirements are in
-[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+How the site is operated, released and restored: [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+How dev and live are kept apart:
+[`deploy/gcp-v1/dev-environment/README.md`](deploy/gcp-v1/dev-environment/README.md).
+[`docs/SECURITY.md`](docs/SECURITY.md) describes the previous site.

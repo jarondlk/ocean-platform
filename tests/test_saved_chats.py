@@ -249,3 +249,9 @@ def test_a_chat_in_a_newer_format_opens_and_an_older_page_never_replaces_it(clie
 def test_a_format_this_api_does_not_know_is_refused(client, value):
     client, _ = client
     assert post(client, 'save', chat(format=value)).status_code == 422
+
+
+def test_a_title_keeps_no_control_characters(client):
+    client, _ = client
+    saved = post(client, 'save', chat(title='Fish\x00in\nMiyagi'))
+    assert saved.status_code == 200 and saved.json()['chat']['title'] == 'Fish in Miyagi'

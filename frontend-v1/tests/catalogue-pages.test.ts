@@ -193,14 +193,3 @@ test("one's own station has its own page, and stands beside OCEAN's without a sh
   assert.match(alike.html(), /Both are in °C/); const [left, right] = axes(alike.html()); assert.ok(left.length > 1); assert.deepEqual(left, right);
   assert.match((await visit(`?view=catalogue&ctdstation=${encodeURIComponent(OWN)}`, ctd, { mine: {} })).page.html(), /Its dataset may be turned off or deleted, or its files replaced/);
 });
-
-test("the preview's catalogue shows its sample records and opens one", async () => {
-  browser();
-  const { CatalogueView } = load("catalogue-view"), { parseLocation } = load("state"), moves: any[] = [];
-  const props = (nodeId: string, locale = "en") => ({ location: { ...parseLocation("?view=catalogue"), nodeId }, locale, scenario: "ready", navigate: (patch: object) => moves.push(patch), onContext() {}, recover() {} });
-  const page = await open(CatalogueView, props("catalogue-home"));
-  assert.match(page.html(), /Find data and context/); assert.match(page.html(), /Synthetic inventory/);
-  await page.click("Browse data"); assert.equal(moves.length, 1);
-  await page.update(props("ctd-2022")); assert.match(page.html(), /CTD/); assert.doesNotMatch(page.html(), /Find data and context/);
-  await page.update(props("catalogue-home", "ja")); assert.match(page.html(), /データとコンテキストを探す/);
-});

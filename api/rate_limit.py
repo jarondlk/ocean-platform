@@ -232,12 +232,16 @@ class PostgresRateLimiter:
                 "Shared rate-limit storage failed for scope %s; denying request",
                 policy.scope,
             )
-            return policy.window_seconds
+            return Uncounted(policy.window_seconds)
         return (
             int(row["retry_after"])
             if int(row["request_count"]) > policy.limit
             else None
         )
+
+
+class Uncounted(int):
+    """Seconds to wait when the request couldn't be counted: it is refused too, but no limit was reached."""
 
 
 class DeploymentRateLimiter:

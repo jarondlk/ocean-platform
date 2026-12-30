@@ -1,6 +1,6 @@
 # My data: people add their own data to OCEAN
 
-Status: approved by the owner on 2026-12-23, with all six recommended choices. Phase 0 started.
+Status: approved by the owner on 2026-12-23, with all six recommended choices. Everything planned is built and live; temperature loggers since 2026-12-30.
 
 ## Goal
 
@@ -59,7 +59,7 @@ A new main tab, **My data** (マイデータ), between Context Catalog and the a
 | CTD depth profiles | Yes, three areas | One chat tool and a basic catalogue page | **Second**, together with CTD station pages, which do not exist yet |
 | Satellite sea-surface temperature | Yes | Pages and chat | Not uploaded. OCEAN looks it up for each uploaded sample, if the person agrees |
 | Metagenome genus tables | Catalogue only; no page or chat tool uses it | Nothing | Later. An upload would have nowhere to go |
-| Temperature loggers | No | The person's own pages and one chat tool | **Third.** Built 2026-12-29, see [Temperature loggers](#temperature-loggers) |
+| Temperature loggers | No | The person's own pages and one chat tool | **Third.** Live since 2026-12-30 (generation 143), see [Temperature loggers](#temperature-loggers) |
 | Other tables | No | Nothing | Later, one type at a time |
 
 ### eDNA format
@@ -467,7 +467,7 @@ Meanwhile other requests to OCEAN from the same browser took at most 0.7 s, agai
 
 ## Temperature loggers
 
-Built on 2026-12-29, not deployed. A dataset of kind `logger` holds one file, `temperatures`. No migration is needed: kind and role are free text.
+Live since 2026-12-30 (generation 143). Not tried with a real logger file. A dataset of kind `logger` holds one file, `temperatures`. No migration is needed: kind and role are free text.
 
 **The file.** Excel, CSV or TSV. Required: `site`, `time`, `temperature_c`. Optional: `logger_id`, `depth_m`, `lat`, `lon`.
 
@@ -512,9 +512,9 @@ These thresholds are choices, not taken from a standard. At most 200 loggers in 
   Their files are read again on each visit: three of 290,000 rows take about 3 s on a laptop.
 
 **Ask OCEAN.** One tool, `my_logger_temperature`: daily or monthly summaries by site and period, only for datasets switched on. No notes or names of observers
-are sent. The daily or monthly mean, lowest and highest are; with one reading a day these are the readings, and the page says so. There are no charts in the chat. No question has been put to the model and the evaluation set has no logger question yet.
+are sent. The daily or monthly mean, lowest and highest are; with one reading a day these are the readings, and the page says so. There are no charts in the chat. Three questions about loggers were right on dev (2026-12-30); the evaluation set has no logger question yet.
 
-**Going back to generation 141.** Tried on 2026-12-29 with its code (`15159972`) and a database holding logger datasets:
+**Going back to generation 142 or older.** Tried on 2026-12-29 with generation 141's code (`15159972`) and a database holding logger datasets:
 
 - The list of datasets works and shows them. Everything about eDNA and CTD works as before.
 - **Opening a logger dataset ends in an error page.** It cannot be deleted or downloaded from the website until the newer version is back.

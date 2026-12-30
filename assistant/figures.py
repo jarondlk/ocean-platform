@@ -22,7 +22,7 @@ import math
 import pandas as pd
 
 from assistant.own_data import SOURCE_PREFIX, OwnDataset, OwnTools
-from assistant.tools import Tools
+from assistant.tools import Tools, last_day
 
 MAX_FIGURES = 3
 MAX_COLUMNS = 60
@@ -79,7 +79,7 @@ def _period(args: dict) -> dict:
             period[key] = sorted({int(v) for v in args[key] if low <= int(v) <= high})[:30]
     for key in ("date_from", "date_to"):
         if args.get(key):
-            period[key] = pd.Timestamp(args[key]).strftime("%Y-%m-%d")
+            period[key] = (last_day(args[key]) if key == "date_to" else pd.Timestamp(args[key])).strftime("%Y-%m-%d")
     return period
 
 

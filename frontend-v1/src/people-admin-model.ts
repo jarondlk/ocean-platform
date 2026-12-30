@@ -65,7 +65,6 @@ export function createAdminClient(fetcher: Fetcher) {
       call("/admin/users/update", { id, ...change }, (v) => person(v?.user) ? v.user as Person : null),
   };
 }
-export type AdminClient = ReturnType<typeof createAdminClient>;
 
 const t = (locale: Locale, en: string, ja: string) => locale === "en" ? en : ja;
 

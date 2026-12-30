@@ -58,9 +58,6 @@ def source_context(revision: str, output: Path) -> dict:
             if len(matches) != 1:
                 raise ValueError("Unresolved or ambiguous local import: " + name + " -> " + relative)
             pending.append(matches[0])
-    banned = {"frontend-v1/src/fixtures.ts", "frontend-v1/src/adapter.ts", "frontend-v1/src/v1-entry.tsx", "frontend-v1/src/research-app.tsx"}
-    if banned & selected.keys():
-        raise ValueError("Production host graph reaches the synthetic preview")
     output = output.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError("Output must be a new directory")

@@ -26,10 +26,10 @@ venv/
 .coverage
 htmlcov/
 
-frontend/node_modules/
-frontend/.next/
-frontend/out/
-frontend/tsconfig.tsbuildinfo
+**/node_modules/
+**/.next/
+.claude/
+untracked/
 
 # Scientific data and generated artifacts are seeded through Cloud Storage,
 # never copied into Cloud Build source archives or application images.

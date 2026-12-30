@@ -6,9 +6,7 @@ database, or Ollama required.
 """
 from __future__ import annotations
 
-import json
 import os
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -17,14 +15,6 @@ import pytest
 # Existing endpoint tests exercise domain behavior rather than authentication.
 # Auth-specific tests opt into required mode explicitly.
 os.environ.setdefault("AUTH_MODE", "disabled")
-
-
-@pytest.fixture
-def tmp_data_dir(tmp_path: Path) -> Path:
-    """Temporary directory for test outputs."""
-    d = tmp_path / "data"
-    d.mkdir()
-    return d
 
 
 @pytest.fixture
@@ -73,59 +63,3 @@ def sample_metagenome() -> pd.DataFrame:
         "simpson_1d": [0.92, 0.94, 0.93, 0.45, 0.93],
         "richness": [350, 420, 380, 90, 400],
     })
-
-
-@pytest.fixture
-def sample_analysis_docs(tmp_data_dir: Path, monkeypatch) -> Path:
-    """Create a temporary analysis_documents.jsonl file."""
-    docs = [
-        {"id": "analysis_trends", "analysis_type": "trend",
-         "title": "CTD monthly temperature trends",
-         "text": "Temperature rises from 10°C in April to 24°C in August."},
-        {"id": "analysis_correlations", "analysis_type": "correlation",
-         "title": "Taxa-environment correlations",
-         "text": "Gyrodinium × temperature: ρ=−0.60, p=0.0001."},
-    ]
-    docs = _reviewed_synthetic_context(docs, monkeypatch)
-    path = tmp_data_dir / "analysis_documents.jsonl"
-    with open(path, "w") as f:
-        for d in docs:
-            f.write(json.dumps(d) + "\n")
-    return path
-
-
-@pytest.fixture
-def sample_reliability_docs(tmp_data_dir: Path, monkeypatch) -> Path:
-    """Create a temporary reliability_documents.jsonl file."""
-    docs = [
-        {"id": "reliability_sst_ctd_validation", "analysis_type": "cross_source_validation",
-         "title": "SST ↔ CTD surface temperature cross-validation",
-         "text": "24 paired observations, 100% agreement, mean |ΔT|=0.92°C."},
-        {"id": "reliability_corroboration_summary", "analysis_type": "corroboration",
-         "title": "Cross-source corroboration summary",
-         "text": "207 observations: 37 verified, 20 supported, 150 standalone."},
-    ]
-    docs = _reviewed_synthetic_context(docs, monkeypatch)
-    path = tmp_data_dir / "reliability_documents.jsonl"
-    with open(path, "w") as f:
-        for d in docs:
-            f.write(json.dumps(d) + "\n")
-    return path
-
-
-def _reviewed_synthetic_context(documents, monkeypatch):
-    from preprocessing.derived_artifacts import CURRENT_METHODS, document_method, stamp_document, review_document
-    fixture_inputs = {"fixture://synthetic-context-input": "a" * 64}
-    monkeypatch.setattr("preprocessing.derived_artifacts.current_method_inputs", lambda method: fixture_inputs)
-    result = []
-    for document in documents:
-        method = document_method(document)
-        if method is None:
-            result.append(document)
-            continue
-        candidate = stamp_document(document, method, {"status": "computed", "method_version": CURRENT_METHODS[method],
-                                                     "inputs": fixture_inputs, "parameters": {"synthetic_fixture": True}})
-        decision = {"reviewer": "Synthetic fixture reviewer", "rationale": "Offline prompt-assembly fixture only; no scientific approval.",
-                    "references": ["fixture://context-tests"], "evidence_sha256": candidate["derived_artifact"]["generation_sha256"]}
-        result.append(review_document(candidate, decision))
-    return result

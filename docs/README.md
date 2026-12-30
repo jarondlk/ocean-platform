@@ -15,7 +15,7 @@ OCEAN v1. New work is documented under [plans/ocean-v1/](plans/ocean-v1/README.m
 
 | Topic | Documents |
 |---|---|
-| Current legacy release | [RELEASE_NOTES_0.7.6.md](RELEASE_NOTES_0.7.6.md), [RELEASE_0.7.6_OPERATIONS.md](RELEASE_0.7.6_OPERATIONS.md) |
+| Last legacy release with its own notes (the site runs v0.7.8-legacy) | [RELEASE_NOTES_0.7.6.md](RELEASE_NOTES_0.7.6.md), [RELEASE_0.7.6_OPERATIONS.md](RELEASE_0.7.6_OPERATIONS.md) |
 | Deployment, testing (its development setup is current) and security | [DEPLOYMENT.md](DEPLOYMENT.md), [TESTING.md](TESTING.md), [SECURITY.md](SECURITY.md) |
 | ANEMONE eDNA taxonomy | [ANEMONE_TAXONOMY_REFERENCE.md](ANEMONE_TAXONOMY_REFERENCE.md) |
 | Historical SST (MUR) | [HISTORICAL_SST_ISSUE_103_IMPLEMENTATION.md](HISTORICAL_SST_ISSUE_103_IMPLEMENTATION.md), [HISTORICAL_SST_ANALYSIS_POLICY_2026-10-07.md](HISTORICAL_SST_ANALYSIS_POLICY_2026-10-07.md) |
@@ -31,7 +31,7 @@ OCEAN v1. New work is documented under [plans/ocean-v1/](plans/ocean-v1/README.m
   the October demonstrations.
 - `CONFERENCE_*`, `AUTO_CHAT_SETTINGS_*`, `ISSUE_59_*`, `CHAT_QA_*`: dated
   feature and incident records.
-- `screenshots/`: legacy UI screenshots used by the root README.
+- `screenshots/`: legacy UI screenshots mentioned only in handoff.md.
 
 The October repository audits and model benchmark (`REPOSITORY_AUDIT_*`,
 `LLM_MODEL_BENCHMARK_*`, `audits/`, `benchmarks/`) exist only as local,

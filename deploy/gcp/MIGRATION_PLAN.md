@@ -513,7 +513,7 @@ Gate:
 
 Run the full integration path with the existing administrator and one invited
 researcher before inviting the wider research team. The approved researcher is
-`akane.kitamura.e7@tohoku.ac.jp`. Viewer-only and suspended-user boundaries
+the approved researcher. Viewer-only and suspended-user boundaries
 remain covered by automated authorization tests; do not suspend a real user as
 part of the reduced live cohort.
 

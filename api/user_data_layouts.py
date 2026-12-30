@@ -104,6 +104,8 @@ def _plain(text: str) -> str:
 
 
 def number(text: str):
+    if "_" in text:  # Python reads "1_5" as 15
+        return None
     try:
         value = float(text)
     except ValueError:
@@ -111,8 +113,13 @@ def number(text: str):
     return value if math.isfinite(value) else None
 
 
-@lru_cache(maxsize=4096)
 def _is_unnamed(text: str) -> bool:
+    # Only short texts are remembered: a cell may be as long as a file.
+    return _names_nothing(text) if len(text) <= 60 else _names_nothing.__wrapped__(text)
+
+
+@lru_cache(maxsize=4096)
+def _names_nothing(text: str) -> bool:
     return re.sub(r"\s", "", text).casefold() in UNNAMED
 
 
@@ -459,15 +466,26 @@ def _lineage(text: str) -> str:
         return ""
     species = []
     while parts and (_BINOMIAL.fullmatch(parts[-1]) or species and parts[-1] == "…"):
-        species.insert(0, parts.pop())
+        species.append(parts.pop())
+    species.reverse()
     if len(set(species)) > 1:
-        names = list(dict.fromkeys(species))
-        while len("; ".join(names)) > MAX_TEXT - 20 and len(names) > 2:
-            # The last one stays, so that two long lists that end differently are not taken for one.
-            names = [*names[:-2 - ("…" in names)], "…", names[-1]]
-        return "; ".join(names)
+        return _shortened(list(dict.fromkeys(species)))
     parts += species[:1]
     return f"{parts[-2]} {parts[-1]}" if len(parts) > 1 and _is_epithet(parts[-1]) else parts[-1]
+
+
+def _shortened(names: list[str]) -> str:
+    """The names as one text, with "…" for those in the middle that don't fit."""
+    if len(names) <= 2 or sum(map(len, names)) + 2 * (len(names) - 1) <= MAX_TEXT - 20:
+        return "; ".join(names)
+    # The last one stays, so that two long lists that end differently are not taken for one.
+    last, first, room = names[-1], [], MAX_TEXT - 20 - len("; …; ") + 2 - len(names[-1])
+    for name in names[:-1]:
+        room -= len(name) + 2
+        if name == "…" or room < 0:
+            break
+        first.append(name)
+    return "; ".join([*first, "…", last])
 
 
 def _is_epithet(text: str) -> bool:
@@ -739,7 +757,7 @@ NAMES["profiles"] = {
 }
 # A temperature logger's file; what holds the temperature and the depth is found by api/user_data_loggers.py. "clock" is the time of day in a column of its own.
 NAMES["temperatures"] = {
-    "site": NAMES["samples"]["site"],
+    "site": NAMES["samples"]["site"] + ("観測点", "観測点名", "測点", "測点名", "place", "sitecode", "stationid", "stationcode", "stn", "st"),
     "time": ("datetime", "timestamp", "datetimelocal", "localtime", "日時", "測定日時", "観測日時", "記録日時", "計測日時",
              "date", "日付", "測定日", "観測日", "年月日", "time"),
     "clock": ("time", "timeofday", "時刻", "測定時刻", "観測時刻", "時間"),
@@ -779,17 +797,21 @@ def _measured(name: str):
 
 
 _DAY = r"(?:19|20)\d\d(?:([-_./])(?:0?[1-9]|1[0-2])(?:\1(?:0[1-9]|[12]\d|3[01])(?!\d))?|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))"
-_DATED = re.compile(rf"{_DAY}[-_ ./]+(?P<after>.*[^\W_].*)|(?P<before>.*[^\W_].*?)[-_ ./]+{_DAY.replace(chr(92) + '1', chr(92) + '4')}")
+_AFTER = re.compile(rf"{_DAY}[-_ ./]++(?=[\W_]*+[^\W_])(?P<after>.*)")
+_LAST_DAY = re.compile(_DAY)
 
 
 def station_in(cast: str) -> str:
     """The station in a cast's name, which is the rest of it beside a date at its start or end: "2024-01-O-s1" gives "O-s1". "" if there is none."""
-    found = _DATED.fullmatch(cast)
-    if not found:
-        return ""
-    rest = (found["after"] or found["before"]).strip("-_ ./")
-    # After a year and month alone, a lone number may be the day; after a date, "09:30" is a time. Neither is a station.
-    day = re.fullmatch(r"\d{4}([-_./]?)\d{1,2}", cast[:found.start("after")].strip("-_ ./")) if found["after"] else None
+    if found := _AFTER.fullmatch(cast):
+        rest = found["after"].strip("-_ ./")
+        # After a year and month alone, a lone number may be the day; after a date, "09:30" is a time. Neither is a station.
+        day = re.fullmatch(r"\d{4}([-_./]?)\d{1,2}", cast[:found.start("after")].strip("-_ ./"))
+    else:
+        # A date at the end, after at least one separator.
+        starts = (at for at in range(len(cast) - 4, max(len(cast) - 11, 0), -1) if cast[at - 1] in "-_ ./" and _LAST_DAY.fullmatch(cast, at))
+        rest = next((name for at in starts if (name := cast[:at].strip("-_ ./")) and "\n" not in name and re.search(r"[^\W_]", name)), "")
+        day = None
     return "" if day and re.match(r"\d{1,2}(?:[-_ ./]|$)", rest) or re.match(r"\d{1,2}[:時]", rest) else rest
 
 
@@ -837,6 +859,9 @@ def read_profiles(content: bytes, report, choices=None):
     if opened is None:
         return None
     header, rows = opened
+    if len(header) > MAX_COLUMNS:
+        _usable(header, {}, file, report)
+        return None
     chosen, stated = _chosen(header, file, report, choices), {}
     columns = _columns(header, file, report, {target: at for target, at in chosen.items() if target not in MEASUREMENTS})
     chosen = {target: at for target, at in chosen.items() if target in MEASUREMENTS}
