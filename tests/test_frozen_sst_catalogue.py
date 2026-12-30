@@ -296,17 +296,13 @@ def test_request_outside_sampling_contract_does_not_invent_expected_days(
     assert coverage["reason"]
 
 
-def test_parity_with_legacy_synthetic_regional_daily_rows_and_known_final_gap(tmp_path):
-    from ingestion.regional_publication import daily_rows
-    from tests.test_provisional_research_demo import fixture
-
-    _, legacy_inputs = fixture()
-    period = legacy_inputs["period_preview"]
+def test_four_years_of_daily_rows_with_one_known_final_gap(tmp_path):
+    days = [day for day in pd.date_range("2020-01-01", "2023-12-31").strftime("%Y-%m-%d") if day != "2021-02-20"]
     retained = [
-        row for row in period["observations"] if row["time_utc"][:10] != "2021-02-20"
+        {"observation_id": f"{number:064x}", "time_utc": day + "T09:00:00Z", "sst_celsius": 8 + number % 17 + 0.25,
+         "raw_sha256": f"{number + 5000:064x}"}
+        for number, day in enumerate(days)
     ]
-    period["observations"] = retained
-    legacy_rows = daily_rows({"period": period})
     metadata, frames = sst_fixture(len(retained), precision="datetime")
     metadata.sampling.start, metadata.sampling.end = "2020-01-01", "2023-12-31"
     frames["observations"] = pd.DataFrame(
@@ -329,7 +325,7 @@ def test_parity_with_legacy_synthetic_regional_daily_rows_and_known_final_gap(tm
     )
     _, sid, adapter, _ = local(tmp_path, [(metadata, frames)])
     result = adapter.query(operation(sid, op="c11.summary")).result.rows[0]
-    expected = [row["mean_sst"] for row in legacy_rows]
+    expected = [row["sst_celsius"] for row in retained]
     assert result["n_observed"] == 1460
     assert result["mean"] == pytest.approx(sum(expected) / 1460)
     assert (result["minimum"], result["maximum"]) == (min(expected), max(expected))

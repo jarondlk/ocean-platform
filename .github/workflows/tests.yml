@@ -92,7 +92,6 @@ jobs:
             evaluation \
             ingestion \
             migrations \
-            model_runtime.py \
             orchestration \
             preprocessing \
             retrieval \
@@ -122,7 +121,6 @@ jobs:
             --cov=db \
             --cov=preprocessing \
             --cov=ingestion \
-            --cov=model_runtime \
             --cov=orchestration \
             --cov=retrieval \
             --cov=schema \

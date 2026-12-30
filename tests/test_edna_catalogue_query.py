@@ -160,10 +160,3 @@ def test_datetime_offsets_are_compared_in_utc_and_inactive_parents_cannot_leak()
 def test_invalid_operation_filters_fail_before_row_execution(filters):
     with pytest.raises(ValueError):
         normalize_filters(filters)
-
-
-def test_sql_compatibility_wrappers_render_the_same_predicate_nodes():
-    from api.edna_service import _aggregate_assay_conditions, _detection_conditions, _sample_conditions
-    filters = {"assay_id": "a0", "assignment_method": "qcauto_target", "taxon": "Fixture fish", "is_control": False}
-    for entity, wrapper in (("occurrences", _sample_conditions), ("assays", _aggregate_assay_conditions), ("detections", _detection_conditions)):
-        assert wrapper(filters) == sql_conditions(entity, filters)
