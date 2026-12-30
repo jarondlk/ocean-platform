@@ -6,6 +6,7 @@ Dated log, newest first. The current one-page summary is [STATUS.md](STATUS.md).
 
 | Part | State |
 |---|---|
+| Corrected lookups, current packages | Dec 30 (generation 142, revision `ocean-v1-beta-serving-numbers-64dd9b2`): frontend `frontend@sha256:b9643293…` and API `snapshot-api@sha256:1ae8da29…`. PRs #275 to #278 and #280, released with #281. 32 varied chat questions checked against the tables on live |
 | Wider file checks, error pages, accessibility, faster start | Since Dec 29 (generation 141, revision `ocean-v1-beta-serving-recheck-a475ed7`): frontend `frontend@sha256:f9d9a272…` and API `snapshot-api@sha256:68ff00c2…`, the digests on dev (generation 51); `main` at `15159972`. PRs #263 to #267, released with #268: more ways of writing dates, times, names and depths are read, and what can't be read is reported; clearer sign-in, error and not-found pages; limits on request size; keyboard and screen-reader improvements. The service's startup checks run more often and startup CPU boost is on ([details](../../../deploy/gcp-v1/OPERATIONS.md#starting-for-the-first-visitor)). Checked signed in on dev and live with invented files, since deleted; no errors logged. Not tested: a real screen reader, and an ANEMONE folder on dev or live after #267. Way back: route to generation 140 (`ocean-v1-beta-serving-ctdkeep-d6abd45`), which checks saved datasets again by its own rules, so some files read since may show problems there. |
 
 ## December 29 — Older rows of STATUS.md

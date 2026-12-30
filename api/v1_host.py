@@ -48,6 +48,7 @@ from api import v1_admin_routes as admin_routes
 from api import v1_evaluation_routes as evaluation_routes
 from api.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimitPolicy, Uncounted, policy_for_request
 from api.v1_runtime_routes import V1RuntimeConfiguration, router as runtime_router
+from config import with_postgres_driver
 from db.app_models import AppUser
 from orchestration.catalogue_browser import CatalogueBrowser
 from orchestration.catalogue_service import CatalogueService, FrozenCatalogueResolver
@@ -391,7 +392,7 @@ def create_from_environment():
                 raise ValueError('Explicit list required')
             document[name] = tuple(document[name])
         settings = V1HostSettings.model_validate(document)
-        dsn = os.environ['OCEAN_V1_DATABASE_URL']
+        dsn = with_postgres_driver(os.environ['OCEAN_V1_DATABASE_URL'])
         parsed = make_url(dsn)
         socket = parsed.query.get('host')
         target_allowed = (

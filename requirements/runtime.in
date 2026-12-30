@@ -6,21 +6,18 @@ fastapi==0.168.5
 starlette==1.11.2
 uvicorn[standard]==0.58.0
 pandas==2.3.3
-pyarrow==23.0.1
+pyarrow==26.0.1
 numpy==2.5.5
-scipy==1.18.1
 requests==2.34.2
 # Security floor for response streaming and HTTPS proxy advisories.
 urllib3==2.8.1
 google-genai==2.34.0
 google-cloud-storage==3.18.2
-sqlalchemy==2.0.52
-# SQLAlchemy requires greenlet on the Linux/x86_64 Cloud Build and Cloud Run
-# targets, but pip-compile omits that conditional dependency on Apple Silicon.
+sqlalchemy==2.1.10
+# Required by SQLAlchemy 2.0 on Linux; since 2.1 only its asyncio part, which
+# OCEAN does not use, needs greenlet.
 greenlet==3.5.6
 psycopg2-binary==2.9.13
 pgvector==0.5.1
 alembic==1.20.1
 PyJWT==2.15.1
-xarray==2026.12.0
-netCDF4==1.7.6

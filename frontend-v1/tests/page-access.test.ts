@@ -76,6 +76,9 @@ test("a check is told in one sentence", () => {
 test("a missing time zone leads to its list", () => {
   const { Check } = load("my-data-page"), report = { ok: false, summary: {}, problems: [{ code: "needs_time_zone", level: "error", file: "samples", column: null, count: 1, examples: [] }] };
   assert.match(render(Check, { report, zone: "md-zone", locale: "en" }), /<button type="button" class="md-link">Choose the time zone/);
+  // A saved dataset has no list to choose from: its file is replaced with itself.
+  const saved = render(Check, { report, locale: "en" }), ja = render(Check, { report, locale: "ja" });
+  assert.match(saved, /Replace file.*same file again.*Use the new files/); assert.doesNotMatch(saved, /md-link/); assert.match(ja, /差し替え.*同じファイル.*新しいファイルを使う/);
 });
 
 test("links in running text are marked by more than their place, and small windows scroll the chat as one", () => {

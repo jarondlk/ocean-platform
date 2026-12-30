@@ -22,10 +22,10 @@ def cast_list(files: dict[str, bytes], zone: str | None) -> tuple[list[dict], di
         rows[record["cast_id"]].append(record)
     casts = []
     for cast, records in rows.items():
-        time = min((t for t in (parse_time(when, zone)[0] for when in {r["date"] for r in records}) if t), default=None)
+        time, when = min(((t, when) for when in {r["date"] for r in records} if (t := parse_time(when, zone)[0])), default=(None, ""))
         points = [(_number(r.get("lat", "")), _number(r.get("lon", ""))) for r in records]
         lat, lon = place([p for p in points if None not in p]) or (None, None)
-        casts.append({"cast": cast, "station": records[0]["station"], "date": time and written_day(time, zone), "lat": lat, "lon": lon,
+        casts.append({"cast": cast, "station": records[0]["station"], "date": time and written_day(time, zone, when), "lat": lat, "lon": lon,
                       "depths": len(records), "max_depth": max(_number(r["depth_m"]) or 0 for r in records)})
     return sorted(casts, key=lambda c: (c["date"] or "", c["station"], c["cast"])), rows
 
