@@ -1,6 +1,6 @@
 # Running OCEAN: what to do when
 
-As of **2026-12-30 JST** (generation 146). This is the one current page for
+As of **2026-12-30 JST** (generation 147). This is the one current page for
 operating oceaninfobio.com. If another page disagrees, this one and
 [STATUS.md](plans/ocean-v1/STATUS.md) are right. Update both with every release.
 
@@ -19,9 +19,9 @@ operating oceaninfobio.com. If another page disagrees, this one and
 |---|---|---|
 | Address | `https://oceaninfobio.com` | `https://dev.oceaninfobio.com` |
 | Cloud Run service | `ocean-v1-beta-serving` | `ocean-v1-dev-serving` |
-| Generation | 146 | 63 |
-| Revision | `ocean-v1-beta-serving-chat-efbf1d3` | `ocean-v1-dev-serving-upload-efbf1d3` |
-| Images | `frontend@sha256:a79e7755…`, `snapshot-api@sha256:fdea18cd…` | the same |
+| Generation | 147 | 64 |
+| Revision | `ocean-v1-beta-serving-ctdnote-5e2a2e3` | `ocean-v1-dev-serving-ctdnote-5e2a2e3` |
+| Images | `frontend@sha256:a8f2dacc…`, `snapshot-api@sha256:89ec7061…` | the same |
 | Database, both on `ocean-v1-beta-sql` | `ocean_v1_beta` | `ocean_v1_dev` |
 | Database version | `20261223_0024` | `20261223_0024` |
 
@@ -41,11 +41,11 @@ To see what is live now, whatever this page says:
 
 ## Going back
 
-**The safe way back is generation 145.** It uses the same database. Anyone allowed
+**The safe way back is generation 146.** It uses the same database. Anyone allowed
 to use the script can do it:
 
 ```bash
-./scripts/gcloud_beta.sh run services update-traffic ocean-v1-beta-serving --to-revisions=ocean-v1-beta-serving-tidy-6ffe95a=100 --region asia-northeast1 --project ocean-v1-beta-20261101
+./scripts/gcloud_beta.sh run services update-traffic ocean-v1-beta-serving --to-revisions=ocean-v1-beta-serving-chat-efbf1d3=100 --region asia-northeast1 --project ocean-v1-beta-20261101
 ```
 
 Then check that `/login` opens, that a signed-in person can open a catalogue page, and that
@@ -53,12 +53,10 @@ the logs show no errors.
 
 What to know:
 
-- Generation 145 checks saved My data files again by its own, older rules, so a file that only 146 reads
-  correctly may show a problem there. Its chat counts only one place at a time and says, wrongly, that
-  OCEAN doesn't support uploads.
-- Traffic then stays on 145. A new release gets no visitors until traffic is sent
+- Generation 146 lacks only the line about CTD dates under the Context Catalog's timeline. No known drawbacks.
+- Traffic then stays on 146. A new release gets no visitors until traffic is sent
   to it: see step 6 of [Releasing](#releasing).
-- The images of generations 139 to 146 and both emergency pairs below existed on Dec 30. Images are
+- The images of generations 139 to 147 and both emergency pairs below existed on Dec 30. Images are
   removed by hand; never remove those of the live version or of its way back.
 - If the API image changed, the evaluation job should follow it (step 7 of Releasing).
 
@@ -66,6 +64,7 @@ What to know:
 
 | Going back to | What happens |
 |---|---|
+| 145 | Starts. It checks saved My data files again by its own, older rules, so a file that only 146 and later read correctly may show a problem. Its chat counts only one place at a time and says, wrongly, that OCEAN doesn't support uploads |
 | 144 | Starts. As 145. A logger file whose site column only 145 recognises may show a problem, and in the chat a period that ends in a month or year alone is cut short |
 | 143 | Starts. As 144, and the chat counts zero for a species name OCEAN doesn't have |
 | 141 and 142 | Starts. Temperature-logger datasets are kept, but can't be opened, downloaded or deleted on the website until 143 or later is back. 141 also has the chat lookups that 142 corrected |
@@ -73,7 +72,7 @@ What to know:
 | 120 to 123 | Mishandles saved CTD datasets |
 | 119 and older | Doesn't start: it doesn't know database version `0024` |
 
-Two emergency pairs of images exist for a problem that 145 has too. They need a normal
+Two emergency pairs of images exist for a problem that 146 has too. They need a normal
 deployment, not a change of traffic.
 
 | Pair | Frontend | API | Tried |
