@@ -179,15 +179,18 @@ def _decode(content: bytes, file: str, report):
     return report.add("unreadable", file)
 
 
-_FIGURE = re.compile(r"[\s\"]*[-+]?\d[\d\s\"\-+:/.TZ年月日時分秒]*")  # a number, a date or a time
+def _is_prose(line: str, mark: str) -> bool:
+    """Whether a line inside a cell can only be words: "wind, rain, no boats". Anything that could be a row of the table is not: a figure, an empty part, or no space after the separators."""
+    first, *rest = line.split(mark)
+    return not re.search(r"\d", line) and all(re.search(r"[^\W_]{2}", part) for part in (first, *rest)) and all(part[0] == " " for part in rest)
 
 
-def _grid(text: str):
+def _grid(text: str, file: str, report):
     """Rows with something in them, as (line in the file, cells).
 
     A quotation mark that is never closed takes the rows after it into one cell. That is refused: the lost
-    samples would make every rate wrong. A remark over several lines is fine, also one with as many commas as
-    the table, as long as no part of it is a number or a date: every row of these tables has one.
+    samples would make every rate wrong. A remark over several lines is fine, but one with as many commas as
+    the table only if every such line is plainly words, in a table that has no space after its own commas. That is still pointed out.
     """
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
@@ -215,13 +218,17 @@ def _grid(text: str):
         except csv.Error:
             return False
 
-    reader, width, last = csv.reader(lines(), delimiter=mark), 2, 0
+    reader, width, last, spaced = csv.reader(lines(), delimiter=mark), 2, 0, False
     for cells in reader:
         first, last = last + 1, reader.line_num
+        spaced = spaced or any(cell[:1] == " " for cell in cells[1:])
         # The reader asks for a line after the last one only when a quotation mark is still open.
         # A line inside a cell with as many separators as the table has is a row, even if a later mark happens to close the cell.
-        if ended or last > first and (not closed() or any(part.count(mark) >= width - 1 and any(map(_FIGURE.fullmatch, part.split(mark))) for cell in cells for part in cell.splitlines()[1:])):
+        like_rows = [part for cell in cells for part in cell.splitlines()[1:] if part.count(mark) >= width - 1] if last > first else []
+        if ended or last > first and (not closed() or any(spaced or not _is_prose(part, mark) for part in like_rows)):
             raise _Broken("open_quote", first)
+        if like_rows:
+            report.add("remark_like_row", file, level="warning", row=first)
         width = max(width, len(cells))
         held.clear()
         if any(cell.strip() for cell in cells) and not cells[0].startswith("#q2:"):
@@ -267,7 +274,7 @@ def _open(content: bytes, file: str, report, choices=None):
         elif (text := _decode(content, file, report)) is None:
             return None
         else:
-            rows = _grid(text)
+            rows = _grid(text, file, report)
         for line, cells in rows:
             # A lone cell above the table is its title or a comment. HOBOware's title can hold commas.
             if (sum(bool(cell.strip()) for cell in cells) == 1 or not titles and cells[0].strip().casefold().startswith("plot title:")) and len(titles) < 5:
@@ -927,10 +934,11 @@ def _make(table, columns, wanted, report) -> bool:
     for target, needs in (("station", {"cast_id"}), ("cast_id", {"station", "date"})):
         if target in columns or not needs <= columns.keys():
             continue
-        shown, other = None, target != "station"  # `other`: something else than times of day, such as "0930"
+        shown, other, clock = None, target != "station", True  # `other`: something else than times of day, such as "0930"; `clock`: the times the rows have
         for line, record in table:
             value = _made(target, record)
             other = other or bool(value) and not _COMPACT_TIME.fullmatch(value)
+            clock = clock and not other and f"{value.lstrip('T')[:2]}:{value.lstrip('T')[2:4]}" in record.get("date", "")
             if not value and any(record[name] for name in needs):
                 if target not in wanted:
                     shown = None
@@ -944,7 +952,7 @@ def _make(table, columns, wanted, report) -> bool:
         if shown and not other:
             if target in wanted:
                 report.add("station_like_time", file, level="warning", row=table[0][0], value=table[0][1][target])
-            else:
+            elif clock:
                 shown = None
         if target in wanted:
             report.add("made_column", file, level="note", column=target)
@@ -963,6 +971,25 @@ def _at_the_surface(table, report):
         if depth is not None and -ABOVE_SURFACE <= depth < 0 and record["cast_id"] in down:
             report.add("above_surface", "profiles", level="warning", row=line, value=record["depth_m"])
             record["depth_written"], record["depth_m"] = record["depth_m"], "0"
+
+
+def _leave_out_unclean(table, columns, stated, targets, report):
+    """Leave out a column with one of Sea-Bird's names that has text among its numbers, or values its unit can't have.
+
+    Such columns weren't read before rules 11: they must not make a dataset that was fine unusable."""
+    for target in targets:
+        texts = [(line, record[target]) for line, record in table if record[target].casefold() not in NO_VALUE]
+        odd = next(((line, text) for line, text in texts if number(text) is None), None)
+        if odd is None:
+            impossible = [(line, text) for line, text in texts if reading(text, target, stated[target][1]) is None and not NO_READING.fullmatch(text)]
+            odd = impossible[0] if len(impossible) * 2 > sum(not NO_READING.fullmatch(text) for _, text in texts) else None
+        if odd:
+            report.add("column_left_out", "profiles", level="warning", column=stated[target][0], row=odd[0], value=odd[1])
+            del columns[target], stated[target]
+            if "profiles" in report.columns:
+                report.columns["profiles"]["read"].pop(target, None)
+            for _, record in table:
+                del record[target]
 
 
 def read_profiles(content: bytes, report, choices=None):
@@ -1017,9 +1044,11 @@ def read_profiles(content: bytes, report, choices=None):
         found["depth_m"] = own or found["depth_m"]
         report.add("two_depths", file, level="warning", column=header[min(found["depth_m"])[2]])
     # Sea-Bird's names count only where no usual name gives the measurement.
+    seas = []
     for at, name in enumerate(header):
         if at not in taken and (sea := _sea_bird(name)) and sea[0] not in chosen and sea[0] not in found:
             found[sea[0]] = [(False, 0, at, sea[1])]
+            seas.append(sea[0])
     for at in unknown:
         if all(at != match[2] for matches in found.values() for match in matches):
             report.add("unknown_unit", file, level="warning", column=header[at])
@@ -1029,9 +1058,9 @@ def read_profiles(content: bytes, report, choices=None):
         columns[target], stated[target] = at, (header[at], unit)
     for target, at in chosen.items():
         if at is not None:
-            match, sea = measured(at), _sea_bird(header[at])
+            match = measured(at)
             # A unit the name states counts only if it is one of this measurement's; otherwise it is asked for.
-            unit = match[2] if match and match[2] in MEASUREMENTS[target] else sea[1] if sea and sea[0] == target else "" if target == "ph" else _unit_of(target, below[at]) if not match and at < len(below) else None
+            unit = match[2] if match and match[2] in MEASUREMENTS[target] else "" if target == "ph" else _unit_of(target, below[at]) if not match and at < len(below) else None
             columns[target], stated[target] = at, (header[at], unit)
     _offer(header, columns, file, report)
     wanted = {target for target, value in MADE.items() if (choices or {}).get(target) == value}
@@ -1058,6 +1087,10 @@ def read_profiles(content: bytes, report, choices=None):
     if 0 < len(empty) < len(table):
         report.add("no_depth", file, level="warning", column="depth_m", row=empty[0], count=len(empty))
         table = [(line, record) for line, record in table if not NINES.fullmatch(record.get("depth_m", ""))]
+    _leave_out_unclean(table, columns, stated, [target for target in seas if target != "depth_m"], report)
+    if set(stated) <= {"depth_m"} and not missing and good:
+        report.add("no_measurements", file)
+        good = False
     if not _make(table, columns, wanted, report) or missing or not good:
         return None
     _add_times(table, "date", file, report)

@@ -519,14 +519,19 @@ are sent. The daily or monthly mean, lowest and highest are; with one reading a 
   than 60 columns. The choice is kept as `not:<column name>` beside the other column choices and stays when the file is replaced, for as long as the new file has that column.
   A saved dataset's choice changes only together with its files, like the others. Doubtful names are listed first; a long list is cut and the page says how many are missing.
 - *Sea-Bird's names* (`depSM`, `t090C`, `sal00`, `sbeox0Mg/L`, ...) are read, with their unit, where the name leaves no doubt and no usual name gives the same measurement.
-  Not read: second sensors, sigma, fluorescence in volts, and the raw `.cnv` file.
+  Not read: second sensors, sigma, fluorescence in volts, and the raw `.cnv` file. Such a column is left out, with a warning, if it holds text or its values don't fit the unit:
+  a dataset that was fine without it must stay usable. A unit the person chose for such a column stays.
+- *A remark over several lines* may have as many commas as the table if each such line is plainly words (no figure, no empty part, a space after each comma). This is pointed out;
+  anything that could be a row is refused as before.
 - *A second line with only units* gives the units and is no reading. If the column's name and that line disagree, the person is asked.
 - *Depths from -0.3 to 0 m* count as 0 in a cast that also goes down, and the page says so. Deeper negative depths still block saving. The 0.3 m is a choice, not taken from a standard.
 - *A time with its own offset and no chosen zone:* a cast's day is counted in that offset. Samples keep their days in UTC, and the page says so.
-- *Station and day from a cast ID:* a label that is only a time of day (`20240601-0930`) is not offered as a station.
+- *Station and day from a cast ID:* a label that is only a time of day (`20240601-0930`) is not offered as a station if the date column has the same times.
+  Otherwise it may be a station such as `0101`: it is offered, and pointed out once chosen.
   Casts made from station and date that lie on both sides of midnight, at most 30 minutes apart, are pointed out.
-- *Loggers:* the page points out a name that may mean °F (`T_F`), a named zone that isn't used (`EST`, `KST`, `Tokyo time`), and 2 to 5 dates that alone settle the order
-  of many others; the person can then choose the order. With two temperature columns of unknown names, the person is asked which is the water.
+- *Loggers:* the page points out a name that may mean °F (`T_F`), a named zone that isn't used (`EST`, `KST`, `Tokyo time`), another zone beside the one that is read
+  (`Time (UTC, IST)` stays UTC), and 2 to 5 dates that alone settle the order of many others; once they are corrected in the file, the person is asked for the order.
+  `Local time, UTC available` was read as UTC, which was plainly wrong: the person's zone counts now. With two temperature columns of unknown names, the person is asked which is the water.
 - *Two tabs:* a change of a unit or column no longer sends the time zone that tab had.
 - *Going back:* `RULES` was raised to 11, so an older API checks such a dataset again. It doesn't know the unticked columns and counts them as species again, with the usual warning;
   a CTD file with Sea-Bird's names, a line of units or a depth above 0 no longer passes there and is left out. The files are kept.

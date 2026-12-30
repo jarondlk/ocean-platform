@@ -243,7 +243,7 @@ test("what was read from times, units and depths is said in both languages", () 
   const say = (code: string, file: string, more = {}) => ["en", "ja"].map(locale => myData.problemText({ code, level: "warning", file, count: 2, examples: [], ...more } as any, locale as "en"));
   assert.match(say("zone_in_times", "samples", { to: "UTC+09:00" })[0], /UTC\+09:00.*counted in UTC/); assert.match(say("zone_in_times", "profiles", { to: "UTC+09:00" })[0], /Days are counted in it/);
   assert.match(say("few_dates_settle", "temperatures", { to: "day/month/year" })[1], /2件.*日\/月\/年/); assert.match(say("maybe_fahrenheit", "temperatures", { column: "T_F" })[0], /“T_F” may mean °F/);
-  for (const code of ["not_species", "no_species_left", "unit_line", "above_surface", "station_like_time", "cast_over_midnight"]) for (const text of say(code, "profiles")) assert.doesNotMatch(text, /needs a look|確認が必要な点/);
+  for (const code of ["not_species", "no_species_left", "unit_line", "remark_like_row", "another_zone", "column_left_out", "above_surface", "station_like_time", "cast_over_midnight"]) for (const text of say(code, "profiles")) assert.doesNotMatch(text, /needs a look|確認が必要な点/);
   const report = { ok: true, summary: {}, problems: [{ code: "zone_in_times", level: "note", file: "profiles", to: "UTC+09:00", count: 1, examples: [] }] };
   assert.doesNotMatch(render(page.Check, { report, locale: "en" }), /<details/);
 });

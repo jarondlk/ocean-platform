@@ -46,13 +46,15 @@ _ZONE = re.compile(r"(?:(?<![A-Za-z])(?i:GMT|UTC|JST)|(?i:(?<=time)|(?<=date)|(?
 # Hours are read only when nothing else could be meant: "+09:00", or "+ 9" and "+9 hours" up to a bracket or the end. "GMT - 5 min mean" has none.
 _HOURS = re.compile(r"\s*(?P<sign>[+\-−±])\s*(?P<hours>\d{1,2})(?::?(?P<minutes>[0-5]\d))?(?:\s*(?:h(?:(?:ou)?rs?)?\b|時間))?(?=\s*(?:$|[)(\]\[」】,;/]))"
                     r"|\s*(?P<sign2>[+\-−])(?P<hours2>\d{1,2}):(?P<minutes2>[0-5]\d)(?![\d:.A-Za-z])", re.I)
-_MORE = re.compile(r"[\s._:]*\d|\s*\?|[\s._:,;/=()\[\]」】]*(?:[+\-−±‐–—ー]\s*\d|[+±]|plus|minus|offset|ahead|behind|local|converted|corrected|to(?![A-Za-z])|プラス|マイナス|以外|では?な|から|より|に\s*\d|現地|available|also)", re.I)  # says more about the zone than can be read
+_MORE = re.compile(r"[\s._:]*\d|\s*\?|[\s._:,;/=()\[\]」】]*(?:[+\-−±‐–—ー]\s*\d|[+±]|plus|minus|offset|ahead|behind|local|converted|corrected|to(?![A-Za-z])|プラス|マイナス|以外|では?な|から|より|に\s*\d|現地)", re.I)  # says more about the zone than can be read
 _SPAN = r"\s*(?:h(?:(?:ou)?rs?)?\b|時間)?"
 _HOURS_BEFORE = re.compile(r"(?:^|(?<=[\s(\[「【,;_]))(?P<sign>[+\-−])(?P<hours>\d{1,2})(?::?(?P<minutes>[0-5]\d))?" + _SPAN + r"[\s_]*$", re.I)  # "+09:00 UTC"
 _MORE_BEFORE = re.compile(r"(?:[+\-−±‐–—ー]\s*\d[\d:.]*" + _SPAN + r"[\s_)\](\[」】「【,;:=]*|(?<![A-Za-z\d])\d[\d:.]*" + _SPAN + r"[\s_]*|(?:[+\-−]?\d[\d:.]*" + _SPAN + r"\s*)?(?:ahead|behind|before|after)(?:\s*of)?[\s_]*)$", re.I)
 _ETC = re.compile(r"(?<![A-Za-z])Etc/$", re.I)  # there the signs are turned round: Etc/GMT-9 is 9 hours ahead
 _DENIED = re.compile(r"(?:(?<![A-Za-z])(?:not?|non|from|except|instead)(?![A-Za-z])[^,;()]{0,20}|local\s*/\s*|非)$", re.I)
 _LOCAL = re.compile(r"(?<![A-Za-z])local|現地", re.I)  # beside "UTC" without hours, it isn't clear which of the two the times are in
+_ELSEWHERE = re.compile(r"\s*(?:is\s+)?(?:also\s+)?available", re.I)  # "Local time, UTC available": the times are not in UTC
+_AS_JAPAN = re.compile(r"Asia/(?:Tokyo|Seoul)|(?:(?:time|date|stamp)[\s_]*)?KST|Tokyo|Japan|Osaka|Seoul|Korea|東京|韓国|ソウル", re.I)  # nine hours ahead, as JST
 # Zones that are named but not read: "EST" can be one of two, and a place says it only in words. The person's choice counts, and that is said.
 _OTHER_ZONE = re.compile(r"(?<![A-Za-z])(?:[ECMP][SD]T|AK[SD]T|HST|KST|CES?T|EES?T|WES?T|BST|IST|MSK|SGT|HKT|PHT|ICT|WIB|A[CEW][SD]T|NZ[SD]T)(?![A-Za-z])|(?i:(?:time|date|stamp)[\s_]*(?:kst|est|edt|cst|cdt|mst|mdt|pst|pdt|hst|cet|cest|bst)(?![A-Za-z]))"
                          r"|(?<![A-Za-z])(?i:Asia|Europe|America|Australia|Pacific|Atlantic|Africa|Indian)/[A-Za-z]")
@@ -60,9 +62,9 @@ _PLACE_ZONE = re.compile(r"(?<![A-Za-z])(?:Tokyo|Japan(?:ese)?|Osaka|Seoul|Korea
 _SERIAL_NUMBER = re.compile(r"S/N", re.I)
 _CHANNEL = re.compile(r"^\s*ch(?:annel)?[\s.:]*\d{1,3}\s*[-:]\s*", re.I)
 _UNIT = (r"°\s*{0}(?![A-Za-z])|(?<![A-Za-z])deg(?:rees?)?[\s._]*{0}(?![A-Za-z])|[(\[]\s*{0}\s*[)\]]|(?:temp(?:erature)?|sst|水温)[\s_.,/\-]*{0}(?![A-Za-z])")
-_FAHRENHEIT = re.compile(_UNIT.format("F") + "|fahrenheit|[華カ]氏", re.I)
-# Names that may state °F, such as "T_F", "温度F" or "Temp in F". They don't settle it: the unit is asked for, and °C is pointed out.
-_MAYBE_FAHRENHEIT = re.compile(r"(?:^|[\s_.,/\-(\[]|[^\W\da-z_])o?F(?![A-Za-z\d])", re.I)
+_FAHRENHEIT = re.compile(_UNIT.format("F") + "|fahrenheit|華氏", re.I)
+# Names that may state °F, such as "T_F", "温度F", "カ氏" or "Temp in F". They don't settle it: the unit is asked for, and °C is pointed out.
+_MAYBE_FAHRENHEIT = re.compile(r"(?:^|[\s_.,/\-(\[]|[^\W\da-z_])o?F(?![A-Za-z\d])|カ氏", re.I)
 _CELSIUS = re.compile(_UNIT.format("C") + r"|celsius|centigrade|摂氏|(?:水温|[(\[])\s*度", re.I)
 _WHEN = re.compile(r"(\d{1,4})([-/.])(\d{1,2})\2(\d{1,4})(?:[T ] *(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)? ?([AP]M)? ?(Z|[+-]\d{2}:?\d{2})?)?", re.I)
 _EXCEL_DAY = re.compile(r"^(?:1899-12-3[01]|1900-01-0[01])[T ]\s*(?=\d)")  # before a cell that holds only a time, once saved as text
@@ -108,12 +110,11 @@ def _iso_time(seconds: int, minutes: int) -> str:
 
 
 def _zone(name: str) -> tuple[str, int | None, bool]:
-    """A column's name without the time zone it states, that zone in minutes ahead of UTC, and whether it seems to state one that can't be read for certain."""
+    """A column's name without the time zone it states, that zone in minutes ahead of UTC, and whether there is a doubt: one that can't be read for certain, or another one beside it."""
     text = unicodedata.normalize("NFKC", name[:MAX_NAME])
     found = list(_ZONE.finditer(text))
-    other = _OTHER_ZONE.search(text)
     if not found:
-        return name, None, bool(other or _PLACE_ZONE.search(text))
+        return name, None, bool(_OTHER_ZONE.search(text) or _PLACE_ZONE.search(text))
     zones, end, cut = set(), 0, None
     for one in found:
         after, utc = text[one.end():], one[0].upper() in ("GMT", "UTC")
@@ -124,7 +125,7 @@ def _zone(name: str) -> tuple[str, int | None, bool]:
             if _ETC.search(text[:one.start()]):
                 stated = -stated
             minutes = stated if abs(stated) <= 14 * 60 and not (sign == "±" and ahead) and (utc or stated == 540) else None
-        elif _MORE.match(after) or other or utc and _LOCAL.search(text):
+        elif _MORE.match(after) or utc and _ELSEWHERE.match(after) and _LOCAL.search(text[:one.start()]):
             minutes = None
         between = text[end:one.start()]  # what stands before it, without the hours of a zone named earlier
         if earlier := _HOURS_BEFORE.search(between):
@@ -140,7 +141,14 @@ def _zone(name: str) -> tuple[str, int | None, bool]:
     before = _DENIED.sub("", _ETC.sub("", text[:cut])).rstrip(" ,;([-_.")
     if len(zones) > 1 or None in zones:  # "UTC→JST": no telling which
         return before or name, None, True
-    return before or text[end:].lstrip(" ,;)]-_"), zones.pop(), False
+    stated = zones.pop()
+    return before or text[end:].lstrip(" ,;)]-_"), stated, not any(_HOURS.match(text[one.end():]) for one in found) and _another_zone(text, stated)
+
+
+def _another_zone(text: str, stated: int) -> bool:
+    """Whether a name also speaks of a zone that differs from the one it states. "UTC, not EST" and "JST (Asia/Tokyo)" don't."""
+    others = [*_OTHER_ZONE.finditer(text), *_PLACE_ZONE.finditer(text), *(_LOCAL.finditer(text) if stated == 0 else ())]
+    return any(not _DENIED.search(text[:one.start()]) and not (stated == 540 and _AS_JAPAN.match(text, one.start())) for one in others)
 
 
 def _zone_in(name: str) -> tuple[str, int | None]:
@@ -343,6 +351,8 @@ def read(files: dict, zone: str | None, units: dict | None, report=None) -> tupl
     chosen = int(TIME_ZONES[zone].total_seconds() // 60) if zone in TIME_ZONES else None
     if stated is None and NONE in table.offsets and any(_zone(header[columns[name]])[2] for name in ("clock", "time") if name in columns):
         report.add("zone_unclear", FILE, level="warning", column=named["time"])
+    if stated is not None and NONE in table.offsets and (doubtful := next((named[name] for name in ("clock", "time") if name in columns and _zone(named[name])[1:] == (stated, True)), None)):
+        report.add("another_zone", FILE, level="warning", column=doubtful, to=zone_name(stated))
     found = table.loggers(stated, chosen, report, ((choices or {}).get(DATE_ORDER) or "").removeprefix("="))
     if found is None:
         return None
@@ -520,7 +530,6 @@ class _Table:
         if dates.open.any():
             pairs, first = np.unique(group * len(days) + day_of, return_index=True)
             starts, seen, options, unclear = np.searchsorted(pairs, np.arange(len(groups) + 1) * len(days)), {}, set(), False
-            settled, doubts = {}, {}  # {group: (order, first row, days)} and {group: (the other order, first row that doesn't fit it, how many)}
             for at in range(len(groups)):
                 mine = np.arange(starts[at], starts[at + 1])
                 mine = mine[dates.open[pairs[mine] % len(days)]]
@@ -532,26 +541,16 @@ class _Table:
                     able = [at for at in able if DATE_ORDERS[at] == chosen]
                 elif (other := dates.doubt(pairs[mine] % len(days), able[0])) is not None:
                     odd = mine[dates.read[other, pairs[mine] % len(days)] == NO_DAY]
-                    doubts[at] = other, int(first[odd].min()), len(odd)
+                    report.add("few_dates_settle", FILE, level="warning", column=column, to=DATE_ORDERS[able[0]], count=len(odd), row=self.lines[int(first[odd].min())], value=self.texts[int(first[odd].min())])
                 order = able[0] if able else None
                 if order is None:
                     unclear = True
                     report.add("date_order", FILE, column=column, row=self.lines[line], value=self.texts[line])
                 else:
-                    settled[at] = order, line, len(mine)
-            read = chosen
-            for at, (other, line, count) in doubts.items():
-                order, *rest = settled[at]
-                if not options and DATE_ORDERS[other] == chosen:
-                    settled[at] = other, *rest
-                    continue
-                report.add("few_dates_settle", FILE, level="warning", column=column, to=DATE_ORDERS[order], count=count, row=self.lines[line], value=self.texts[line])
-                read = read or DATE_ORDERS[order]
-            for at, (order, line, count) in settled.items():
-                orders[at] = order
-                seen.setdefault(order, []).append((self.lines[line], self.texts[line], count))
-            if (options or doubts) and FILE in report.columns:
-                report.columns[FILE]["orders"] = {"options": [DATE_ORDERS[at] for at in sorted(options or {0, 1})], "read": (chosen if options else read) or None}
+                    orders[at] = order
+                    seen.setdefault(order, []).append((self.lines[line], self.texts[line], len(mine)))
+            if options and FILE in report.columns:
+                report.columns[FILE]["orders"] = {"options": [DATE_ORDERS[at] for at in sorted(options)], "read": chosen or None}
             if unclear:
                 return None
             for order, found in seen.items():
