@@ -42,7 +42,13 @@ Open work and owners: [beta/USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 Owners and order are in [USABLE_BETA_PLAN.md](beta/USABLE_BETA_PLAN.md).
 
 - **Review:** the four collections available on Dec 23 show "Internally reviewed" (owner decision; `frontend-v1/src/review.ts`). Their sealed records still say `not_reviewed`, and a new collection starts as "Not reviewed". Still marked unreviewed: the MUR rectangle and quality rules, the metagenome genus names (no taxonomist) and the source register's own details.
-- **Source facts:** licences, the ANEMONE citation and the CTD and metagenome creators are not recorded.
+- **Source facts, for later review:** not recorded, so `catalogue_sources/entries.json` says null (never fill one in by guess):
+  - licence: ANEMONE, both CTD collections, the metagenome and both satellite sources;
+  - how to cite: ANEMONE, both CTD collections and the metagenome;
+  - who made the data and where it came from: both CTD collections and the metagenome.
+
+  Raw files of two of these are in this public repository: `data/raw/ctd/CTD_Onagawa.tsv` and `data/raw/meta/`.
+  `LICENSE` (MIT) doesn't say whether it covers data. To decide: may they stay public, and under which terms.
 - **CodeQL:** 0 open alerts. On Dec 3, 37 clear-text-password alerts in archived `docs/plans` evidence were dismissed as won't-fix and the one in `deploy/gcp/beta/operator/operator.py` as a false positive (all error messages are literals; results are metadata). Default setup cannot exclude paths, so new evidence copies under `docs/` may raise alerts again.
 - **Domain move follow-ups:** none left. Signed-in check passed, HTTP→HTTPS redirect added, the `:443` removed from the HTTPS redirects (the HTTP→HTTPS one still writes it; browsers drop it, so nothing to fix), and the unused `beta.` redirect URI removed from the sign-in client, all Dec 3 ([runbook](../../../deploy/gcp-v1/domain-move/README.md), Phase 2).
 - **Evaluation:** the job must follow each API release; the refusal check relies on a phrase list and should also count the AI judge's verdict (that fix is on hold, owner decision Dec 3). Unscheduled by owner decision (Dec 3).
