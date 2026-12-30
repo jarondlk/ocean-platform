@@ -18,7 +18,7 @@ import pandas as pd
 
 from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
-from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SOURCES, Tools, _clean, _listed, _records, last_day
+from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SIMILAR, SOURCES, Tools, _clean, _listed, _name, _records, _whole, last_day, similar_names
 
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
@@ -128,6 +128,7 @@ def _same(text: str) -> str:
 
 
 class _Counts(Tools):
+    WHOLE = ""
     COUNTRY_NOTE = "read as no filter by place: every sample is included, also any taken outside Japan."
 
     def _exact_site(self, place):
@@ -139,12 +140,12 @@ class _Counts(Tools):
 
     @staticmethod
     def _named_mask(frame, taxon):
-        return Tools._named_mask(frame, taxon) | (frame.written.str.lower() == taxon.strip().lower())
+        return Tools._named_mask(frame, taxon) | (frame.written.map(_name) == _name(taxon))
 
     @staticmethod
     def _taxon_mask(frame, taxon):
         # The name as the person wrote it finds the same rows as OCEAN's name for it.
-        return Tools._taxon_mask(frame, taxon) | (frame.written.str.lower() == taxon.strip().lower())
+        return Tools._taxon_mask(frame, taxon) | (frame.written.map(_name) == _name(taxon))
 
     def _name_known(self, taxon) -> bool:
         return True  # counted as zero, with NAME_MISSING beside it
@@ -311,8 +312,10 @@ class OwnTools:
     @staticmethod
     def _unnamed(d: OwnDataset, taxon: str | None, result: dict) -> dict:
         """The result, with a remark if no detection anywhere in the dataset has the name asked for."""
-        if taxon and not _Counts._taxon_mask(d.counts.data.detections, taxon).any():
-            result["name_not_in_dataset"] = NAME_MISSING
+        det = d.counts.data.detections
+        if taxon and not _Counts._taxon_mask(det, taxon).any():
+            similar = similar_names(taxon, pd.unique(pd.concat([det.taxon, det.written, det.genus, det.family])))
+            result["name_not_in_dataset"] = NAME_MISSING + (" " + SIMILAR.format(", ".join(similar)) if similar else "")
         return result
 
     # -- tools ------------------------------------------------------------
@@ -471,7 +474,7 @@ class OwnTools:
             if taxon:
                 # The name in the person's file may be another spelling of one they matched to OCEAN's.
                 every = d.counts.data.detections
-                same = every[~every.not_matched & (every.written.str.lower() == taxon.strip().lower())].taxon
+                same = every[~every.not_matched & (every.written.map(_name) == _name(taxon))].taxon
                 theirs_name = same.iloc[0] if len(same) else taxon
                 found = set(their_det[Tools._taxon_mask(their_det, theirs_name)].sample_id)
                 result["taxon"] = taxon
@@ -560,14 +563,22 @@ class OwnTools:
                 groups["date"] = groups.date.dt.strftime("%Y-%m-%d")
             if len(groups) > CTD_GROUPS[by]:
                 told["not_shown"] = {"groups": len(groups) - CTD_GROUPS[by], "note": "Only the oldest are listed. Ask for one station or a shorter period."}
-            return {**told, "observations": len(p), "casts": int(p.cast.nunique()), "stations": int(p.station.nunique()),
+            return {**told, **_whole(p.value, 6 if unit == "g/cm³" else 3), "observations": len(p), "casts": int(p.cast.nunique()), "stations": int(p.station.nunique()),
                     "dates": [_day(p.date.min()), _day(p.date.max())], "left_out": left_out, "groups": _records(groups, CTD_GROUPS[by]),
                     "beside_ocean": _ocean_variable(mine, unit)}
         return self._each(dataset, work, CTD_LIMITS, "ctd")
 
+    @staticmethod
+    def _extreme(days: pd.DataFrame, which: str) -> dict:
+        """The day with the lowest or highest daily mean: the first of them, and how many others are as low or high."""
+        means = days["mean"].round(2)
+        day = days.loc[getattr(means, which)()]
+        same = int((means == round(day["mean"], 2)).sum()) - 1
+        return {"date": day.date, "daily_mean": round(float(day["mean"]), 2), "readings": int(day.readings), **({"other_days_with_this_mean": same} if same else {})}
+
     def my_logger_temperature(self, dataset: str | None = None, site: str | None = None, date_from: str | None = None,
                               date_to: str | None = None, group_by: str = "month") -> dict:
-        """Water temperature in °C from the person's own temperature loggers, for a site and period, by month or day: mean, lowest and highest reading. Each logger is listed apart."""
+        """Water temperature in °C from the person's own temperature loggers, for a site and period, by month or day: mean, lowest and highest reading, and the coldest and warmest day by daily mean. Each logger is listed apart."""
         by = "day" if group_by == "day" else "month"
         since = str(pd.Timestamp(date_from).date()) if date_from else None
         until = str(last_day(date_to).date()) if date_to else None
@@ -599,7 +610,7 @@ class OwnTools:
                 short += max(len(groups) - room, 0)
                 result.append({**Loggers.about(one), "mean": round(float((days["mean"] * days.readings).sum() / days.readings.sum()), 2), "min": round(float(days["min"].min()), 2),
                                "max": round(float(days["max"].max()), 2), "first": days.date.min(), "last": days.date.max(), "days_with_readings": len(days),
-                               "readings": int(days.readings.sum()), "groups": _records(groups, room)})
+                               "readings": int(days.readings.sum()), "coldest_day": self._extreme(days, "idxmin"), "warmest_day": self._extreme(days, "idxmax"), "groups": _records(groups, room)})
             left = {**({"groups": short} if short else {}), **({"loggers": len(found) - LOGGERS_SHOWN} if len(found) > LOGGERS_SHOWN else {})}
             return {**told, "unit": "°C", "group_by": by, "days_counted_in": data.zone, "loggers": result,
                     **({"not_shown": {**left, "note": "Only the oldest are listed. Ask for one site, a shorter period, or months."}} if left else {})}

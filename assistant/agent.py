@@ -13,8 +13,10 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
+import unicodedata
 
 from google import genai
 from google.genai import types
@@ -117,6 +119,12 @@ def own_system(own) -> str:
             + (OWN_LOGGER_SYSTEM.format(count=own.logger) if own.logger else ""))
 
 
+def _numbers(text: str) -> set[float]:
+    """The numbers in a text that say something: no list numbers, days or months."""
+    found = {float(token.replace(",", "")) for token in re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", unicodedata.normalize("NFKC", text))}
+    return {n for n in found if n > 12 or n != int(n)}
+
+
 def _credentials():
     """Application default credentials when present; otherwise the gcloud login's token."""
     if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or Path(
@@ -172,9 +180,10 @@ class Assistant:
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
         calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
         figures, overview = [], []
+        asking = config
         while True:
-            parts, calls, text, last_usage = [], [], [], None
-            for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=config):
+            parts, calls, text, last_usage, first = [], [], [], None, model_calls == 0
+            for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=asking):
                 if chunk.usage_metadata:
                     last_usage = chunk.usage_metadata
                 for candidate in chunk.candidates or []:
@@ -184,12 +193,20 @@ class Assistant:
                             calls.append(part.function_call)
                         elif part.text and not getattr(part, "thought", False):
                             text.append(part.text)
-                            if not calls:
+                            if not calls and not first:
                                 yield {"type": "text", "delta": part.text}
             model_calls += 1
             if last_usage:
                 usage["input_tokens"] += last_usage.prompt_token_count or 0
                 usage["output_tokens"] += last_usage.candidates_token_count or 0
+            asking = config
+            if first and text and not calls:
+                # An answer without any lookup may repeat numbers from the conversation. New ones are made up: it is not shown, and the model has to look something up.
+                said = " ".join([config.system_instruction, *(part.text or "" for content in contents for part in content.parts or [])])
+                if _numbers("".join(text)) - _numbers(said):
+                    asking = config.model_copy(update={"tool_config": types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY"))})
+                    continue
+                yield {"type": "text", "delta": "".join(text)}
             contents.append(types.Content(role="model", parts=parts))
             if not calls or len(calls_made) >= MAX_TOOL_CALLS:
                 answer = "".join(text).strip()

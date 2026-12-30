@@ -44,12 +44,83 @@ def places(tmp_path):
     ("2020 Asa", {"a1"}), ("Yacht", {"ay"}), ("Sekine", {"m0", "m1", "m2"}),
     ("Achth", set()), ("Shima", set()), ("Tsu", set()),  # only letters inside a word of a site name
     ("Oki", {"o"}),  # not Okinawa
-    ("Asamushi, Aomori", {"a1", "a2"}), ("青森県むつ湾", {"a1", "a2", "ay"}), ("Mutsu Bay and Hokkaido", {"a1", "a2", "ay"}), ("青森以外", set()),
+    ("Asamushi, Aomori", {"a1", "a2"}), ("青森県むつ湾", {"a1", "a2", "ay"}), ("Onagawa, Miyagi and Okinoshima", {"o"}),
     ("むつ", {"a1", "a2", "ay"}), ("Ｍｕｔｓｕ　Ｂａｙ", {"a1", "a2", "ay"}), ("相模原", set()),
     ("Mutsu", {"a1", "a2", "ay"}), ("陸奥湾", {"a1", "a2", "ay"}), ("青森県", {"a1", "a2", "ay", "m0", "m1", "m2"}), ("Aomori Prefecture, Japan", {"a1", "a2", "ay", "m0", "m1", "m2"}),
     ("北", set()), ("Mori", set()), ("Sea of Japan", set()), (" - ", set())])
 def test_a_site_comes_before_an_area_and_an_area_only_by_its_own_name(places, name, ids):
     assert set(places._select(place=name)[0].sample_id) == ids
+
+
+MUTSU, SEKINE = {"a1", "a2", "ay"}, {"m0", "m1", "m2"}
+
+
+@pytest.mark.parametrize("name, ids", [
+    ("青森以外", {"s1", "s10", "o"}), ("青森県を除く", {"s1", "s10", "o"}), ("outside Aomori", {"s1", "s10", "o"}), ("Japan except Aomori", {"s1", "s10", "o"}), ("not in Aomori", {"s1", "s10", "o"}),
+    ("Aomori except Mutsu Bay", SEKINE), ("陸奥湾以外の青森", SEKINE), ("青森（陸奥湾を除く）", SEKINE), ("青森の陸奥湾以外", SEKINE), ("Aomori (not Mutsu Bay)", SEKINE),
+    ("everywhere except Aomori and Okinoshima", {"s1", "s10"}), ("青森とOkinoshima以外", {"s1", "s10"}), ("Aomori other than Asamushi", {"ay", *SEKINE}),
+    ("except MutsuSekine", {*MUTSU, "s1", "s10", "o", "n"}),  # a site is known by its name, so a sample without a position stays
+    ("青森をのぞく", {"s1", "s10", "o"}), ("non-Aomori", set()), ("Aomori (Mutsu Bay excluded)", set()),
+    ("except Atlantis", set()), ("Atlantis except Aomori", set()), ("日本以外", set())])
+def test_a_place_left_out_is_never_the_place_taken(places, name, ids):
+    assert set(places._select(place=name)[0].sample_id) == ids
+
+
+@pytest.mark.parametrize("name, ids", [
+    ("Mutsu Bay and Okinoshima", {*MUTSU, "o"}), ("陸奥湾とOkinoshima", {*MUTSU, "o"}), ("Mutsu Bay & Atlantis", MUTSU), ("Mutsu Bay or Aomori", {*MUTSU, *SEKINE}),
+    ("MutsuSekine, Okinoshima", {*SEKINE, "o"}), ("Sagami Bay, Aomori", {*MUTSU, *SEKINE}), ("Atlantis and Lemuria", set())])
+def test_places_named_together_are_taken_together(places, name, ids):
+    assert set(places._select(place=name)[0].sample_id) == ids
+
+
+def test_which_places_were_joined_or_left_out_is_told(places):
+    note = lambda name: places._select(place=name)[1][0]  # noqa: E731
+    assert "samples of Mutsu Bay and Okinoshima were taken together" in note("Mutsu Bay and Okinoshima") and "look each up alone" in note("Mutsu Bay and Okinoshima")
+    assert "only samples of Mutsu Bay" in note("Mutsu Bay and Atlantis") and "'Atlantis'" in note("Mutsu Bay and Atlantis")
+    assert "without those of Aomori" in note("青森以外") and "1 sample(s) without a position" in note("青森以外") and "'Atlantis'" in note("except Atlantis")
+    assert "'Atlantis'" in note("except Aomori and Atlantis")  # what couldn't be left out
+    rows = {"samples_examined": 40, "top_taxa": [{"taxon": t, "rank": "species", "samples_with_taxon": 3} for t in "ab"]}
+    title = lambda place: figures.build("detection_frequency", {"place": place}, rows, places.data)["place"]  # noqa: E731
+    assert (title("青森以外"), title("Mutsu Bay and Okinoshima")) == ("Japan − Aomori", "Mutsu Bay + Okinoshima")
+
+
+@pytest.mark.parametrize("place", ["Miyagi and Okinawa", "宮城、沖縄", "Miyagi and Onagawa"])
+def test_a_series_is_of_one_area(places, place):
+    assert "several areas" in places.area_sst_series(place)["error"]
+    assert "not one of the named" in places.area_sst_series("東京以外")["error"]
+
+
+def test_a_name_with_a_slip_is_told_what_it_may_be(places):
+    assert "almost like it: Engraulis japonicus" in places.detection_frequency("Engraulis japonica")["error"]
+    assert "almost like it" not in places.detection_frequency("Mola mola")["error"]
+
+
+def test_counts_of_the_other_sites_need_no_adding_up(many, places):
+    found = many.find_places("Japan")
+    others = found["other_sites"]
+    assert len(found["sites"]) == 10 and len(others["sites"]) == 40 and others["site_count"] == found["site_count"] - 10
+    assert others["not_shown"]["sites"] == others["site_count"] - 40
+    assert others["samples"] == 400 - sum(s["samples"] for s in found["sites"]) and "other_sites" not in places.find_places("Japan")
+    found = places.list_samples(limit=2)
+    assert found["site_count"] == 7 and found["samples_by_site"][0] == {"site": "MutsuSekine", "samples": 3} and sum(s["samples"] for s in found["samples_by_site"]) == found["total"]
+    edna = many.overview()["edna"]
+    assert edna["samples_and_negative_controls"] == edna["samples"] + edna["negative_controls"] == 400
+
+
+def test_samples_that_no_map_can_show_are_counted(places):
+    assert places.list_samples()["samples_at_sites_without_position"] == 1 and "samples_at_sites_without_position" not in places.list_samples(place="Aomori")
+
+
+def test_a_summary_of_temperatures_still_says_how_many_samples_there_are(places):
+    places.data.samples["sst_c"] = [15.0, None] * 5
+    found = places.sst_summary()
+    assert (found["samples"], found["samples_with_sst"], found["samples_without_sst"]) == (10, 5, 5) and all("samples" not in group for group in found["groups"])
+
+
+def test_a_mean_over_several_months_is_given(many):
+    many.data.profiles.loc[many.data.profiles.date.dt.month == 3, "temperature_c"] = 40.0
+    found = many.ctd_profiles(area="M", date_from="2024-02", date_to="2024-04")
+    assert (found["mean"], found["min"], found["max"]) == (20.0, 10.0, 40.0)
 
 
 @pytest.mark.parametrize("name", ["Japan", "japan", "日本", "全国"])
@@ -69,7 +140,7 @@ def test_how_a_place_was_read_is_always_told(places):
     note = lambda name: places._select(place=name)[1][0]  # noqa: E731
     assert "read as named area Mutsu Bay" in note("Mutsu") and "read as named area Aomori" in note("青森県")
     assert "exactly this name" in note("MutsuSekine") and "nothing was found" in note("Mori")
-    assert "samples of OtsuSt1, OtsuSt10 were taken" in note("Otsu") and note("Mutsu Bay and Hokkaido").endswith("Also named but not used: Hokkaido.")
+    assert "samples of OtsuSt1, OtsuSt10 were taken" in note("Otsu") and note("Mutsu Bay, Aomori").endswith("Also named but not used: Aomori.")
 
 
 def test_a_note_names_the_first_sites_and_counts_the_rest(many):
@@ -151,7 +222,7 @@ def test_sites_are_listed_with_the_most_found_first_and_the_rest_is_counted(many
 
 @pytest.mark.parametrize("name, args, key, shown, missing", [
     ("detection_frequency", {"group_by": "site"}, "by_site", 60, 140), ("ctd_profiles", {"group_by": "cast"}, "groups", 60, 36),
-    ("find_places", {"name": "Site"}, "sites", 50, 150), ("list_samples", {}, "samples", 20, 380)])
+    ("list_samples", {}, "samples", 20, 380)])
 def test_a_cut_list_says_how_many_are_missing(many, name, args, key, shown, missing):
     result = getattr(many, name)(**args)
     assert (len(result[key]), result["not_shown"][key]) == (shown, missing) and f"{key}: only" in result["not_shown"]["note"]
@@ -160,7 +231,7 @@ def test_a_cut_list_says_how_many_are_missing(many, name, args, key, shown, miss
 def test_satellite_temperatures_by_site_say_what_is_missing(many):
     many.data.samples["sst_c"] = 15.0
     result = many.sst_summary(group_by="site")
-    assert len(result["groups"]) == 60 and result["not_shown"]["groups"] == 140 and result["groups"][0]["samples"] == 2
+    assert len(result["groups"]) == 60 and result["not_shown"]["groups"] == 140 and result["groups"][0]["samples_with_sst"] == 2
 
 
 def test_long_name_lists_are_cut_openly_and_whole_ones_say_nothing(tmp_path):
