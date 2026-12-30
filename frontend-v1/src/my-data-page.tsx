@@ -249,7 +249,7 @@ function One({ id, locale, client, go, lost, tell, onAsk }: Props & { id: string
     {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} note={folder && folderText(folder, locale)} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone), { news: checked })} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", undefined, { [name]: unit }), { news: checked })}
       onColumns={(columns) => void run("replace", () => client.replace(id, "check", undefined, undefined, undefined, columns), { focus: "md-new", news: checked })}
       onUse={() => { setFolder(null); void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token), { focus: "md-files", news: () => say(locale, "The new files are in use.", "新しいファイルを使用しています。") }); }} onCancel={() => { setFolder(null); void run("replace", () => client.replace(id, "cancel"), { focus: "md-files", news: () => say(locale, "New files discarded.", "新しいファイルを破棄しました。") }); }} />}
-    {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check"><h2 id="md-check" tabIndex={-1}>{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} zone="md-zone" locale={locale} />
+    {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check"><h2 id="md-check" tabIndex={-1}>{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} zone={draft ? "md-zone" : data.replacement ? "md-new-zone" : undefined} locale={locale} />
       {edna && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
       {draft && <SheetChoice report={data.report} locale={locale} busy={!!busy} onColumns={columns} />}
       {draft && <SiteName report={data.report} locale={locale} busy={!!busy} onColumns={columns} />}
@@ -436,7 +436,7 @@ const asked = (report: Report) => report.problems.some(p => p.code === "needs_ti
 /** Notes that change what the numbers mean: shown with the problems, never only inside the closed list. */
 const OPEN_NOTES = ["dates_read_as", "converted_fahrenheit", "zone_from_name", "depths_joined", "zone_in_times"];
 const shownProblems = (report: Report) => report.problems.filter(p => p.code !== "missing_file" && p.code !== "needs_unit" && p.level !== "note");
-/** What the check understood and what needs fixing. `zone`: the id of the list where the time zone is chosen. */
+/** What the check understood and what needs fixing. `zone`: the id of the list where the time zone is chosen; a saved dataset without new files has none. */
 export function Check({ report, before, zone, locale }: { report: Report; before?: Report; zone?: string; locale: Locale }) {
   const problems = shownProblems(report), open = report.problems.filter(p => OPEN_NOTES.includes(p.code)), notes = report.problems.filter(p => p.level === "note" && !OPEN_NOTES.includes(p.code));
   const shown = counts(report, locale), was = new Map(before ? counts(before, locale) : []);
@@ -445,7 +445,8 @@ export function Check({ report, before, zone, locale }: { report: Report; before
     {report.summary.zone && report.ok && <p className="md-muted">{say(locale, `Days are counted in ${report.summary.zone}.`, `日付は${report.summary.zone}で数えます。`)}</p>}
     {problems.length > 0 && <ul className="md-problems">{problems.map((p, i) => <li key={i} className={`is-${p.level}`}>
       {p.level === "error" ? <CircleAlert size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
-      <div><p><strong>{roleName(p.file, locale)}</strong> {zone && p.code === "needs_time_zone" ? <button type="button" className="md-link" onClick={() => document.getElementById(zone)?.focus()}>{problemText(p, locale)}</button> : problemText(p, locale)}</p>{p.code !== "needs_time_zone" && p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
+      <div><p><strong>{roleName(p.file, locale)}</strong> {zone && p.code === "needs_time_zone" ? <button type="button" className="md-link" onClick={() => document.getElementById(zone)?.focus()}>{problemText(p, locale)}</button> : p.code === "needs_time_zone" ? say(locale, "The times need a time zone, which can't be set on a saved dataset. Under “Files”, choose “Replace file” and add the same file again. Then choose the time zone and “Use the new files”.",
+        "時刻のタイムゾーンが必要ですが、保存済みのデータセットでは設定できません。「ファイル」の「差し替え」で同じファイルを追加し、タイムゾーンを選んでから「新しいファイルを使う」を選んでください。") : problemText(p, locale)}</p>{p.code !== "needs_time_zone" && p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}
     {!problems.length && report.ok && <p className="md-good"><CircleCheck size={16} aria-hidden="true" />{say(locale, "No problems found.", "問題は見つかりませんでした。")}</p>}
     {open.length > 0 && <ul className="md-problems md-open-notes">{open.map((p, i) => <li key={i} className="is-note"><Info size={16} aria-hidden="true" />
       <div><p>{problemText(p, locale)}</p>{p.examples.length > 0 && <small>{examplesText(p, locale)}</small>}</div></li>)}</ul>}

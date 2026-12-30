@@ -125,7 +125,7 @@ def _zone(name: str) -> tuple[str, int | None, bool]:
             if _ETC.search(text[:one.start()]):
                 stated = -stated
             minutes = stated if abs(stated) <= 14 * 60 and not (sign == "±" and ahead) and (utc or stated == 540) else None
-        elif _MORE.match(after) or utc and _ELSEWHERE.match(after) and _LOCAL.search(text[:one.start()]):
+        elif _MORE.match(after) or utc and _ELSEWHERE.match(after) and any(not _DENIED.search(text[:local.start()]) for local in _LOCAL.finditer(text[:one.start()])):
             minutes = None
         between = text[end:one.start()]  # what stands before it, without the hours of a zone named earlier
         if earlier := _HOURS_BEFORE.search(between):

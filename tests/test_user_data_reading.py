@@ -307,7 +307,7 @@ def test_names_of_times_that_leave_no_doubt_need_no_remark(name, zone):
     assert _zone(name)[1:] == (zone, False)
 
 
-@pytest.mark.parametrize("name, zone", [("Date Time JST (Asia/Tokyo)", 540), ("Time (JST; Asia/Tokyo)", 540), ("JST (KST)", 540), ("Time (UTC, not EST)", 0), ("Time (UTC) - not local", 0)])
+@pytest.mark.parametrize("name, zone", [("Date Time JST (Asia/Tokyo)", 540), ("Time (JST; Asia/Tokyo)", 540), ("JST (KST)", 540), ("Time (UTC, not EST)", 0), ("Time (UTC) - not local", 0), ("Time (not local), UTC available", 0), ("Time (not local time), UTC also available", 0)])
 def test_a_zone_that_is_said_twice_or_not_meant_leaves_no_doubt(name, zone):
     assert _zone(name)[1:] == (zone, False)
 
@@ -344,3 +344,16 @@ def test_dates_that_settle_their_order_need_no_remark():
 
 def test_the_usual_names_of_measurements_are_as_before():
     assert _measured("Temperature [ITS-90, deg C]") == ("temperature", 0, "?") and _measured("DO (mg/L)") == ("oxygen", 0, "mg/L")
+
+
+def test_a_saved_dataset_that_now_needs_a_zone_is_repaired_with_the_same_file(client):  # noqa: F811
+    client, _ = client
+    dataset = post(client, "create", {"name": "Bay", "kind": "logger"}).json()["dataset"]["id"]
+    upload(client, dataset, "temperatures", b"site,Time (UTC),temperature_c\nBay,2024-06-01 10:00,15\n")
+    assert post(client, "update", {"id": dataset, "status": "ready"}).status_code == 200
+    content = b'site,"Local time, UTC available",temperature_c\nBay,2024-06-01 10:00,15\n'
+    assert "needs_time_zone" in {p["code"] for p in upload_new(client, dataset, "temperatures", content).json()["dataset"]["replacement"]["report"]["problems"]}
+    assert post(client, "update", {"id": dataset, "details": {"time_zone": "Asia/Tokyo"}}).status_code == 409
+    assert post(client, "replace", {"id": dataset, "action": "check", "time_zone": "Asia/Tokyo"}).json()["dataset"]["replacement"]["report"]["ok"]
+    used = post(client, "replace", {"id": dataset, "action": "use"}).json()["dataset"]
+    assert used["report"]["ok"] and used["summary"]["zone"] == "UTC+09:00"
