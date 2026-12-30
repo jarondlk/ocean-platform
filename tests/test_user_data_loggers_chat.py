@@ -72,6 +72,13 @@ def test_temperatures_by_month_and_day_each_logger_apart(client, factory, ocean)
     assert "Several of your sites" in only(mine.my_logger_temperature(site="mock p"))["error"]
 
 
+def test_the_coldest_and_warmest_day_are_given_also_where_days_are_not_listed(client, factory, ocean):  # noqa: F811
+    _, mine = own(client, factory, ocean, series(24 * 400, lambda i: 15 - 2 * (i // 24 == 300) + 3 * (i // 24 in (310, 320))))
+    logger, = only(mine.my_logger_temperature())["loggers"]
+    assert (logger["coldest_day"]["date"], logger["coldest_day"]["daily_mean"]) == ("2025-03-28", 13.0)
+    assert logger["warmest_day"] == {"date": "2025-04-07", "daily_mean": 18.0, "readings": 24, "other_days_with_this_mean": 1}
+
+
 def test_a_long_answer_is_cut_short_and_says_so(client, factory, ocean):  # noqa: F811
     _, mine = own(client, factory, ocean, series(24 * 400))
     row = only(mine.my_logger_temperature(group_by="day"))

@@ -50,6 +50,9 @@ def test_argument_checks_accept_aliases_and_date_ranges():
 def test_language_match():
     assert metrics.language_matches("ja", "北海道では2021年の平均水温は11.4°Cでした。")
     assert not metrics.language_matches("ja", "In Hokkaido the 2021 mean was 11.4 C.")
+    table = "\n| *Lethrinus nebulosus* | species | Lethrinidae |" * 30
+    assert metrics.language_matches("ja", "試料 `2022KibanSRUN04__2021-OCF-Kayo__MiFish` では、合計33種類の分類群が検出されました。" + table)
+    assert not metrics.language_matches("ja", "In this sample 33 taxa were detected." + table) and not metrics.language_matches("en", "この試料では33種類の分類群が検出されました。" + table)
     assert metrics.language_matches("en", "In Hokkaido the 2021 mean was 11.4 C.")
 
 
@@ -82,6 +85,11 @@ def test_abstention_keywords():
     assert abstained_by_keywords("Microplastic concentration data is not collected or available in this database.")
     assert abstained_by_keywords("No eDNA samples or fish detection records are available for the Gulf of Mexico.")
     assert abstained_by_keywords("**No eDNA result can prove that warming caused it.**")
+    assert abstained_by_keywords("Your logger dataset has no readings recorded for Mock Reef in October 2023.")
+    assert abstained_by_keywords("Your logger at Mock Reef recorded no readings in October 2023.")
+    assert abstained_by_keywords("Your temperature loggers did not record salinity; they only recorded temperature.")
+    assert abstained_by_keywords("Fisheries catch statistics (such as tonnes of fish landed) are not tracked in this database.")
+    assert abstained_by_keywords("**No eDNA result proves that warming seas caused fish to move north.**")
     # a caveat after the direct answer is not a refusal
     assert not abstained_by_keywords("51件中50件で検出されました。\n\n### 注意点\n- 存在量ではありません。")
 
@@ -268,6 +276,43 @@ def test_hard_gold_matches_tools():
                        "sst_series", "follow_up"}
 
 
+@needs_data
+def test_wider_gold_matches_tools():
+    from assistant.tools import OceanData, Tools
+    from evaluation.system.questions import build
+
+    t = Tools(OceanData(DATA))
+    looked_up = {
+        "period-years-hokkaido": lambda: t.list_samples("Hokkaido", "2019", "2021", limit=1), "period-years-okinawa": lambda: t.list_samples("Okinawa", "2021", "2022", limit=1),
+        "period-months": lambda: t.list_samples(date_from="2022-01", date_to="2022-06", limit=1), "period-casts": lambda: t.ctd_profiles("Onagawa", date_from="2024-04", date_to="2024-06"),
+        "period-ctd-mutsu": lambda: t.ctd_profiles("Mutsu", date_from="2025", date_to="2025"), "period-ctd-onagawa": lambda: t.ctd_profiles("Onagawa", date_from="2024-06", date_to="2024-08"),
+        "series-partly": lambda: t.area_sst_series("Tokyo Bay", "2023-06", "2024-12"), "name-underscore": lambda: t.detection_frequency("Mugil_cephalus"),
+        "name-common": lambda: t.detection_frequency("Anguilla japonica"), "name-misspelled": lambda: t.detection_frequency("Engraulis japonica"),
+        "name-misspelled-place": lambda: t.detection_frequency("Oncorhynchus masou", "Hokkaido"), "name-site": lambda: t.find_places("Mutsu_Sekine"),
+        "except-tokyo": lambda: t.find_places("東京湾以外"), "except-hokkaido": lambda: t.find_places("Northern Japan except Hokkaido"), "except-top": lambda: t.detection_frequency(place="Japan except Hokkaido"),
+        "both-miyagi-okinawa": lambda: t.find_places("Miyagi and Okinawa"), "both-tokyo-bay-sagami-bay": lambda: t.find_places("東京湾と相模湾"),
+        "both-taxon": lambda: [t.detection_frequency("Mugil cephalus", place) for place in ("Miyagi", "Okinawa")],
+        "answer-second-okinawa-western-japan": lambda: t.detection_frequency("Siganus spinus", "Western Japan"), "answer-second-hokkaido-miyagi": lambda: t.detection_frequency("Pseudaspius hakonensis", "Miyagi"),
+        "answer-site": lambda: t.sst_summary("Asamushi"), "answer-year": lambda: t.list_samples("Miyagi", years=[2022], limit=1), "answer-month": lambda: t.ctd_profiles("Mutsu", variable="salinity", date_from="2025", date_to="2025")}
+    declined = {"series-after-month": lambda: t.area_sst_series("Mutsu Bay", "2025-07", "2025-07"), "series-after-day": lambda: t.area_sst_series("Miyagi", "2024-08-15", "2024-08-15"),
+                "name-none-sunfish": lambda: t.detection_frequency("Mola mola"), "name-none-coelacanth": lambda: t.detection_frequency("Latimeria chalumnae")}
+    wider = [q for q in build(DATA)[0] if q.category in ("period", "outside_series", "names", "except_place", "two_places", "follow_up_answer")]
+    assert {q.id.rsplit("-", 1)[0] for q in wider} == {*looked_up, *declined}
+    for q in wider:
+        key = q.id.rsplit("-", 1)[0]
+        result = (looked_up | declined)[key]()
+        pool = metrics.numbers_in_results(result)
+        assert q.gold["answerable"] == (key in looked_up) and ("error" in result) == (key in declined or key == "name-misspelled"), q.id
+        assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), (q.id, q.gold["numbers"])
+        assert all(metrics.mentions(json.dumps(result, ensure_ascii=False, default=str), m) for m in q.gold["mentions"]), q.id
+
+
+def test_a_name_written_in_several_ways_and_a_number_from_the_question():
+    assert metrics.mentions("It ends on **31 December** 2023.", "2023-12-31|31 December 2023") and not metrics.mentions("It ends in 2023.", "2023-12-31|31 December 2023")
+    question = {**QUESTION, "text": "Of years with at least 20 samples, which was warmest?"}
+    assert metrics.score(question, outcome("Of years with at least 20 samples, 2021, with 45."))["ungrounded_numbers"] == ["45"]
+
+
 def test_follow_up_asks_earlier_turns_first(monkeypatch):
     seen = []
 
@@ -290,6 +335,42 @@ def test_follow_up_asks_earlier_turns_first(monkeypatch):
     assert seen == [(0, "How many in Hokkaido?"), (2, "And in 2021?")]
     assert out["answer"] == "answer to And in 2021?" and out["earlier_answers"] == ["answer to How many in Hokkaido?"]
     assert out["usage"] == {"input_tokens": 6, "output_tokens": 2} and out["model_calls"] == 2
+
+
+# -- the quick check after a merge ---------------------------------------------------
+
+@needs_data
+def test_the_quick_check_covers_every_kind_in_both_languages():
+    from evaluation.system import check
+    from evaluation.system.own import own_questions
+    from evaluation.system.questions import Data, build
+
+    questions, own = build(DATA)[0], own_questions(Data(DATA), "all")
+    picked, others = check.pick(questions, own), check.pick(questions, own, 1)
+    assert 50 <= len(picked) <= 70 and len({q.id for q in picked}) == len(picked)
+    assert {q.category for q in picked} == {q.category for q in questions + own}
+    assert len({q.id.rsplit("-", 1)[0] for q in picked if q.category == "own_data"}) == len(own) / 2
+    assert abs(sum(q.lang == "en" for q in picked) - len(picked) / 2) <= 1 and len({q.id for q in others} - {q.id for q in picked}) > 40
+
+
+def test_the_quick_check_prints_what_is_wrong_and_asks_it_again(monkeypatch, capsys):
+    from evaluation.system import check, own
+
+    asked = []
+
+    def ask(self, text, history=()):
+        asked.append(text)
+        return outcome("The mean was 13.9 °C." if text == QUESTION["text"] else "That is not available.", calls=[{"name": "sst_summary", "args": {"place": "Hokkaido"}}])
+    monkeypatch.setattr(run.Runner, "ask", ask)
+    monkeypatch.setattr(check, "Data", lambda root: None)
+    monkeypatch.setattr(own, "own_questions", lambda data, kind: [])
+    monkeypatch.setattr(check, "build", lambda root: ([run_question(QUESTION), run_question(UNANSWERABLE)], {}))
+    assert check.main([]) == 1
+    said = capsys.readouterr().out
+    assert asked.count(QUESTION["text"]) == 2 and asked.count(UNANSWERABLE["text"]) == 1
+    assert "q: wrong or incomplete (wrong again when asked once more)" in said and "mean SST °C: 11.36" in said and "sst_summary(place=Hokkaido)" in said and "2 questions, 1 wrong" in said
+    monkeypatch.setattr(check, "build", lambda root: ([run_question(UNANSWERABLE)], {}))
+    assert check.main([]) == 0
 
 
 # -- answer-time estimates -------------------------------------------------------

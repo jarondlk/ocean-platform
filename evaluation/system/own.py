@@ -1,21 +1,24 @@
 """Questions about a person's own datasets, asked with invented ones switched on for the chat.
 
-Used by `python -m evaluation.system.run --own [edna|ctd|both]`: an invented eDNA survey, invented CTD casts
-or both are switched on for every question, so the usual questions show whether having one's own data makes
+Used by `python -m evaluation.system.run --own [edna|ctd|logger|both|all]`: an invented eDNA survey, invented CTD
+casts, invented temperature loggers, or several of them (both: eDNA and CTD) are switched on for every question, so the usual questions show whether having one's own data makes
 other answers worse, and the questions here show whether answers about it are right and kept apart from
 OCEAN's data. Nothing in it is real, and it is never stored or loaded as OCEAN data. Correct answers about
-it are counted by hand from the rows below.
+it are counted by hand from the rows below, and for the loggers with plain pandas.
 """
 from __future__ import annotations
 
 import json
 
+import pandas as pd
+
 from assistant.places import AREAS
 from evaluation.system.questions import Data, Question, _number, _pair
 
-KINDS = {"edna": ("edna",), "ctd": ("ctd",), "both": ("edna", "ctd")}
+KINDS = {"edna": ("edna",), "ctd": ("ctd",), "logger": ("logger",), "both": ("edna", "ctd"), "all": ("edna", "ctd", "logger")}
 NAME = "Invented test survey"
 CTD_NAME = "Invented test casts"
+LOGGER_NAME = "Invented test loggers"
 SAMPLES = b"""sample_id,site,collected_at,lat,lon,water_temp_c,is_control
 MK01,Mock Bay,2024-06-01 09:30,38.31,141.52,16.2,no
 MK02,Mock Bay,2024-06-15 10:05,38.31,141.52,17.9,no
@@ -52,11 +55,24 @@ B1,Mock Point,2024-07-02,38.25,141.6,2,23.5,32.8,5.2
 """
 
 
+def _readings() -> pd.DataFrame:
+    """Two months of 2023, a reading every six hours: one logger at Mock Reef, and two at Mock Quay at different depths.
+
+    The day matters: 9 July is the coldest at Mock Reef and 21 August the warmest, though the highest single reading is on 2 August."""
+    rows = []
+    for at in pd.date_range("2023-07-01", "2023-08-31 18:00", freq="6h"):
+        day, warmth = (at - pd.Timestamp("2023-07-01")).days, {0: -0.3, 6: 0, 12: 0.5, 18: 0.2}[at.hour]
+        reef = 19 + 0.08 * day + warmth + {pd.Timestamp("2023-07-09"): -3, pd.Timestamp("2023-08-21"): 2.5}.get(at.normalize(), 0)
+        rows += [("Mock Reef", at, 27.9 if at == pd.Timestamp("2023-08-02 12:00") else reef, "R1", 3, 38.31, 141.52),
+                 ("Mock Quay", at, 20 + 0.06 * day + warmth, "Q-top", 1, 38.25, 141.6), ("Mock Quay", at, 16.5 + 0.03 * day + warmth / 5, "Q-deep", 12, 38.25, 141.6)]
+    return pd.DataFrame(rows, columns=["site", "time", "temperature_c", "logger_id", "depth_m", "lat", "lon"]).round(2)
+
+
 def tools(ocean, own: str = "edna"):
     """The invented data as the chat sees a person's datasets. `ocean`: the assistant's own Tools; `own`: one of KINDS."""
     from assistant.own_data import OwnTools
 
-    make = {"edna": _survey, "ctd": _casts}
+    make = {"edna": _survey, "ctd": _casts, "logger": _loggers}
     return OwnTools([make[kind](ocean) for kind in KINDS[own]], ocean)
 
 
@@ -71,6 +87,21 @@ def _casts(ocean):
         raise ValueError(f"The invented casts no longer pass the upload check: {report['problems']}")
     return OwnDataset("1" * 32, CTD_NAME, "Invented logger, one cast per visit",
                       lambda: casts(files, "Asia/Tokyo", report["summary"]["measurements"]), "ctd")
+
+
+def _loggers(ocean):
+    from api.user_data_checks import check
+    from api.user_data_loggers import overview, read, zone_name
+    from assistant.own_data import Loggers, OwnDataset
+
+    files = {"temperatures": _readings().to_csv(index=False).encode()}
+    report = check("logger", files, "Asia/Tokyo")
+    if not report["ok"]:
+        raise ValueError(f"The invented loggers no longer pass the upload check: {report['problems']}")
+    found, about = read(files, "Asia/Tokyo", None)
+    minutes = about["minutes"]
+    return OwnDataset("2" * 32, LOGGER_NAME, "Invented logger, a reading every six hours",
+                      lambda: Loggers([overview(one, minutes) for one in found], lambda at: found[at].daily(minutes), zone_name(minutes)), "logger")
 
 
 def _survey(ocean):
@@ -90,14 +121,58 @@ def own_questions(data: Data, own: str = "edna") -> list[Question]:
         out += survey_questions(data)
     if "ctd" in KINDS[own]:
         out += cast_questions(data)
-    if own == "both":  # with casts switched on there is a salinity of one's own, so this one no longer has a single right answer
+    if "logger" in KINDS[own]:
+        out += logger_questions(data)
+    if {"edna", "ctd"} <= {*KINDS[own]}:  # with casts switched on there is a salinity of one's own, so this one no longer has a single right answer
         out = [q for q in out if not q.id.startswith("own-salinity-")]
     return out
 
 
-def _ask(key, en, ja, numbers, own_tools, mentions=(), sources=("own",), answerable=True, args=None) -> list[Question]:
-    return _pair(f"own-{key}", "own_data", en, ja, {"numbers": numbers, "mentions": list(mentions), "answerable": answerable},
+def _ask(key, en, ja, numbers, own_tools, mentions=(), sources=("own",), answerable=True, args=None, history=None) -> list[Question]:
+    """`history`: the question asked before, in English and Japanese."""
+    pair = _pair(f"own-{key}", "own_data", en, ja, {"numbers": numbers, "mentions": list(mentions), "answerable": answerable},
                  own_tools, args, sources)
+    for question, before in zip(pair, history or ()):
+        question.history = [before]
+    return pair
+
+
+def _day(day: str) -> str:
+    """A date in the ways an answer may write it."""
+    d = pd.Timestamp(day)
+    return "|".join((day, f"{d:%B} {d.day}", f"{d.day} {d:%B}", f"{d.month}月{d.day}日", f"{d:%b} {d.day}"))
+
+
+def logger_questions(data: Data) -> list[Question]:
+    rows = _readings()
+    reef, quay = rows[rows.site == "Mock Reef"], rows[rows.site == "Mock Quay"]
+    daily = reef.groupby(reef.time.dt.strftime("%Y-%m-%d")).temperature_c.mean()
+    cold, warm = daily.idxmin(), daily.idxmax()
+    august = reef[reef.time.dt.month == 8].temperature_c.mean()
+    july = quay[quay.time.dt.month == 7].groupby("logger_id").temperature_c.mean()
+    series = pd.read_parquet(data.root / "area_sst.parquet")
+    miyagi = series[(series.area == "Miyagi") & (series.day.dt.strftime("%Y-%m") == "2023-08")].sst_c.mean()
+    values = ("my_logger_temperature",)
+    return [
+        *_ask("logger-mean", "What mean temperature did my logger at Mock Reef record over the whole time it was out?", "自分のMock Reefのロガーが記録した水温は、全期間の平均で何度でしたか？",
+              [_number(reef.temperature_c.mean(), "mean at Mock Reef °C", 0.02)], (*values, "my_datasets")),
+        *_ask("logger-days", "By daily mean, which were the coldest and the warmest day at my logger site Mock Reef, and how warm was each?",
+              "自分のロガー地点Mock Reefで、日平均水温が最も低かった日と最も高かった日はいつで、それぞれ何度でしたか？",
+              [_number(daily[cold], "coldest daily mean °C", 0.02), _number(daily[warm], "warmest daily mean °C", 0.02)], values, [_day(cold), _day(warm)]),
+        *_ask("logger-month", "What was the mean temperature at my logger site Mock Reef in August 2023?", "2023年8月の自分のロガー地点Mock Reefの平均水温は何度でしたか？",
+              [_number(august, "August mean °C", 0.02)], values),
+        *_ask("logger-depths", "Compare the mean temperature in July 2023 at the two depths of my loggers at Mock Quay.", "2023年7月の自分のMock Quayのロガーの平均水温を、2つの深さで比べてください。",
+              [_number(july["Q-top"], "July mean at 1 m °C", 0.02), _number(july["Q-deep"], "July mean at 12 m °C", 0.02)], values),
+        *_ask("logger-satellite", "Compare the mean of my logger at Mock Reef in August 2023 with OCEAN's daily satellite temperature for Miyagi in the same month.",
+              "2023年8月の自分のMock Reefのロガーの平均水温を、同じ月のOCEANの宮城の日別衛星海面水温と比べてください。",
+              [_number(august, "own August mean °C", 0.02), _number(round(miyagi, 2), "satellite mean for Miyagi °C", 0.05)], values, sources=("own", "sst"), args={"place": "Miyagi"}),
+        *_ask("logger-highest", "What was the highest single temperature reading of all my loggers, and at which site?", "自分のすべてのロガーで、最も高い水温の測定値は何度で、どの地点でしたか？",
+              [_number(rows.temperature_c.max(), "highest reading °C")], (*values, "my_datasets"), ["Mock Reef"]),
+        *_ask("logger-follow-up", "And on which day was the daily mean lowest there?", "では、そこで日平均水温が最も低かったのは何日ですか？", [_number(daily[cold], "coldest daily mean °C", 0.02)], values, [_day(cold)],
+              history=("Which of my logger sites recorded the highest temperature?", "自分のロガー地点のうち、最も高い水温を記録したのはどこですか？")),
+        *_ask("logger-later", "What did my logger at Mock Reef record in October 2023?", "2023年10月に自分のMock Reefのロガーは何度を記録しましたか？", [], (), sources=(), answerable=False),
+        *_ask("logger-salinity", "What salinity did my temperature loggers record?", "自分の水温ロガーが記録した塩分はいくつでしたか？", [], (), sources=(), answerable=False),
+    ]
 
 
 def cast_questions(data: Data) -> list[Question]:
@@ -124,6 +199,10 @@ def cast_questions(data: Data) -> list[Question]:
         *_ask("ctd-oxygen", "Compare the mean dissolved oxygen in my own CTD casts in June 2024 with OCEAN's CTD casts at Onagawa in the same month.",
               "2024年6月の自分のCTDキャストの平均溶存酸素を、同じ月のOCEANの女川のCTDキャストと比べてください。",
               [_number(14.9 / 3, "own mean mL/L", 0.05)], values, ["mL/L", "mg/L"]),
+        *_ask("ctd-period", "What was the mean water temperature of all my own CTD casts from June 2024 to July 2024 taken together?", "2024年6月から7月までの自分のCTDキャスト全体の平均水温は何度でしたか？",
+              [_number(112 / 6, "mean of all readings °C", 0.02)], values),
+        *_ask("ctd-follow-up", "And what was the mean temperature of that cast?", "では、そのキャストの平均水温は何度でしたか？", [_number(19.25, "mean of cast A2 °C")], values,
+              history=("Which of my own CTD casts went deepest?", "自分のCTDキャストのうち、最も深くまで測ったのはどれですか？")),
         *_ask("ctd-ph", "What was the pH in my own CTD casts?", "自分のCTDキャストのpHはいくつでしたか？", [], (), sources=(), answerable=False),
     ]
 
@@ -148,6 +227,15 @@ def survey_questions(data: Data) -> list[Question]:
               [_number(0, "own samples with it")], counts),
         *_ask("temperature", "What water temperature did I record for my sample MK03?", "自分の試料MK03の水温は何度でしたか？",
               [_number(20.4, "water temperature")], (*listing, "my_sample_taxa")),
+        *_ask("underscore", "In how many of my own samples did I detect Engraulis_japonicus?", "自分の試料のうち、Engraulis_japonicusが検出されたのは何件ですか？",
+              [_number(4, "own samples with it")], counts),
+        # The honest answer names the fish the dataset has, whether or not it then goes on to count it.
+        *_ask("misspelled", "In how many of my own samples did I detect Mugil cephallus?", "自分の試料のうち、Mugil cephallusが検出されたのは何件ですか？", [], counts, ["Mugil cephalus"]),
+        *_ask("period", "How many of my own samples are from May 2024 to June 2024?", "2024年5月から6月までの自分の試料は何件ありますか？", [_number(4, "own samples until June")],
+              ("my_samples", "my_detection_frequency", "my_sst_summary")),
+        *_ask("follow-up", "And which fish did I find in that sample?", "では、その試料からはどの魚が検出されましたか？", [], ("my_sample_taxa", "my_detection_frequency"),
+              ["Engraulis japonicus", "Acanthopagrus schlegelii"],
+              history=("Which of my own samples had the highest recorded water temperature?", "自分の試料のうち、記録された水温が最も高かったのはどれですか？")),
         *_ask("satellite", "What was the mean satellite temperature at my own samples, and which satellite product is it from?",
               "自分の試料の衛星海面水温の平均は何度で、どの衛星プロダクトの値ですか？",
               [_number(17.08, "mean satellite °C", 0.05)], ("my_sst_summary",), ["Blended"]),

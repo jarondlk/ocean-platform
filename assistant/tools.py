@@ -7,6 +7,7 @@ runs code from the model, or reaches the network.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from difflib import get_close_matches
 from functools import cached_property
 import json
 import math
@@ -15,7 +16,7 @@ import re
 
 import pandas as pd
 
-from assistant.places import AREAS, areas_within, is_country, match_area, named_within, plain, site_id, whole_area
+from assistant.places import AREAS, areas_within, is_country, joined, left_out, match_area, named_within, plain, separate, site_id, whole_area
 
 MAX_ROWS = 50
 MAX_GROUPS = 60
@@ -52,7 +53,7 @@ LIMITS = {
 }
 # A genus or family can be counted in two ways, which give different numbers.
 UNKNOWN_NAME = ("OCEAN's eDNA data has no taxon named '{}'. Its names are scientific ones (species, genus or family); a common name or another spelling isn't recognised. "
-                "This is not a zero: look the taxon up under its scientific name before saying anything about it.")
+                "This is not a zero: look the taxon up under its scientific name before saying anything about it. If that isn't found either, say that OCEAN has no record under this name, not that it was not detected.")
 INSIDE = "samples_with_taxon counts every detection inside this group, also those named to a species or genus in it."
 NOT_FURTHER = ("samples_where_not_identified_further counts only samples with a detection named exactly this, as the species pages and top_taxa do. "
                "A sample can be in both numbers.")
@@ -81,6 +82,11 @@ def _listed(result: dict, key: str, rows, limit: int, which: str) -> dict:
     return result
 
 
+def _whole(values: pd.Series, digits: int = 3) -> dict:
+    """Mean, lowest and highest of all values together, which can't be worked out from those of groups."""
+    return {"mean": round(float(values.mean()), digits), "min": round(float(values.min()), digits), "max": round(float(values.max()), digits)}
+
+
 def _key(text: str) -> str:
     """A site name for comparing: letter case, spaces, hyphens and underscores don't matter."""
     return re.sub(r"[\s_-]+", "", plain(text))
@@ -105,6 +111,15 @@ def last_day(date_to) -> pd.Timestamp:
 def _name(taxon: str) -> str:
     """A taxon's name as it is compared: "Mugil_cephalus" and extra spaces are no other name."""
     return " ".join(taxon.replace("_", " ").split()).lower()
+
+
+def similar_names(taxon: str, names) -> list[str]:
+    """The names written almost like this one, the closest first."""
+    known = {_name(name): name for name in names if isinstance(name, str) and name}
+    return [known[close] for close in get_close_matches(_name(taxon), known, 3, 0.85)]
+
+
+SIMILAR = "Names in the data written almost like it: {}. If one of these is what was meant, look it up and say which name was used."
 
 
 def fitted(result, limit: int):
@@ -188,13 +203,15 @@ class Tools:
         wanted, sites = " ".join(place.split()).casefold(), self.data.samples.site.fillna("")
         return (sites.str.casefold() == wanted) | (sites.map(site_id).str.casefold() == wanted)
 
+    WHOLE = "Japan"  # what all samples are from
     COUNTRY_NOTE = "read as the whole country: no samples left out by place."
 
     def _where(self, place: str) -> tuple[pd.Series, str | None, str]:
         """Which samples a place name means, the name to show for it (None: everywhere), and how it was read.
 
         A site's own name comes first, then a whole area name, then part of a site name from the start of a word,
-        then a site or area named inside the text, such as "Asamushi, Aomori"."""
+        then a site or area named inside the text, such as "Asamushi, Aomori". Places joined by "and" are taken together,
+        and "except" leaves the place after it out."""
         samples = self.data.samples
         against = f"'{place}' matched against ANEMONE site names:"
         if (exact := self._exact_site(place)).any():
@@ -208,6 +225,10 @@ class Tools:
         hit = (sites.map(_key) == wanted) | (written.map(_key) == wanted) if wanted else pd.Series(False, index=samples.index)
         if not hit.any():
             hit = written.isin([name for name in written.unique() if _has_word(name, wanted)]) | (samples.site_code.fillna("").str.casefold() == place.strip().casefold())
+        if not hit.any() and (parts := left_out(place)):
+            return self._except(place, *parts)
+        if not hit.any() and len(parts := joined(place)) > 1 and any(whole_area(part) or areas_within(part) or self._exact_site(part).any() for part in parts):
+            return self._together(place, parts)
         if hit.any():
             shown = _listed({}, "sites", sites[hit].value_counts().sort_index().sort_values(ascending=False, kind="stable").index.tolist(), 5, "the first")
             left = shown.get("not_shown", {}).get("sites", 0)
@@ -216,6 +237,8 @@ class Tools:
                     f"{against} samples of {', '.join(shown['sites'])}{f' and {left} more sites' if left else ''} were taken.")
         inside = named_within(place, ((name, name) for name in sites.unique() if len(name) > 2))
         areas = areas_within(place)
+        if len(inside) > 1 or not inside and separate(areas):
+            return self._together(place, inside or [name for name, _ in areas])
         if inside:
             unused = [*inside[1:], *(name for name, _ in areas)]
             hit, shown, note = sites == inside[0], inside[0], f"{against} samples of {inside[0]} were taken."
@@ -224,6 +247,34 @@ class Tools:
         else:
             return hit, None, f"{against} no site or named area has this name, so nothing was found."
         return hit, shown, note + (f" Also named but not used: {', '.join(unused)}." if unused else "")
+
+    def _together(self, place, parts):
+        """The samples of several places named in one text."""
+        found = [(part, *self._where(part)) for part in dict.fromkeys(parts)]
+        used = [(part, hit, shown) for part, hit, shown, _ in found if shown or hit.any()]
+        unknown = [part for part, hit, shown, _ in found if not (shown or hit.any())]
+        names, hit = [shown or part for part, _, shown in used], pd.concat([hit for _, hit, _ in used], axis=1).any(axis=1)
+        if len(used) == 1:
+            note = f"'{place}': only samples of {names[0]} were taken."
+        else:
+            note = f"'{place}' names several places: samples of {' and '.join(names)} were taken together. For numbers of each, look each up alone."
+        return hit, " + ".join(names), note + (f" No site or named area is called {' or '.join(repr(part) for part in unknown)}: say that it is not included." if unknown else "")
+
+    def _except(self, place, base, out):
+        """The samples of `base` ("": everywhere) that are not from `out`."""
+        samples = self.data.samples
+        inside, name, _ = self._where(base) if base else (pd.Series(True, index=samples.index), None, "")
+        away, without, told = self._where(out)
+        if not (without or away.any()) or base and not (name or inside.any()):
+            unknown = out if not (without or away.any()) else base
+            return pd.Series(False, index=samples.index), None, f"'{place}': no site or named area is called '{unknown}', so nothing was found."
+        # Whether a sample without a position is from an area can't be known; one from a site is known by its name.
+        unplaced = samples.lat.isna() & ~away if whole_area(out) or areas_within(out) else pd.Series(False, index=samples.index)
+        hit, label = inside & ~away & ~unplaced, f"{name or self.WHOLE} − {f'({without})' if ' + ' in (without or '') else without or out}".strip()  # read alike in English and Japanese
+        dropped = int((inside & unplaced & ~samples.is_control).sum())
+        unknown = told[at:].replace("is not included", "could not be left out") if (at := told.find(" No site or named area")) >= 0 else ""
+        return hit, label, (f"'{place}' read as {name or 'all samples'} without those of {without or out}: they were left out.{unknown}"
+                            + (f" {dropped} sample(s) without a position were left out too, as they may be from there." if dropped else ""))
 
     def _in_area(self, place, area):
         (s, n, w, e), samples = area[1], self.data.samples
@@ -277,6 +328,12 @@ class Tools:
         """Whether any detection in OCEAN counts for this name, wherever and whenever it was."""
         return bool(self._taxon_mask(self.data.detections, taxon).any())
 
+    def _unknown(self, taxon) -> str:
+        """What to tell the model about a name that OCEAN's data doesn't have."""
+        det = self.data.detections
+        similar = similar_names(taxon, pd.unique(pd.concat([det.taxon, det.species, det.genus, det.family])))
+        return UNKNOWN_NAME.format(taxon) + (" " + SIMILAR.format(", ".join(similar)) if similar else "")
+
     @staticmethod
     def _matched(result, det):
         return _listed(result, "matched_as", sorted(det.taxon.unique().tolist()), 10, "the first 10 names by alphabet")
@@ -300,7 +357,7 @@ class Tools:
         dlat, dlon = math.radians(south.lat - north.lat), math.radians(south.lon - north.lon)
         h = math.sin(dlat / 2) ** 2 + math.cos(math.radians(north.lat)) * math.cos(math.radians(south.lat)) * math.sin(dlon / 2) ** 2
         return {
-            "edna": {"samples": len(real), "negative_controls": int(s.is_control.sum()),
+            "edna": {"samples": len(real), "negative_controls": int(s.is_control.sum()), "samples_and_negative_controls": len(s),
                      "northernmost": {"site": north.site, "lat": float(north.lat), "lon": float(north.lon)},
                      "southernmost": {"site": south.site, "lat": float(south.lat), "lon": float(south.lon)},
                      "north_south_distance_km": round(6371 * 2 * math.asin(math.sqrt(h))),
@@ -321,12 +378,14 @@ class Tools:
         }
 
     def find_places(self, name: str) -> dict:
-        """Match a place to named areas and ANEMONE sites, with sample counts and coordinates."""
+        """Match a place to named areas and ANEMONE sites, with sample counts and coordinates. Here and wherever a lookup takes a place, "Miyagi and Okinawa" counts both together and "Northern Japan except Hokkaido" or "except Hokkaido" leaves one out."""
         frame, notes = self._select(place=name)
         sites = (self._sites(frame).dropna(subset=["lat"]).groupby(["site", "site_code"], as_index=False)
                  .agg(samples=("sample_id", "size"), lat=("lat", "mean"), lon=("lon", "mean"),
                       first=("collected_utc", "min"), last=("collected_utc", "max"))
                  .sort_values("samples", ascending=False))
+        # So that an answer which names only the first sites need not add up the rest.
+        sites["samples_at_sites_further_down"] = sites.samples.sum() - sites.samples.cumsum()
         return {**_listed({"query": name, "notes": notes}, "sites", sites, MAX_ROWS, "the sites with the most samples"), "site_count": len(sites),
                 "samples": len(frame), "limits": LIMITS["places"], "sources": [SOURCES["edna"]]}
 
@@ -341,6 +400,13 @@ class Tools:
                 "distance_km", "is_control", "taxa_detected", "source_url"]
         limit = min(max(limit, 1), MAX_ROWS)
         result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit)}
+        # A map places a sample by its site: these are the ones it can't show.
+        named = self._sites(frame).site
+        if away := int((~named.isin(named[frame.lat.notna()])).sum()):
+            result["samples_at_sites_without_position"] = away
+        by_site = named.value_counts().rename_axis("site").reset_index(name="samples").sort_values(["samples", "site"], ascending=[False, True])
+        _listed(result, "samples_by_site", by_site, 20, "the sites with the most samples")
+        result["site_count"] = len(by_site)
         return {**_listed(result, "samples", frame[cols], limit, "the oldest samples"), "sources": [SOURCES["edna"], SOURCES["sst"]]}
 
     def sample_taxa(self, sample_id: str, limit: int = 30) -> dict:
@@ -375,7 +441,7 @@ class Tools:
             frame, det = self._detected(frame, taxon)
             result["taxon"] = taxon
             if not self._name_known(taxon):
-                return {**result, "error": UNKNOWN_NAME.format(taxon)}
+                return {**result, "error": self._unknown(taxon)}
             self._matched(result, det)
             if group_by in ("year", "month", "season", "site"):
                 g = (frame.groupby(group_by).agg(samples=("detected", "size"), detected=("detected", "sum"))
@@ -421,7 +487,7 @@ class Tools:
             return {"notes": notes, "error": f"Only {len(frame)} samples with SST match; too few to compare.",
                     "limits": LIMITS["comparison"]}
         if not self._name_known(taxon):
-            return {"notes": notes, "taxon": taxon, "error": UNKNOWN_NAME.format(taxon), "limits": LIMITS["edna"][:4]}
+            return {"notes": notes, "taxon": taxon, "error": self._unknown(taxon), "limits": LIMITS["edna"][:4]}
         frame, det = self._detected(frame, taxon)
         cut = float(threshold_c if threshold_c is not None else frame.sst_c.median())
         groups = []
@@ -437,26 +503,28 @@ class Tools:
 
     def sst_summary(self, place: str | None = None, months: list[int] | None = None,
                     years: list[int] | None = None, group_by: str | None = "year") -> dict:
-        """Satellite SST at eDNA sample places and days: range and average, optionally by year, month or site."""
+        """Satellite SST at eDNA sample places and days: range and average, optionally by year, month or site. Some samples have no SST: not for counting samples."""
         frame, notes = self._select(place, months=months, years=years)
-        frame = frame.dropna(subset=["sst_c"])
+        matching, frame = len(frame), frame.dropna(subset=["sst_c"])
         if frame.empty:
             return {"notes": notes, "error": "No samples with SST match."}
-        out = {"notes": notes, "samples": len(frame), "mean_c": round(float(frame.sst_c.mean()), 2),
+        out = {"notes": notes, "samples": matching, "samples_with_sst": len(frame), "samples_without_sst": matching - len(frame), "mean_c": round(float(frame.sst_c.mean()), 2),
                "min_c": round(float(frame.sst_c.min()), 2), "max_c": round(float(frame.sst_c.max()), 2),
                "limits": LIMITS["sst"], "sources": [SOURCES["sst"]]}
         if group_by in ("year", "month", "season", "site"):
             frame = self._sites(frame) if group_by == "site" else frame
-            g = frame.groupby(group_by).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "samples"})
+            g = frame.groupby(group_by).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "samples_with_sst"})
             if group_by == "site":
-                g = g.sort_values(["samples", "site"], ascending=[False, True])
+                g = g.sort_values(["samples_with_sst", "site"], ascending=[False, True])
             _listed(out, "groups", g, MAX_GROUPS, "the sites with the most samples (the warmest or coldest may be missing)")
         return out
 
     def area_sst_series(self, place: str, date_from: str | None = None, date_to: str | None = None,
                         group_by: str = "month") -> dict:
         """Daily satellite SST at one representative ocean point of a named area (2017-2023): days available, missing dates, and means by month or year."""
-        area = match_area(place)
+        area, named = match_area(place), [] if whole_area(place) else areas_within(place)
+        if len(named) > 1 and (separate(named) or len(joined(place)) > 1):
+            return {"error": f"'{place}' names several areas: {', '.join(name for name, _ in named)}. Each has a series of its own; ask for one at a time."}
         if not area:
             return {"error": f"'{place}' is not one of the named search areas: {sorted(AREAS)}"}
         frame = self.data.area_sst[self.data.area_sst.area == area[0]]
@@ -514,7 +582,7 @@ class Tools:
         if group_by == "cast":
             days = p.groupby("cast_id").date.min()
             g = g.assign(day=g.cast.map(days)).sort_values(["day", "cast"]).drop(columns="day")
-        return {"variable": variable, "observations": len(p), "casts": int(p.cast_id.nunique()),
+        return {"variable": variable, "observations": len(p), "casts": int(p.cast_id.nunique()), **_whole(p[variable]),
                 "dates": [str(p.date.min().date()), str(p.date.max().date())],
                 **_listed({}, "groups", g, MAX_GROUPS, "the oldest" if group_by != "depth" else "the shallowest"),
                 "limits": LIMITS["ctd"], "sources": [SOURCES["ctd"]]}
