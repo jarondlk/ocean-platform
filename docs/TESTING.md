@@ -277,7 +277,6 @@ python -m pytest tests/ -q --tb=short \
   --cov=db \
   --cov=preprocessing \
   --cov=ingestion \
-  --cov=model_runtime \
   --cov=orchestration \
   --cov=retrieval \
   --cov=schema \
@@ -302,60 +301,11 @@ Run the active Python lint boundary:
 ```bash
 python -m ruff check \
   api assistant config.py db deploy evaluation ingestion migrations \
-  model_runtime.py orchestration preprocessing retrieval schema scripts tests
+  orchestration preprocessing retrieval schema scripts tests
 ```
 
 The lint configuration in `pyproject.toml` covers active Python code. Archived
 reference code is intentionally outside this boundary.
-
-### ANEMONE acquisition
-
-Run the PR1 contract and acquisition suite:
-
-```bash
-python -m pytest tests/test_anemone_ingestion.py -q
-```
-
-The suite uses synthetic HTML and TSV/XZ fixtures plus a temporary localhost
-Basic-auth server. It tests sample/run scope validation, secret redaction,
-inventory-only behavior, interpreted-file selection, FASTQ exclusion,
-file/byte limits, unknown and missing roles, XZ and TSV schema failures,
-redirect rejection, ETag change detection, interrupted-transfer resume,
-immutable snapshots, idempotency, and CLI output. It never contacts ANEMONE
-and does not require a live credential.
-
-Live authenticated access is a separate manual smoke test. Run inventory first
-against one reviewed sample URL, inspect the JSON limits and file roles, then
-use `--execute`. Store credentials outside the repository through the
-file-backed configuration documented in `docs/SECURITY.md`. Do not use a live
-ANEMONE scope in CI.
-
-Run the PR2 normalization, lineage, and loader unit suite:
-
-```bash
-python -m pytest \
-  tests/test_anemone_normalization.py \
-  tests/test_load_db_upsert.py \
-  tests/test_lineage.py \
-  tests/test_bootstrap_database.py \
-  -q
-```
-
-Normalization is validate-only unless `--execute` is supplied. Activation is
-an additional explicit action:
-
-```bash
-python scripts/normalize_anemone.py --snapshot-id SNAPSHOT_ID
-python scripts/normalize_anemone.py \
-  --snapshot-id SNAPSHOT_ID --execute --activate
-python scripts/load_db.py --upsert --dry-run --json
-python scripts/load_db.py --upsert --json
-```
-
-The loader uses the activated `current.json` bundle by default. An explicit
-different normalization ID is rejected unless the operator also supplies
-`--allow-anemone-noncurrent`; the override is recorded in the result. PR2
-loads no retrieval documents or embeddings for ANEMONE.
 
 ### ANEMONE retrieval and evidence navigation (PR3)
 
@@ -603,7 +553,7 @@ The normal suite skips the gated PostgreSQL integration modules. Against a
 disposable migrated PostgreSQL/pgvector database:
 
 ```bash
-DATABASE_URL=postgresql://ocean:ocean@127.0.0.1:5433/ocean_platform \
+DATABASE_URL=postgresql+psycopg2://ocean:ocean@127.0.0.1:5433/ocean_platform \
 RUN_POSTGRES_INTEGRATION=1 \
 AUTH_MODE=disabled \
 DEPLOYMENT_ENV=test \
