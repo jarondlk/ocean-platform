@@ -86,7 +86,7 @@ export function CatalogueMap({ layers, locale, label, onPick, height = 360 }: { 
           path.removeAttribute("aria-describedby"); // the label is the name already
           if (!path.matches(":focus-visible")) return; // a mouse click
           setKeyboard(true);
-          map!.panInside([lat, lon], { padding: [30, 30], animate: false });
+          map!.panInside([lat, lon], { paddingTopLeft: [30, 56], paddingBottomRight: [30, 30], animate: false }); // below the hint
         });
         path.addEventListener("blur", () => setKeyboard(false));
         path.addEventListener("keydown", (event) => {

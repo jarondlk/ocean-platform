@@ -76,8 +76,10 @@ test("the larger allowance is for sessions this site issued", async () => {
   const cut = TOKEN.split("."), changed = (part: number) => cut.map((text, i) => i === part ? (text[0] === "A" ? "B" : "A") + text.slice(1) : text).join(".");
   const refused = { "made up": "x", "header changed": changed(0), "vector changed": changed(2), "content changed": changed(3), "seal changed": changed(4), "no seal": cut.slice(0, 4).join(".") + ".",
     "a part more": TOKEN + ".x", ended: await session({ maxAge: -60 }), "another secret": await session({ secret: "c".repeat(64) }), "another cookie's": await session({ salt: "__Host-ocean-v1-state" }) };
-  for (const [name, token] of Object.entries(refused)) assert.equal(await send(`${SESSION_COOKIE}=${token}`), 413, name);
-  assert.equal(await send(parts.slice(1).join("; ")), 413);
+  for (const [name, token] of Object.entries(refused)) assert.equal(await send(`${SESSION_COOKIE}=${token}`), 401, name); // sign in first, whatever the size
+  assert.equal(await send(parts.slice(1).join("; ")), 401);
+  const streamed = open("/my-data/upload", { Cookie: UNKNOWN, "Transfer-Encoding": "chunked" }); streamed.write("x".repeat(65_537));
+  const asked = await answer(streamed); assert.equal(asked.status, 401); assert.equal(JSON.parse(asked.text).error.code, "authentication_required");
 });
 
 test("a small request with a session that can't be verified still reaches the site, which decides", async () => {

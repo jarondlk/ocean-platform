@@ -46,7 +46,7 @@ test("bold-italic species names render without stray markers", () => {
   assert.doesNotMatch(out, /\*/);
 });
 test("links open only http(s) addresses", () => {
-  assert.match(html("[ANEMONE](https://db.anemone.bio/)"), /<a href="https:\/\/db.anemone.bio\/" target="_blank" rel="noreferrer noopener">ANEMONE<small> \(db.anemone.bio\)<\/small><\/a>/);
+  assert.match(html("[ANEMONE](https://db.anemone.bio/)"), /<a href="https:\/\/db.anemone.bio\/" target="_blank" rel="noreferrer noopener">ANEMONE<small> \(<bdi>db.anemone.bio<\/bdi>\)<\/small><\/a>/);
   assert.doesNotMatch(html("[x](javascript:alert(1))"), /<a /);
 });
 test("a link says which site it leads to, unless its label does", () => {
@@ -57,6 +57,25 @@ test("a link says which site it leads to, unless its label does", () => {
   assert.equal(linkSite("db.anemone.bio", "https://db.anemone.bio@example.org/"), "example.org");
   assert.equal(linkSite("例え", "https://例え.jp/"), "xn--r8jz45g.jp");
   assert.equal(linkSite("broken", "https://%%%/"), "https://%%%/");
+});
+test("invisible characters that turn text round are left out, so the site of a link stays readable", () => {
+  const out = html("[https://db.anemone.bio\u202e](https://example.org/) \u2067a\u2069 [産総研の「データ」](https://例え.jp/)");
+  assert.doesNotMatch(out, /[\u202a-\u202e\u2066-\u2069]/);
+  assert.match(out, />https:\/\/db.anemone.bio<small> \(<bdi>example.org<\/bdi>\)<\/small>/);
+  assert.match(out, />産総研の「データ」<small> \(<bdi>xn--r8jz45g.jp<\/bdi>\)<\/small>/);
+});
+test("a mark reached by keyboard comes to rest below the hint", async () => {
+  const pans: any[] = [], effects: (() => void)[] = [], heard: Record<string, () => void> = {};
+  const element = { setAttribute() {}, removeAttribute() {}, matches: () => true, closest: () => null, addEventListener: (name: string, run: () => void) => { heard[name] = run; } };
+  const chain = (own: object = {}): any => new Proxy(own, { get: (target: any, name) => name in target ? target[name] : name === "then" ? undefined : () => chain() });
+  const leaflet = { map: () => chain({ attributionControl: chain(), panInside: (...call: unknown[]) => { pans.push(call); } }), tileLayer: () => chain(), latLngBounds: () => chain(), circleMarker: () => { const mark = chain({ getElement: () => element, bindTooltip: () => mark }); return mark; } };
+  const react = { useRef: (value: unknown) => ({ current: value ?? {} }), useState: () => [true, () => undefined], useEffect: (run: () => void) => effects.push(run) };
+  const { CatalogueMap } = load("catalogue-map.tsx", { react, leaflet });
+  const [, hint] = CatalogueMap({ locale: "en", label: "Map", layers: { areas: [], places: [], sites: [{ lat: 35, lon: 139, count: 1, label: "A" }] } }).props.children;
+  effects[0](); await new Promise(resolve => setImmediate(resolve)); heard.focus();
+  const [place, { paddingTopLeft }] = pans[0];
+  assert.deepEqual(place, [35, 139]);
+  assert(paddingTopLeft[1] >= hint.props.style.top + 26 + 16); // one line of hint, and half a label
 });
 test("arrow keys go through the marks of a map and stop at its ends", () => {
   const { markAfter } = load("catalogue-map.tsx");

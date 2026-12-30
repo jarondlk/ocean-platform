@@ -78,7 +78,8 @@ function verified(token) {
 /** The most bytes a request may send, and the time it has to arrive. lib/proxy.ts keeps the exact limit of each route. */
 function bodyLimits(path, token) {
   const signIn = path === "/login" || path.startsWith("/api/auth/");
-  if (signIn || !verified(token)) return { signIn, bytes: 64 * 1024, milliseconds: 10_000 };
+  if (signIn) return { signIn, bytes: 64 * 1024, milliseconds: 10_000 };
+  if (!verified(token)) return { unverified: true, bytes: 64 * 1024, milliseconds: 10_000 };
   if (path === "/my-data/upload") return { bytes: 14 * 1024 * 1024, milliseconds: 65_000 };
   return { bytes: 1024 * 1024, milliseconds: 30_000 };
 }
@@ -102,8 +103,10 @@ function admitted(request, response) {
     else refuse(request, response, 401, "authentication_required");
     return false;
   }
+  // Without a verified session the way on is to sign in, not to send less.
+  const tooLarge = () => limits.unverified ? refuse(request, response, 401, "authentication_required") : refuse(request, response, 413, "request_too_large");
   if (Number(request.headers["content-length"] ?? 0) > limits.bytes) {
-    refuse(request, response, 413, "request_too_large");
+    tooLarge();
     return false;
   }
   // A body sent without its length is counted as it arrives.
@@ -112,7 +115,7 @@ function admitted(request, response) {
   request.push = function (chunk, ...rest) {
     received += chunk?.length ?? 0;
     if (received <= limits.bytes) return Reflect.apply(push, this, [chunk, ...rest]);
-    refuse(request, response, 413, "request_too_large");
+    tooLarge();
     return false;
   };
   const timer = setTimeout(() => { if (!request.complete) refuse(request, response, 408, "request_deadline"); }, limits.milliseconds);

@@ -204,6 +204,13 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     for (const [answer, bytes] of [[file, 13_985_109], [fileInParts, 13_985_109], [saved, 899_999]] as const) assert.deepEqual([answer.status, JSON.parse(answer.text)], [200, { bytes }]);
     assert.equal(question.status, 200); assert.deepEqual(question.text.trim().split("\n").map(line => JSON.parse(line)), [{ type: "text", delta: "390000" }, { type: "done" }]);
     for (const answer of held) { assert.equal(answer.status, 408); assert(answer.seconds > 9 && answer.seconds < 15, String(answer.seconds)); }
+    // A large file with a session from before the secret changed: sign in again, not "too large".
+    const earlier = SESSION_COOKIE + "=" + await encode({ token: { sub: IDENTITY.subject, v1Identity: IDENTITY }, secret: "c".repeat(64), salt: SESSION_COOKIE, maxAge: 3600 });
+    for (const bytes of ["1000000", "20"]) {
+      const init = { method: "POST", headers: { Cookie: earlier, Origin: SETTINGS.origin, "Content-Type": "application/json", "Content-Length": bytes }, body: "x".repeat(Number(bytes)) };
+      const answer = await call("/my-data/upload", init);
+      assert.equal(answer.status, 401); assert.equal((await answer.json()).error.code, "authentication_required");
+    }
     // Signing out after the session ended leads to the sign-in page, with the old cookie or without one.
     for (const cookie of [ended, "other=1"]) {
       const gone = await call("/", { method: "POST", headers: { Cookie: cookie, Origin: SETTINGS.origin, "Content-Type": logoutAction.contentType }, body: logoutAction.body });

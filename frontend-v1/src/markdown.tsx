@@ -21,7 +21,7 @@ function inline(text: string, key: string): ReactNode[] {
     if (piece.kind === "code") return <code key={k}>{piece.text}</code>;
     if (piece.kind === "link") {
       const site = linkSite(piece.text, piece.href);
-      return <a key={k} href={piece.href} target="_blank" rel="noreferrer noopener">{piece.text}{site && <small> ({site})</small>}</a>;
+      return <a key={k} href={piece.href} target="_blank" rel="noreferrer noopener">{piece.text}{site && <small> (<bdi>{site}</bdi>)</small>}</a>;
     }
     if (piece.kind === "strong") return <strong key={k}>{inline(piece.text, k)}</strong>;
     if (piece.kind === "strong-em") return <strong key={k}><em>{inline(piece.text, k)}</em></strong>;
@@ -32,8 +32,11 @@ function inline(text: string, key: string): ReactNode[] {
 const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim().replace(/<br\s*\/?>/gi, " "));
 const FENCE = /^(\s*)(`{3,}|~{3,})([^`]*)$/;
 
+/** Invisible characters that change the direction of the text after them. */
+const TURNING = /[\u202a-\u202e\u2066-\u2069]/g;
+
 export function Markdown({ text }: { text: string }) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const lines = text.replace(TURNING, "").replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
   while (i < lines.length) {
