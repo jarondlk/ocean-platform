@@ -19,6 +19,7 @@ import pandas as pd
 from assistant.places import AREAS, areas_within, is_country, joined, left_out, match_area, named_within, plain, separate, site_id, whole_area
 
 MAX_ROWS = 50
+MAIN_SITES = 10
 MAX_GROUPS = 60
 NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
@@ -384,10 +385,11 @@ class Tools:
                  .agg(samples=("sample_id", "size"), lat=("lat", "mean"), lon=("lon", "mean"),
                       first=("collected_utc", "min"), last=("collected_utc", "max"))
                  .sort_values("samples", ascending=False))
-        # So that an answer which names only the first sites need not add up the rest.
-        sites["samples_at_sites_further_down"] = sites.samples.sum() - sites.samples.cumsum()
-        return {**_listed({"query": name, "notes": notes}, "sites", sites, MAX_ROWS, "the sites with the most samples"), "site_count": len(sites),
-                "samples": len(frame), "limits": LIMITS["places"], "sources": [SOURCES["edna"]]}
+        result = {"query": name, "notes": notes, "samples": len(frame), "site_count": len(sites), "sites": _records(sites, MAIN_SITES)}
+        if len(sites) > MAIN_SITES:  # counted here, so that an answer need not add them up
+            rest = sites.iloc[MAIN_SITES:]
+            result["other_sites"] = _listed({"site_count": len(rest), "samples": int(rest.samples.sum())}, "sites", rest, MAX_ROWS - MAIN_SITES, "the sites with the most samples")
+        return {**result, "limits": LIMITS["places"], "sources": [SOURCES["edna"]]}
 
     def list_samples(self, place: str | None = None, date_from: str | None = None, date_to: str | None = None,
                      months: list[int] | None = None, years: list[int] | None = None,

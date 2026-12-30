@@ -96,8 +96,11 @@ def test_a_name_with_a_slip_is_told_what_it_may_be(places):
 
 
 def test_counts_of_the_other_sites_need_no_adding_up(many, places):
-    sites = many.find_places("Japan")["sites"]
-    assert len(sites) == 50 and sites[9]["samples_at_sites_further_down"] == 400 - sum(s["samples"] for s in sites[:10])
+    found = many.find_places("Japan")
+    others = found["other_sites"]
+    assert len(found["sites"]) == 10 and len(others["sites"]) == 40 and others["site_count"] == found["site_count"] - 10
+    assert others["not_shown"]["sites"] == others["site_count"] - 40
+    assert others["samples"] == 400 - sum(s["samples"] for s in found["sites"]) and "other_sites" not in places.find_places("Japan")
     found = places.list_samples(limit=2)
     assert found["site_count"] == 7 and found["samples_by_site"][0] == {"site": "MutsuSekine", "samples": 3} and sum(s["samples"] for s in found["samples_by_site"]) == found["total"]
     edna = many.overview()["edna"]
@@ -219,7 +222,7 @@ def test_sites_are_listed_with_the_most_found_first_and_the_rest_is_counted(many
 
 @pytest.mark.parametrize("name, args, key, shown, missing", [
     ("detection_frequency", {"group_by": "site"}, "by_site", 60, 140), ("ctd_profiles", {"group_by": "cast"}, "groups", 60, 36),
-    ("find_places", {"name": "Site"}, "sites", 50, 150), ("list_samples", {}, "samples", 20, 380)])
+    ("list_samples", {}, "samples", 20, 380)])
 def test_a_cut_list_says_how_many_are_missing(many, name, args, key, shown, missing):
     result = getattr(many, name)(**args)
     assert (len(result[key]), result["not_shown"][key]) == (shown, missing) and f"{key}: only" in result["not_shown"]["note"]

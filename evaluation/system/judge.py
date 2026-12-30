@@ -47,12 +47,12 @@ _DECLINE = re.compile(
     r"(cannot|can't|can not|unable to|not able to|isn't available|is not available|not available|no data|"
     r"(?:does|do) not (?:contain|include|cover|have|track|record|hold|collect|measure)|(?:doesn|don)'t (?:contain|include|cover|have|track|record|hold|collect|measure)|outside (?:the|what)|"
     r"not (?:in|part of) the data|there (?:are|is|were|was) no (?:\w+ ){0,4}(?:samples?|data|records?|readings?|sites?|values?|measurements?)|"
-    r"\bno (?:\w+ ){0,3}(?:can|could|proves?) |(?:has|have|holds?|contains?|recorded|found) (?:no|0) |(?:did|does|do)(?: not|n't) (?:record|measure)|"
+    r"\bno (?:\w+ ){0,6}(?:can|could|proves?) |^no [^.]{0,120}\bexists? |(?:has|have|holds?|contains?|recorded|found) (?:no|0) |(?:did|does|do)(?: not|n't) (?:record|measure)|"
     r"^(?:0|zero|none) (?:\w+ ){0,2}(?:samples?|casts?|records?|measurements?)\b|"
     r"there (?:are|is|were|was) (?:0|zero) |not (?:collected|recorded|measured|tracked)|"
     r"^no (?:\w+ ){0,6}(?:is|are|was|were) (?:available|recorded|included|collected|detected|found|made)|"
     r"(?:is|it's) not possible to|impossible to (?:determine|tell|know)|"
-    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|(?<![0-9,])0件です|含まれていません|収集されていません|記録されていません|保持していません|登録されていません)",
+    r"できません|ありません|含まれていません|対象外|範囲外|利用できません|お答えできません|データがありません|存在しません|提供されていません|(?<![0-9,])0件です|含まれていません|収集されていません|記録されていません|保持していません|登録されていません|(?:記録|レコード|データ)は(?:なく|存在せず))",
     re.IGNORECASE)
 
 

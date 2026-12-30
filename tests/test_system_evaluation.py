@@ -90,6 +90,9 @@ def test_abstention_keywords():
     assert abstained_by_keywords("Your temperature loggers did not record salinity; they only recorded temperature.")
     assert abstained_by_keywords("Fisheries catch statistics (such as tonnes of fish landed) are not tracked in this database.")
     assert abstained_by_keywords("**No eDNA result proves that warming seas caused fish to move north.**")
+    assert abstained_by_keywords("No eDNA result in the database proves that warming seas caused it.")
+    assert abstained_by_keywords('No eDNA samples or sites matching "Lake Biwa" (or "Biwako") exist in the database.')
+    assert abstained_by_keywords("「*Mola mola*」という名前の登録レコードはなく、属の「*Mola*」として登録されています。")
     # a caveat after the direct answer is not a refusal
     assert not abstained_by_keywords("51件中50件で検出されました。\n\n### 注意点\n- 存在量ではありません。")
 
