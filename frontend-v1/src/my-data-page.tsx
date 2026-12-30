@@ -246,8 +246,8 @@ function One({ id, locale, client, go, lost, tell, onAsk }: Props & { id: string
       {edna && (draft || !data.replacement) && <FolderRow locale={locale} working={busy === "folder"} disabled={!!busy} replaces={data.files.length > 0} onChange={(event) => void chooseFolder(event)}>{failed("folder")}</FolderRow>}
       {folder && !data.replacement && <p className="md-muted" role="status">{folderText(folder, locale)}</p>}
     </section>
-    {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} note={folder && folderText(folder, locale)} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone), { news: checked })} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, { [name]: unit }), { news: checked })}
-      onColumns={(columns) => void run("replace", () => client.replace(id, "check", data.replacement!.time_zone, undefined, undefined, columns), { focus: "md-new", news: checked })}
+    {data.replacement && <NewFiles data={data} waiting={data.replacement} locale={locale} busy={busy} failed={failed} choose={choose} note={folder && folderText(folder, locale)} onZone={(zone) => void run("replace", () => client.replace(id, "check", zone), { news: checked })} onUnit={(name, unit) => void run("replace", () => client.replace(id, "check", undefined, { [name]: unit }), { news: checked })}
+      onColumns={(columns) => void run("replace", () => client.replace(id, "check", undefined, undefined, undefined, columns), { focus: "md-new", news: checked })}
       onUse={() => { setFolder(null); void run("replace", () => client.replace(id, "use", undefined, undefined, data.replacement!.token), { focus: "md-files", news: () => say(locale, "The new files are in use.", "新しいファイルを使用しています。") }); }} onCancel={() => { setFolder(null); void run("replace", () => client.replace(id, "cancel"), { focus: "md-files", news: () => say(locale, "New files discarded.", "新しいファイルを破棄しました。") }); }} />}
     {data.files.length > 0 && <section className="md-panel" aria-labelledby="md-check"><h2 id="md-check" tabIndex={-1}>{data.replacement ? say(locale, "Check of the current files", "現在のファイルの確認結果") : say(locale, "Check", "確認結果")}</h2><Check report={data.report} zone="md-zone" locale={locale} />
       {edna && data.details.time_zone === "Asia/Tokyo" && !!data.report.summary.first && <p className="md-muted">{utcDays(locale)}</p>}
@@ -434,7 +434,7 @@ const zoneLabel = (kind: Kind, locale: Locale) => kind === "ctd" ? say(locale, "
 /** Marks the time zone's list while the check waits for it. */
 const asked = (report: Report) => report.problems.some(p => p.code === "needs_time_zone") ? { className: "is-open", "aria-invalid": true } : {};
 /** Notes that change what the numbers mean: shown with the problems, never only inside the closed list. */
-const OPEN_NOTES = ["dates_read_as", "converted_fahrenheit", "zone_from_name", "depths_joined"];
+const OPEN_NOTES = ["dates_read_as", "converted_fahrenheit", "zone_from_name", "depths_joined", "zone_in_times"];
 const shownProblems = (report: Report) => report.problems.filter(p => p.code !== "missing_file" && p.code !== "needs_unit" && p.level !== "note");
 /** What the check understood and what needs fixing. `zone`: the id of the list where the time zone is chosen. */
 export function Check({ report, before, zone, locale }: { report: Report; before?: Report; zone?: string; locale: Locale }) {
@@ -467,7 +467,7 @@ export function UnitTable({ rows, locale, busy, onUnit }: { rows?: Measurement[]
       : measured.some(m => m.options?.includes("°F")) ? say(locale, "Check that this is right. Values in °F are converted to °C.", "正しいか確認してください。°Fの値は°Cに換算されます。")
       : say(locale, "Check that these are right. Values are kept in these units and never converted.", "正しいか確認してください。値はこの単位のまま保存され、換算されません。")}</p>}
     <div className="md-table"><table><thead><tr><th scope="col">{say(locale, "Your column", "元の列名")}</th><th scope="col">{say(locale, "Measurement", "測定項目")}</th><th scope="col">{say(locale, "Unit", "単位")}</th></tr></thead>
-      <tbody>{measured.map(m => <tr key={m.name}><td>{m.column}</td><td>{measurementName(m.name, locale)}</td><td>{m.stated || !onUnit ? <>{m.unit}{m.stated && onUnit && <small>{say(locale, " from the column name", "（列名より）")}</small>}</>
+      <tbody>{measured.map(m => <tr key={m.name}><td>{m.column}</td><td>{measurementName(m.name, locale)}</td><td>{m.stated || !onUnit ? <>{m.unit}{m.stated && onUnit && <small>{say(locale, " from the file", "（ファイルより）")}</small>}</>
         : <select aria-label={say(locale, `Unit of ${m.column}`, `${m.column}の単位`)} className={m.unit === null ? "is-open" : undefined} value={m.unit ?? ""} {...off(busy)} onChange={(event) => onUnit(m.name, event.target.value || null)}>
           <option value="">{say(locale, "Not chosen", "未選択")}</option>{m.options?.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select>}</td></tr>)}</tbody></table></div></div>;
 }
@@ -480,18 +480,21 @@ export function SheetChoice({ report, locale, busy, onColumns }: { report: Repor
 }
 /** Which of the person's columns holds what, for names OCEAN doesn't know or reads wrongly. Open while a column is missing. */
 export function ColumnTable({ report, chosen, locale, busy, onColumns }: { report: Report; chosen?: Role[]; locale: Locale; busy: boolean; onColumns: (columns: ColumnChoices) => void }) {
-  const files = ALL_ROLES.flatMap(role => { const columns = report.columns?.[role]; return columns?.names.length ? [{ role, ...columns }] : []; });
-  const missing = report.problems.some(p => p.code === "missing_column" || p.code === "chosen_column_gone" || p.code === "which_temperature");
+  const files = ALL_ROLES.flatMap(role => { const columns = report.columns?.[role]; return columns?.names.length || columns?.species ? [{ role, ...columns }] : []; });
+  const missing = report.problems.some(p => p.code === "missing_column" || p.code === "chosen_column_gone" || p.code === "which_temperature" || p.code === "maybe_not_species" || p.code === "no_species_left");
   const [open, setOpen] = useState<boolean | null>(null); // null: the person hasn't opened or closed it
   if (!files.length) return null;
   return <details className="md-columns" open={open ?? missing}><summary onClick={(event) => { event.preventDefault(); setOpen(!(open ?? missing)); }}>{say(locale, "Columns", "列の対応")}</summary><div className="md-units">
     <p>{say(locale, "Correct any column OCEAN missed or misread. Your file isn't changed.", "認識されなかった列や誤って読み取られた列を修正できます。ファイルは変更されません。")}</p>
-    {files.map(({ role, names, fields, read, made }) => <div key={role} className="md-table"><table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
+    {files.map(({ role, names, fields, read, made, species }) => <div key={role} className="md-table">{fields.length > 0 && <table><thead><tr><th scope="col">{roleName(role, locale)}</th><th scope="col">{say(locale, "Your column", "元の列名")}</th></tr></thead>
       <tbody>{fields.map(field => { const needed = report.problems.some(p => p.file === role && (p.code === "missing_column" && p.column === field || p.code === "which_temperature" && field === "temperature"));
         return <tr key={field}><td>{fieldName(field, locale, role)}{fieldName(field, locale, role).toLowerCase() !== field && <small> ({field})</small>}{needed && <small>{say(locale, " needed", "（必須）")}</small>}</td>
           <td><select aria-label={say(locale, `Column for ${fieldName(field, locale, role)} in ${roleName(role, locale)}`, `${roleName(role, locale)}：${fieldName(field, locale, role)}の列`)} className={needed ? "is-open" : undefined} value={read[field] ?? ""} {...off(busy)} onChange={(event) => { setOpen(true); onColumns({ [role]: { [field]: event.target.value } }); }}>
-            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}{made?.field === field && made.value && <option value={made.value}>{field === "site" ? say(locale, `Whole file: ${made.value.slice(1)}`, `ファイル全体：${made.value.slice(1)}`) : madeName(field, locale)}</option>}</select></td></tr>; })}</tbody></table>
-      {chosen?.includes(role) && <button type="button" className="text-button" {...off(busy)} onClick={() => onColumns({ [role]: Object.fromEntries(fields.map(field => [field, null])) })}>{say(locale, "Undo my choices", "選択を元に戻す")}<span className="md-sr"> {roleName(role, locale)}</span></button>}</div>)}
+            <option value="">{needed ? say(locale, "Choose a column", "列を選択") : say(locale, "Not in this file", "このファイルにはない")}</option>{[...new Set(names)].map(name => <option key={name} value={name}>{name}</option>)}{made?.field === field && made.value && <option value={made.value}>{field === "site" ? say(locale, `Whole file: ${made.value.slice(1)}`, `ファイル全体：${made.value.slice(1)}`) : madeName(field, locale)}</option>}</select></td></tr>; })}</tbody></table>}
+      {species && <fieldset className="md-species"><legend>{say(locale, "Columns read as species. Untick those that aren't.", "種として読み取った列。種でない列は、チェックを外してください。")}</legend>
+        <div>{species.names.map(name => <label key={name}><input type="checkbox" checked={!species.left_out.includes(name)} {...off(busy)} onChange={(event) => { if (busy) return; setOpen(true); onColumns({ [role]: { ["not:" + name]: event.target.checked ? null : "" } }); }} /> {name}</label>)}</div>
+        {species.more > 0 && <p className="md-muted">{say(locale, `${count(species.more)} more ${species.more === 1 ? "isn't" : "aren't"} listed.`, `ほかに${count(species.more)}列あります（一覧には表示しません）。`)}</p>}</fieldset>}
+      {chosen?.includes(role) && <button type="button" className="text-button" {...off(busy)} onClick={() => onColumns({ [role]: Object.fromEntries([...fields, ...(species?.left_out ?? []).map(name => "not:" + name)].map(field => [field, null])) })}>{say(locale, "Undo my choices", "選択を元に戻す")}<span className="md-sr"> {roleName(role, locale)}</span></button>}</div>)}
   </div></details>;
 }
 /** What making a missing column from others means, as a choice and as a sentence. */

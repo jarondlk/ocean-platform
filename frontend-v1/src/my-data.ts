@@ -47,15 +47,15 @@ export type CheckedSite = { key?: string; site: string; samples: number; lat?: n
 export type Dataset = DatasetRow & { sites?: CheckedSite[]; names?: NameRow[] | null; /** Stands for the files as checked; sent back when they are accepted. */ token?: string; details: Partial<Details>; /** The files the person chose columns for. */ columns_chosen?: Role[]; report: Report; files: StoredFile[]; /** The person's other datasets that hold the same file. */ also_in?: { role: Role; id: string; name: string }[]; /** New files waiting to replace the saved ones, checked together with those that stay. */ replacement?: Replacement | null };
 export type StoredFile = { role: Role; filename: string; bytes: number };
 /** What the person can choose in one file: its column names, what OCEAN looks for, and which column is read as what. */
-export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null }; /** The orders in which dates such as 06/01/24 can be read, where the file doesn't settle it, and the one chosen. */ orders?: { options: string[]; read: string | null } };
+export type FileColumns = { names: string[]; fields: string[]; read: Record<string, string>; /** The columns of numbers read as species, those the person said are none, and how many more there are than can be listed. */ species?: { names: string[]; left_out: string[]; more: number }; /** A column the file lacks that can be made from others: its choice, and one example. */ made?: { field: string; value: string; example: [string, string] | null }; /** The orders in which dates such as 06/01/24 can be read, where the file doesn't settle it, and the one chosen. */ orders?: { options: string[]; read: string | null } };
 /** The sheets of an Excel file with something in them, when there are several, and the one read. */
 export type FileSheets = { names: string[]; read: string | null };
-/** The person's choices, with the sheet under "sheet": "" for "not in this file", null for what OCEAN recognises by itself. */
+/** The person's choices, with the sheet under "sheet", and "" under "not:" and its name for a column that is no species: "" for "not in this file", null for what OCEAN recognises by itself. */
 export type ColumnChoices = Partial<Record<Role, Record<string, string | null>>>;
 export type Report = { ok: boolean; problems: Problem[]; summary: Summary; columns?: Partial<Record<Role, FileColumns>>; sheets?: Partial<Record<Role, FileSheets>> };
 export type Replacement = { token?: string; columns_chosen?: Role[]; files: StoredFile[]; time_zone: Details["time_zone"]; report: Report; sites?: CheckedSite[] };
 export type Listing = { datasets: DatasetRow[]; usage: { datasets: number; bytes: number }; limits: { datasets: number; bytes: number; file_bytes: number; draft_days: number } };
-export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "anemone_unreadable" | "anemone_too_large" | "anemone_no_samples" | "anemone_no_species" | "too_many_lookups" | "satellite_unavailable" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
+export type Failure = "access" | "missing" | "too_large" | "storage_full" | "too_many_datasets" | "empty_file" | "has_problems" | "anemone_unreadable" | "anemone_too_large" | "anemone_no_samples" | "anemone_no_species" | "too_many_lookups" | "satellite_unavailable" | "too_many_choices" | "files_replaced" | "files_changed" | "changed_elsewhere" | "invalid_names" | "busy" | "unavailable";
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -65,7 +65,7 @@ export const say = (locale: Locale, en: string, ja: string) => locale === "en" ?
 /** The same rule for a person's data and OCEAN's; `own`: beside the person's data, which says so. */
 export const utcDays = (locale: Locale, own = true) => say(locale, `Days and months are counted in UTC${own ? ", as for OCEAN's data" : ""}. A sample taken in Japan before 9:00 in the morning counts on the day before.`, `日付と月は、${own ? "OCEANのデータと同じく" : ""}UTC（協定世界時）で数えます。日本で朝9時より前に採水した試料は、前日として数えられます。`);
 
-const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "anemone_unreadable", "anemone_too_large", "anemone_no_samples", "anemone_no_species", "too_many_lookups", "satellite_unavailable", "files_changed", "invalid_names"];
+const CODES: readonly Failure[] = ["storage_full", "too_many_datasets", "empty_file", "has_problems", "anemone_unreadable", "anemone_too_large", "anemone_no_samples", "anemone_no_species", "too_many_lookups", "satellite_unavailable", "too_many_choices", "files_changed", "invalid_names"];
 /** The page offers none of these actions in that state, so another tab changed it. */
 const ELSEWHERE = ["not_a_draft", "still_a_draft"];
 async function call<T>(fetcher: Fetcher, name: string, body: object, read: (value: any) => T | undefined): Promise<Result<T>> {
@@ -112,8 +112,8 @@ export function createMyDataClient(fetcher: Fetcher) {
     /** A folder of ANEMONE's (see `anemoneBundle`), which gives both files. */
     folder: (id: string, content: string, replace = false) => call<{ dataset: Dataset; folder: Folder }>(fetcher, "upload", { id, role: "anemone", filename: "anemone", content, ...(replace ? { replace } : {}) },
       v => { const row = dataset(v); return row && typeof v.folder?.samples === "number" ? { dataset: row, folder: v.folder } : undefined; }),
-    /** Check the waiting files again with a time zone, put them in place of the saved ones, or drop them. */
-    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"], units?: Units, token?: string, columns?: ColumnChoices) => call(fetcher, "replace", { id, action, ...(action === "use" && token ? { token } : {}), ...(action === "check" ? { time_zone: time_zone ?? null, ...(units ? { units } : {}), ...(columns ? { columns } : {}) } : {}) }, dataset),
+    /** Check the waiting files again with a time zone (undefined leaves it as it is), put them in place of the saved ones, or drop them. */
+    replace: (id: string, action: "check" | "use" | "cancel", time_zone?: Details["time_zone"], units?: Units, token?: string, columns?: ColumnChoices) => call(fetcher, "replace", { id, action, ...(action === "use" && token ? { token } : {}), ...(action === "check" ? { ...(time_zone !== undefined ? { time_zone } : {}), ...(units ? { units } : {}), ...(columns ? { columns } : {}) } : {}) }, dataset),
     update: (id: string, change: { name?: string; status?: "ready" | "off"; details?: Details; names?: NameAnswers; chat?: boolean; units?: Units; columns?: ColumnChoices; token?: string }) => call(fetcher, "update", { id, ...change }, dataset),
     download: (id: string, role: Role) => call<{ filename: string; content: string }>(fetcher, "download", { id, role }, v => typeof v.content === "string" && typeof v.filename === "string" ? v : undefined),
     sites: () => call<OwnSiteRow[]>(fetcher, "sites", {}, v => Array.isArray(v.sites) ? v.sites : undefined),
@@ -233,7 +233,17 @@ export function problemText(problem: Problem, locale: Locale): string {
     needs_time_zone: logger ? ["Choose the time zone of the recorded times.", "記録時刻のタイムゾーンを選んでください。"] : problem.file === "profiles" ? ["Choose the time zone of the cast times.", "観測時刻のタイムゾーンを選んでください。"] : ["Choose the time zone of the collection times.", "採水時刻のタイムゾーンを選んでください。"],
     coordinates_not_numbers: [`${rows} where latitude or longitude isn't a plain number. Write 38.31, with a decimal point and without ° or N, or leave both empty.`, `緯度または経度が数値ではない行：${c}行。38.31 のように小数点を使い、°やNを付けずに書くか、両方とも空にしてください。`],
     semicolons: ["The columns are separated by semicolons. Save the file with commas or tabs between columns, and a decimal point in numbers.", "列がセミコロンで区切られています。列の区切りをカンマまたはタブにし、数値には小数点（ピリオド）を使って保存してください。"],
-    maybe_not_species: [column === "…" ? `${c} more columns read as species don't look like species names.` : `“${column}” was read as a species. If it isn't one, remove this column.`, column === "…" ? `ほかにも、種名には見えない列が${c}列あります。` : `「${column}」列を種として読み取りました。種でない場合は、この列を削除してください。`],
+    maybe_not_species: [column === "…" ? `${c} more columns read as species don't look like species names.` : `“${column}” was read as a species. If it isn't one, untick it under “Columns”. If the dataset is saved, add the file again first.`, column === "…" ? `ほかにも、種名には見えない列が${c}列あります。` : `「${column}」列を種として読み取りました。種でない場合は、「列の対応」でチェックを外してください。保存済みの場合は、先にファイルを追加し直してください。`],
+    not_species: [`${n(count, "1 column was", "# columns were")} left out, as you said ${count === 1 ? "it isn't" : "they aren't"} species.`, `種ではないと指定した列を除外しました：${c}列`],
+    no_species_left: ["No column of species is left. Tick at least one under “Columns”.", "種の列が残っていません。「列の対応」で1つ以上選択してください。"],
+    unit_line: ["The line below the column names was read as their units.", "列名のすぐ下の行を、単位として読み取りました。"],
+    above_surface: [`${rows} up to 0.3 m above the surface (a small negative depth), read as 0 m. If they were measured in the air, delete them from your file.`, `水深がわずかに負の値（海面上0.3 m以内）のため、0 mとして読み取った行：${c}行。空気中で測定した行は、ファイルから削除してください。`],
+    zone_in_times: problem.file === "samples" ? [`The times state their own time zone (${problem.to}) and are read in it. Days and months are counted in UTC, so a sample can count on the day before or after.`, `時刻に記載されたタイムゾーン（${problem.to}）で読み取りました。日付と月はUTCで数えるため、前日または翌日になる場合があります。`]
+      : [`The times state their own time zone (${problem.to}). Days are counted in it.`, `時刻に記載されたタイムゾーン（${problem.to}）で読み取り、日付もそのタイムゾーンで数えます。`],
+    station_like_time: [`The stations taken from the cast IDs look like times of day. If they are, choose “Not in this file” for the station and add a station column to the file.`, "キャストIDから読み取った観測点が、時刻のように見えます。時刻の場合は、観測点を「このファイルにはない」にし、ファイルに観測点の列を加えてください。"],
+    cast_over_midnight: [`${n(count, "1 station has", "# times a station has")} readings just before and just after midnight, counted as two casts. If they are one cast, add a cast_id column.`, `真夜中の直前と直後に記録があり、2回の観測として数えた箇所：${c}か所。1回の観測の場合は、cast_id列を加えてください。`],
+    maybe_fahrenheit: [`“${column}” may mean °F, but °C is chosen. Check the unit.`, `「${column}」は°Fを意味する可能性がありますが、°Cが選ばれています。単位を確認してください。`],
+    few_dates_settle: [`Dates were read as ${problem.to} only because ${n(count, "1 date doesn't", "# dates don't")} fit the other order. If ${count === 1 ? "that date is" : "those dates are"} mistyped, choose the other order below or correct your file.`, `${c}件の日付がもう一方の順序に合わないため、「${ORDERS_JA[problem.to ?? ""] ?? problem.to}」の順で読み取りました。その日付が誤記の場合は、下でもう一方の順序を選ぶか、ファイルを修正してください。`],
     two_depths: [`There is more than one depth column. “${column}” is used as the depth of each reading. If that's wrong, remove the other one and try again.`, `水深の列が複数あります。「${column}」を各測定値の水深として使用します。誤りの場合は、不要な列を削除してやり直してください。`],
     bad_coordinates: [`${rows} with coordinates that aren't valid. Latitude and longitude may be swapped.`, `座標が正しくない行：${c}行。緯度と経度が逆の可能性があります。`],
     needs_unit: [`Choose the unit of “${column}”.`, `「${column}」の単位を選んでください。`],
@@ -317,6 +327,7 @@ export function failureText(reason: Failure, locale: Locale): string {
     anemone_no_species: ["This folder has no species files. Each sample's folder needs its community_qc3nn_target.tsv.xz file.", "このフォルダに種のファイルがありません。試料ごとのフォルダにcommunity_qc3nn_target.tsv.xzが必要です。"],
     too_many_lookups: ["This dataset has too many places and days to look up: the limit is 1,000, and 5,000 samples.", "地点と日付の組み合わせが多すぎます。上限は1,000件、試料は5,000件です。"],
     satellite_unavailable: ["The satellite data server isn't answering right now, so the temperatures can't be looked up. This is on its side, and your dataset is fine. Anything already found is kept. Try another source, or the same one again in a few hours.", "現在、衛星データのサーバーから応答がなく、海面水温を取得できません。サーバー側の問題であり、データセットに問題はありません。取得済みの値は保存されています。別のデータ元を選ぶか、数時間後にもう一度お試しください。"],
+    too_many_choices: ["Too many columns were left out. Remove some of them from your file instead.", "除外した列が多すぎます。不要な列はファイルから削除してください。"],
     files_replaced: ["This dataset's files were replaced in another tab. Reload this page to see them.", "別のタブでファイルが差し替えられました。ページを再読み込みしてください。"],
     files_changed: ["These files were changed in another tab after this check, so nothing was saved. Reload this page to see the check of the files as they are now.", "この確認の後に、別のタブでファイルが変更されたため、保存していません。ページを再読み込みして、現在のファイルの確認結果をご覧ください。"],
     changed_elsewhere: ["This dataset was changed in another tab. Reload this page and try again.", "このデータセットは別のタブで変更されました。ページを再読み込みして、もう一度お試しください。"],

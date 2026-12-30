@@ -228,3 +228,22 @@ test("the catalogue lists only the person's datasets in use, marked as not revie
   assert.match(render(page.MyDatasetList, { rows, locale: "ja" }), /未レビュー/);
   assert.equal(render(page.MyDatasetList, { rows: rows.slice(1), locale: "en" }), "");
 });
+
+test("columns read as species can be unticked, also in a table too wide for the other choices", () => {
+  const species = { names: ["Mugil cephalus", "DNA_ng_ul"], left_out: ["DNA_ng_ul"], more: 1200 };
+  const report = (more = {}, problems: object[] = []) => ({ ok: true, summary: {}, problems, columns: { detections: { names: [], fields: [], read: {}, species: { ...species, ...more } } } });
+  const draw = (r: object, locale = "en", chosen?: string[]) => render(page.ColumnTable, { report: r, chosen, locale, busy: false, onColumns() {} });
+  const en = draw(report(), "en", ["detections"]);
+  assert.match(en, /Untick those that aren.*t/); assert.match(en, /<input type="checkbox" checked=""\/> Mugil cephalus/); assert.match(en, /<input type="checkbox"\/> DNA_ng_ul/);
+  assert.match(en, /1,200 more aren.*t listed/); assert.match(en, /Undo my choices/); assert.doesNotMatch(en, /<select|<details[^>]* open/); assert.match(draw(report({ more: 0 }), "ja"), /チェックを外してください/);
+  assert.match(draw(report({}, [{ code: "maybe_not_species", level: "warning", file: "detections", column: "DNA_ng_ul", count: 1, examples: [] }])), /<details[^>]* open/);
+});
+
+test("what was read from times, units and depths is said in both languages", () => {
+  const say = (code: string, file: string, more = {}) => ["en", "ja"].map(locale => myData.problemText({ code, level: "warning", file, count: 2, examples: [], ...more } as any, locale as "en"));
+  assert.match(say("zone_in_times", "samples", { to: "UTC+09:00" })[0], /UTC\+09:00.*counted in UTC/); assert.match(say("zone_in_times", "profiles", { to: "UTC+09:00" })[0], /Days are counted in it/);
+  assert.match(say("few_dates_settle", "temperatures", { to: "day/month/year" })[1], /2件.*日\/月\/年/); assert.match(say("maybe_fahrenheit", "temperatures", { column: "T_F" })[0], /“T_F” may mean °F/);
+  for (const code of ["not_species", "no_species_left", "unit_line", "above_surface", "station_like_time", "cast_over_midnight"]) for (const text of say(code, "profiles")) assert.doesNotMatch(text, /needs a look|確認が必要な点/);
+  const report = { ok: true, summary: {}, problems: [{ code: "zone_in_times", level: "note", file: "profiles", to: "UTC+09:00", count: 1, examples: [] }] };
+  assert.doesNotMatch(render(page.Check, { report, locale: "en" }), /<details/);
+});

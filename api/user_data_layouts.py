@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 from functools import lru_cache
 import io
+from itertools import chain
 import math
 import re
 import unicodedata
@@ -66,6 +67,9 @@ MADE = {"station": "=cast_id", "cast_id": "=station+date"}
 DATE_ORDER = "date_order"  # beside them for a logger's file: "=" and one of these, for dates such as 06/01/24 whose order the file doesn't settle
 DATE_ORDERS = ("month/day/year", "day/month/year", "year/month/day")
 MAX_CHOICE = 200  # characters of a column name that can be chosen
+LEFT_OUT = "not:"  # beside them for detections: this and the name of a column the person says is no species, each with ""
+MAX_LEFT_OUT = 5_000  # of all those names
+MAX_SPECIES_TEXT = 3_000  # of the species columns listed for the person to untick
 
 
 def is_made(file: str, target: str, name: str) -> bool:
@@ -175,11 +179,15 @@ def _decode(content: bytes, file: str, report):
     return report.add("unreadable", file)
 
 
+_FIGURE = re.compile(r"[\s\"]*[-+]?\d[\d\s\"\-+:/.TZ年月日時分秒]*")  # a number, a date or a time
+
+
 def _grid(text: str):
     """Rows with something in them, as (line in the file, cells).
 
     A quotation mark that is never closed takes the rows after it into one cell. That is refused: the lost
-    samples would make every rate wrong.
+    samples would make every rate wrong. A remark over several lines is fine, also one with as many commas as
+    the table, as long as no part of it is a number or a date: every row of these tables has one.
     """
     start = [line for line in text[:200_000].splitlines() if line.strip()][:8]
     tabs = sum(line.count("\t") for line in start) > sum(line.count(",") for line in start)
@@ -212,7 +220,7 @@ def _grid(text: str):
         first, last = last + 1, reader.line_num
         # The reader asks for a line after the last one only when a quotation mark is still open.
         # A line inside a cell with as many separators as the table has is a row, even if a later mark happens to close the cell.
-        if ended or last > first and (not closed() or any(part.count(mark) >= width - 1 for cell in cells for part in cell.splitlines()[1:])):
+        if ended or last > first and (not closed() or any(part.count(mark) >= width - 1 and any(map(_FIGURE.fullmatch, part.split(mark))) for cell in cells for part in cell.splitlines()[1:])):
             raise _Broken("open_quote", first)
         width = max(width, len(cells))
         held.clear()
@@ -292,7 +300,7 @@ def _chosen(header, file, report, choices) -> dict[str, int | None]:
     """{template column: position, or None for "not in this file"}, as far as the file still has the columns the person chose."""
     found = {}
     for target, name in (choices or {}).items():
-        if target == SHEET:
+        if target == SHEET or target.startswith(LEFT_OUT):
             continue
         if name and is_made(file, target, name):
             found[target] = None  # made from other columns: see _make
@@ -593,7 +601,18 @@ def _like_a_taxon(name: str) -> bool:
     return bool(re.match(r"[A-Z][a-z]{2}" if len(words) == 1 else r"[A-Za-z][a-z]+$", words[0])) and not re.search(r"[/%°]", name)
 
 
-def _matrix(header, rows, at_sample, report):
+def _offer_species(header, species, left, file, report):
+    """Let the person untick the columns that are no species. Where they are too many to list, those already unticked and those that don't look like one come first."""
+    names, size = {}, 0
+    for at in sorted(species, key=lambda at: (at not in left, _like_a_taxon(header[at]))):
+        size += len(header[at]) + 3
+        if len(header[at]) <= MAX_CHOICE and (size <= MAX_SPECIES_TEXT or at in left):
+            names[at] = header[at]
+    report.columns.setdefault(file, {"names": [], "fields": [], "read": {}})["species"] = {
+        "names": [names[at] for at in sorted(names)], "left_out": [names[at] for at in sorted(names) if at in left], "more": len(species) - len(names)}
+
+
+def _matrix(header, rows, at_sample, report, choices=None):
     """Samples as rows, species as columns."""
     file, cells_of, holds, count = "detections", [], {}, 0
     known = {name for names in NAMES["samples"].values() for name in names} | QUIET | TOTALS | MEASURES
@@ -618,7 +637,15 @@ def _matrix(header, rows, at_sample, report):
         return report.add("no_rows", file)
     if not holds:
         return None
+    left = {at for at in holds if LEFT_OUT + header[at] in (choices or {})}
+    _offer_species(header, holds, left, file, report)
     _explain(header, {"sample_id": at_sample}, file, report, used=holds)
+    if left:
+        report.add("not_species", file, level="note", count=len(left))
+        holds = {at: True for at in holds if at not in left}
+        cells_of = [cell for cell in cells_of if cell[2] in holds]
+    if not holds:
+        return report.add("no_species_left", file)
     report.add("matrix_table", file, level="note", count=len(holds))
     for at in holds:
         if not _like_a_taxon(header[at]):
@@ -686,7 +713,7 @@ def read_detections(content: bytes, known, report, choices=None):
         if is_matrix and len(header) > 1:
             if not _usable(header, columns, file, report, MAX_WIDE):
                 return None
-            table = _matrix(header, rows, columns["sample_id"], report)
+            table = _matrix(header, rows, columns["sample_id"], report, choices)
             if table is not None or any(p["level"] == "error" for p in report.problems.values() if p["file"] == file):
                 return table
         missing = [name for name in REQUIRED[file] if name not in columns and not (name == "taxon" and named)]
@@ -767,6 +794,7 @@ NAMES["temperatures"] = {
 }
 NO_READING = re.compile(r"[-+]?(?:9{3,}|99)(?:\.[09]*)?|[-+]?9\.990*e-?\d+", re.I)  # usual marks for a missing measurement
 NINES = re.compile(r"9{4}(?:\.[09]*)?")
+ABOVE_SURFACE = 0.3  # m: what the zero of a pressure sensor and the waves can explain
 NO_VALUE = {"", "na", "n/a", "nan", "null", "none", "-", "--"}
 
 
@@ -796,6 +824,72 @@ def _measured(name: str):
     return unknown
 
 
+# What Sea-Bird's software calls its columns, in full and in short. Only names that leave no doubt: no second sensor ("Temperature, 2"),
+# no sigma-theta, no fluorescence of an unnamed substance, and no pressure in place of a depth.
+_SEA_BIRD = re.compile(r"(Temperature|Depth|Salinity, Practical|Oxygen|Turbidity|Density)(, [^\[\],]*[^\W\d][^\[\],]*)? ?\[(?:([^\[\],]*), ?)?([^\[\],]*)\](?:, WS = \d+)?", re.I)
+_SEA_BIRD_KINDS = {("temperature", "its-90"): "temperature", ("temperature", "ipts-68"): "temperature", ("temperature", "its-68"): "temperature", ("salinity, practical", ""): "salinity",
+                   ("depth", "salt water"): "depth_m", ("depth", "fresh water"): "depth_m", ("depth", "true depth"): "depth_m", ("oxygen", ""): "oxygen", ("turbidity", ""): "turbidity",
+                   ("density", "density"): "density", ("density", "sigma-t"): "sigma_t"}
+_SEA_BIRD_SHORT = {"depsm": ("depth_m", "m"), "depfm": ("depth_m", "m"), "t090c": ("temperature", "°C"), "tv290c": ("temperature", "°C"), "t068c": ("temperature", "°C"), "sal00": ("salinity", "PSU"),
+                   "sbeox0mg/l": ("oxygen", "mg/L"), "sbeox0ml/l": ("oxygen", "mL/L"), "sbeox0mm/kg": ("oxygen", "µmol/kg"), "sbeox0ps": ("oxygen_saturation", "%"),
+                   "density00": ("density", "kg/m³"), "sigma-t00": ("sigma_t", "kg/m³")}
+
+
+def _unit_of(target: str, text: str) -> str | None:
+    """The unit of a measurement that a text such as "deg C" or "(m)" stands for."""
+    return next((unit for unit, (spellings, _, _) in MEASUREMENTS[target].items() if _bare(text) in spellings or not spellings and text.strip("()[] ") == unit != ""), None)
+
+
+def _sea_bird(name: str):
+    """(measurement, unit) of a column named by Sea-Bird's software, or None."""
+    text = unicodedata.normalize("NFKC", name[:MAX_NAME]).strip()
+    if short := _SEA_BIRD_SHORT.get(text.casefold()):
+        return short
+    if not (found := _SEA_BIRD.fullmatch(text)):
+        return None
+    what, sensor, scale, unit = found[1].casefold(), found[2], (found[3] or "").strip().casefold(), found[4]
+    target = _SEA_BIRD_KINDS.get((what, scale))
+    if target is None or sensor and target not in ("oxygen", "turbidity"):
+        return None
+    if target == "oxygen" and _bare(unit) in MEASUREMENTS["oxygen_saturation"]["%"][0]:
+        return "oxygen_saturation", "%"
+    stated = _unit_of(target, unit)
+    return (target, stated) if stated else None
+
+
+_NO_UNIT = {"", "na", "n", "unit", "units", "単位"}  # as `_bare` writes them
+_DEGREES = {"deg", "degree", "degrees", "decimaldegrees", "degn", "dege", "degreesnorth", "degreeseast", "degreesn", "degreese", "e", "度"}
+_DATE_FORM = re.compile(r"[ymdhsYMDHS年月日時分秒\-/:. T()]*")
+
+
+def _is_unit_line(cells, header, columns) -> bool:
+    """Whether the line below the column names holds nothing but their units. `columns`: {template column: position}, the measured ones included.
+
+    A row of data always has a cast, a station, a date or a number, so none is ever taken for one."""
+    known, target_at = False, {at: target for target, at in columns.items()}
+    if any(cell.strip() for cell in cells[len(header):]):
+        return False
+    for at, cell in enumerate(cells):
+        target, cell = target_at.get(at), cell.strip()
+        if len(cell) > 40 or re.match(r"[-+.\s]*\d", cell):
+            return False
+        if target in MEASUREMENTS:
+            known = known or _unit_of(target, cell) is not None
+        elif target and _bare(cell) not in _NO_UNIT and not (target in ("lat", "lon") and _bare(cell) in _DEGREES) and not (target in ("date", "time") and _DATE_FORM.fullmatch(cell)):
+            return False
+    return known
+
+
+def _measured_with(name: str, below: str):
+    """As `_measured`, for a column with its unit in the line below its name. Where the two differ, no unit counts as stated."""
+    match = _measured(name)
+    if not match or _bare(below) in _NO_UNIT:
+        return match
+    if match[2] is None:
+        return _measured(f"{name} ({below.strip('()[] ')})")
+    return (*match[:2], None) if match[2] in MEASUREMENTS[match[0]] and _unit_of(match[0], below) not in (None, match[2]) else match
+
+
 _DAY = r"(?:19|20)\d\d(?:([-_./])(?:0?[1-9]|1[0-2])(?:\1(?:0[1-9]|[12]\d|3[01])(?!\d))?|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))"
 _AFTER = re.compile(rf"{_DAY}[-_ ./]++(?=[\W_]*+[^\W_])(?P<after>.*)")
 _LAST_DAY = re.compile(_DAY)
@@ -815,6 +909,9 @@ def station_in(cast: str) -> str:
     return "" if day and re.match(r"\d{1,2}(?:[-_ ./]|$)", rest) or re.match(r"\d{1,2}[:時]", rest) else rest
 
 
+_COMPACT_TIME = re.compile(r"T?(?:[01]\d|2[0-3])[0-5]\d(?:[0-5]\d)?")
+
+
 def _made(target: str, record: dict) -> str:
     if any(len(record.get(name, "")) > MAX_TEXT for name in ("cast_id", "station", "date")):
         return ""  # far longer than any name or date
@@ -830,9 +927,10 @@ def _make(table, columns, wanted, report) -> bool:
     for target, needs in (("station", {"cast_id"}), ("cast_id", {"station", "date"})):
         if target in columns or not needs <= columns.keys():
             continue
-        shown = None
+        shown, other = None, target != "station"  # `other`: something else than times of day, such as "0930"
         for line, record in table:
             value = _made(target, record)
+            other = other or bool(value) and not _COMPACT_TIME.fullmatch(value)
             if not value and any(record[name] for name in needs):
                 if target not in wanted:
                     shown = None
@@ -843,6 +941,11 @@ def _make(table, columns, wanted, report) -> bool:
                 shown = [record["cast_id"] if target == "station" else ", ".join((record["station"], record["date"])), value]
             if target in wanted:
                 record[target] = value
+        if shown and not other:
+            if target in wanted:
+                report.add("station_like_time", file, level="warning", row=table[0][0], value=table[0][1][target])
+            else:
+                shown = None
         if target in wanted:
             report.add("made_column", file, level="note", column=target)
         if file in report.columns and (shown or target in wanted):
@@ -850,6 +953,16 @@ def _make(table, columns, wanted, report) -> bool:
             if target in wanted:
                 report.columns[file]["read"][target] = MADE[target]
     return good
+
+
+def _at_the_surface(table, report):
+    """Read a depth a little above the surface as 0 m, in casts that also go down. Only pointed out; anything higher stays, and is refused."""
+    down = {record["cast_id"] for _, record in table if (number(record["depth_m"]) or 0) > 0}
+    for line, record in table:
+        depth = number(record["depth_m"])
+        if depth is not None and -ABOVE_SURFACE <= depth < 0 and record["cast_id"] in down:
+            report.add("above_surface", "profiles", level="warning", row=line, value=record["depth_m"])
+            record["depth_written"], record["depth_m"] = record["depth_m"], "0"
 
 
 def read_profiles(content: bytes, report, choices=None):
@@ -866,16 +979,29 @@ def read_profiles(content: bytes, report, choices=None):
     columns = _columns(header, file, report, {target: at for target, at in chosen.items() if target not in MEASUREMENTS})
     chosen = {target: at for target, at in chosen.items() if target in MEASUREMENTS}
     columns = {target: at for target, at in columns.items() if at not in chosen.values()}
-    taken, found = {*columns.values(), *chosen.values()}, {}
+    taken, found, below = {*columns.values(), *chosen.values()}, {}, []
+    try:
+        first = next(rows, None)
+    except csv.Error as error:
+        return _stopped(error, file, report)
+    guessed = {match[0]: at for at, name in enumerate(header) if at not in taken and (match := _measured(name) or _sea_bird(name))}
+    if first and _is_unit_line(first[1], header, {**guessed, **columns, **{target: at for target, at in chosen.items() if at is not None}}):
+        below = first[1]
+        report.add("unit_line", file, level="note", row=first[0])
+    elif first:
+        rows = chain([first], rows)
+
+    def measured(at):
+        return _measured_with(header[at], below[at] if at < len(below) else "")
+    unknown = []
     for at, name in enumerate(header):
-        if at in taken or not (match := _measured(name)):
+        if at in taken or not (match := measured(at)):
             continue
         target, order, unit = match
         if target in chosen:
             continue
         if unit == "?":
-            report.add("unknown_unit", file, level="warning", column=name)
-            taken.add(at)
+            unknown.append(at)
         else:
             # A name that states its unit comes first; of two that do, the more usual one.
             found.setdefault(target, []).append((unit is None, order, at, unit))
@@ -890,14 +1016,22 @@ def read_profiles(content: bytes, report, choices=None):
         own = [match for match in found["depth_m"] if _bare(re.sub(r"[(\[].*$", "", header[match[2]])).removesuffix("m") not in ("waterdepth", "水深")]
         found["depth_m"] = own or found["depth_m"]
         report.add("two_depths", file, level="warning", column=header[min(found["depth_m"])[2]])
+    # Sea-Bird's names count only where no usual name gives the measurement.
+    for at, name in enumerate(header):
+        if at not in taken and (sea := _sea_bird(name)) and sea[0] not in chosen and sea[0] not in found:
+            found[sea[0]] = [(False, 0, at, sea[1])]
+    for at in unknown:
+        if all(at != match[2] for matches in found.values() for match in matches):
+            report.add("unknown_unit", file, level="warning", column=header[at])
+            taken.add(at)
     for target, matches in found.items():
         _, _, at, unit = min(matches)
         columns[target], stated[target] = at, (header[at], unit)
     for target, at in chosen.items():
         if at is not None:
-            match = _measured(header[at])
+            match, sea = measured(at), _sea_bird(header[at])
             # A unit the name states counts only if it is one of this measurement's; otherwise it is asked for.
-            unit = match[2] if match and match[2] in MEASUREMENTS[target] else "" if target == "ph" else None
+            unit = match[2] if match and match[2] in MEASUREMENTS[target] else sea[1] if sea and sea[0] == target else "" if target == "ph" else _unit_of(target, below[at]) if not match and at < len(below) else None
             columns[target], stated[target] = at, (header[at], unit)
     _offer(header, columns, file, report)
     wanted = {target for target, value in MADE.items() if (choices or {}).get(target) == value}
@@ -927,6 +1061,7 @@ def read_profiles(content: bytes, report, choices=None):
     if not _make(table, columns, wanted, report) or missing or not good:
         return None
     _add_times(table, "date", file, report)
+    _at_the_surface(table, report)
     return table, stated
 
 

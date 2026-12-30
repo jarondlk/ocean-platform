@@ -310,7 +310,7 @@ time (`/my-data/casts`), one chart per measurement with depth downwards, and the
 - *Only warns:* a repeated depth in a cast, and single impossible values, which the charts leave out. OCEAN's own CTD files have both (273 repeated depths, and
   markers such as 99999, in 98,284 rows), so blocking on them would refuse ordinary instrument files.
 - *Not offered for CTD:* species names, site comparison, satellite temperature and own sites on OCEAN's maps. The routes refuse or leave them out too.
-- *Not read:* conductivity, PAR, ORP, pressure in place of depth, Sea-Bird's short names, and files without a `cast_id` column.
+- *Not read:* conductivity, PAR, ORP, pressure in place of depth, and files without a `cast_id` column. Sea-Bird's short names: see *Fewer wrong readings* below.
 
 Tried with invented files, and with OCEAN's own CTD table written out under its original column names (534 casts read in under a second on a laptop), **not yet with a
 user's real file**. Uploads beside OCEAN's stations: see *Own stations* below.
@@ -452,6 +452,7 @@ collection with review.
   catalogue's counts, map or timeline, and someone without any sees the page as before.
 - *Administrators* see how many datasets each person has and how much space they take, on the People page. No name, place or content is sent. The privacy note says so.
 - *Coordinates far inland* are not checked by themselves: the map of the check step shows them, and swapped or distant ones are already pointed out.
+  Looked at again on 2026-12-30 and left so: a distance from the coast can't tell a wrong place from a river or lake, which are valid sites, and a finer rule would need a map of all waters.
 
 *Largest files on Cloud Run, measured on dev on 2026-12-28 (generation 45) with invented files, upload included:*
 
@@ -487,9 +488,7 @@ Live since 2026-12-30 (generation 143). Not tried with a real logger file. A dat
 - *Depths without a logger name* mean separate loggers only if they were read at the same times, or each at its own regular interval while the others were recording. Otherwise it is one logger whose depth was measured or changed, and the page says so openly.
   Depths more than 5 m apart (from one depth to the next) are never joined. If the joined depths would reach over more than 5 m in all, a `logger_id` column is asked for.
 - *Known limits:* a typed site name still covers a new file whose site column has a name OCEAN doesn't know (`観測点`, `place`); the page says that the column isn't used.
-  Some ways to write °F are not understood (`Temp in F`, `T_F`); the person is then asked for the unit.
-- *Later:* offer the order of dates also when it seems settled but the years have two digits: two or more mistyped dates among a few visits can still turn the others.
-  Depths up to 5 m apart are still taken as one logger when the loggers have no names and one has gaps; the page says so. Choose the order of dates for each logger, not only for the file.
+- *Later:* Depths up to 5 m apart are still taken as one logger when the loggers have no names and one has gaps; the page says so. Choose the order of dates for each logger, not only for the file.
 
 **Checks.** Pointed out, nothing is removed from the file:
 
@@ -513,6 +512,24 @@ These thresholds are choices, not taken from a standard. At most 200 loggers in 
 
 **Ask OCEAN.** One tool, `my_logger_temperature`: daily or monthly summaries by site and period, only for datasets switched on. No notes or names of observers
 are sent. The daily or monthly mean, lowest and highest are; with one reading a day these are the readings, and the page says so. There are no charts in the chat. Three questions about loggers were right on dev (2026-12-30); the evaluation set has no logger question yet.
+
+**Fewer wrong readings (written 2026-12-30, not live yet).** Tried with invented files only.
+
+- *Columns that are no species:* in a table with samples or species as columns, every column read as a species can be unticked under "Columns", also in tables with more
+  than 60 columns. The choice is kept as `not:<column name>` beside the other column choices and stays when the file is replaced, for as long as the new file has that column.
+  A saved dataset's choice changes only together with its files, like the others. Doubtful names are listed first; a long list is cut and the page says how many are missing.
+- *Sea-Bird's names* (`depSM`, `t090C`, `sal00`, `sbeox0Mg/L`, ...) are read, with their unit, where the name leaves no doubt and no usual name gives the same measurement.
+  Not read: second sensors, sigma, fluorescence in volts, and the raw `.cnv` file.
+- *A second line with only units* gives the units and is no reading. If the column's name and that line disagree, the person is asked.
+- *Depths from -0.3 to 0 m* count as 0 in a cast that also goes down, and the page says so. Deeper negative depths still block saving. The 0.3 m is a choice, not taken from a standard.
+- *A time with its own offset and no chosen zone:* a cast's day is counted in that offset. Samples keep their days in UTC, and the page says so.
+- *Station and day from a cast ID:* a label that is only a time of day (`20240601-0930`) is not offered as a station.
+  Casts made from station and date that lie on both sides of midnight, at most 30 minutes apart, are pointed out.
+- *Loggers:* the page points out a name that may mean °F (`T_F`), a named zone that isn't used (`EST`, `KST`, `Tokyo time`), and 2 to 5 dates that alone settle the order
+  of many others; the person can then choose the order. With two temperature columns of unknown names, the person is asked which is the water.
+- *Two tabs:* a change of a unit or column no longer sends the time zone that tab had.
+- *Going back:* `RULES` was raised to 11, so an older API checks such a dataset again. It doesn't know the unticked columns and counts them as species again, with the usual warning;
+  a CTD file with Sea-Bird's names, a line of units or a depth above 0 no longer passes there and is left out. The files are kept.
 
 **Going back to generation 142 or older.** Tried on 2026-12-29 with generation 141's code (`15159972`) and a database holding logger datasets:
 

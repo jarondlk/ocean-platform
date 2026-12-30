@@ -91,7 +91,7 @@ def test_the_tables_pass_the_check_and_say_what_was_left_out():
     summary = report["summary"]
     assert (summary["samples"], summary["controls"], summary["with_coordinates"], summary["taxa"]) == (5, 2, 4, 2)
     assert summary["samples_without_detections"] == 1
-    assert {p["code"] for p in report["problems"]} == {"unnamed_rows"}  # reads that match no fish
+    assert {p["code"] for p in report["problems"]} == {"unnamed_rows", "zone_in_times"}  # reads that match no fish; the folder's times state +09:00
 
 
 def test_the_mock_folder_gives_the_same_survey_as_the_template():
