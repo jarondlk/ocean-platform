@@ -553,7 +553,7 @@ The normal suite skips the gated PostgreSQL integration modules. Against a
 disposable migrated PostgreSQL/pgvector database:
 
 ```bash
-DATABASE_URL=postgresql://ocean:ocean@127.0.0.1:5433/ocean_platform \
+DATABASE_URL=postgresql+psycopg2://ocean:ocean@127.0.0.1:5433/ocean_platform \
 RUN_POSTGRES_INTEGRATION=1 \
 AUTH_MODE=disabled \
 DEPLOYMENT_ENV=test \
