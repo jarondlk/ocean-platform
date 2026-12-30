@@ -2,7 +2,7 @@
 
 **Ocean Coastal Ecosystem Archive Nexus** — an invite-only research site for
 Japan's coastal ocean data, with a focus on Miyagi Prefecture. It is live at
-**[oceaninfobio.com](https://oceaninfobio.com)** (release `v1.0.0`, Google
+**[oceaninfobio.com](https://oceaninfobio.com)** (release `v1.1.0`, Google
 sign-in, English and Japanese).
 
 You can ask questions in plain English or Japanese, browse every dataset, and

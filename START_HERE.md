@@ -1,6 +1,6 @@
 # Start here
 
-`main` holds OCEAN v1 (release `v1.0.0`). The legacy v0.7 code was removed
+`main` holds OCEAN v1 (release `v1.1.0`). The legacy v0.7 code was removed
 from `main` on Dec 3; it lives on in tag `v0.7.8-legacy`, which the legacy site
 is built from. Read this page first; `README.md` is the public overview of v1
 (the legacy README is kept in that tag).
