@@ -26,6 +26,7 @@ MAX_ENTRIES = 5_000  # files in the zip; a workbook with a picture in every row 
 MAX_UNPACKED = 100 * 1024 * 1024  # bytes of XML read in all, which bounds the time: some 2.5 million cells
 MAX_TAGS = 11_000_000  # their opening and closing tags; empty ones take as long as full ones
 MAX_TEXT = 10 * 1024 * 1024  # characters in the table with a separator for each cell: what a CSV file may hold
+MAX_BOOK = MAX_TEXT + 1024 * 1024  # the same for all sheets together: the first rows of each are read to see whether it is empty
 MAX_WAITING = 1024 * 1024  # bytes the XML reader may hold back for one name or attribute
 MAX_SHEETS = 255
 MAX_DEPTH = 50  # of XML elements inside each other, which take memory until they end
@@ -292,7 +293,7 @@ class Sheet:
         texts, styles, from_1904 = book.texts, book.styles, book.from_1904
         row_tag = cell_tag = value_tag = text_tag = formula_tag = None
         ready, cells, columns, covered = [], [], {}, set()
-        line, at, kind, style, row_hidden, size = 0, -1, None, None, False, 0
+        line, at, kind, style, row_hidden, size, counted = 0, -1, None, None, False, 0, 0
         value, formula, leaf, inside, beside, held, depth, reach = [], False, False, False, False, 0, 0, 0
         merged, hidden_columns, hidden_rows = self.merged, self.hidden_columns, self.hidden_rows
 
@@ -361,7 +362,7 @@ class Sheet:
                 value.append(text)
 
         def end(tag):
-            nonlocal leaf, inside, beside, held, size, depth
+            nonlocal leaf, inside, beside, held, size, counted, depth
             if tag == value_tag or tag == text_tag or tag == formula_tag:
                 leaf = inside = False
             elif tag == cell_tag:
@@ -389,17 +390,21 @@ class Sheet:
                         cells.extend([""] * (at - len(cells)))
                     cells.append(text)
                     size += len(text)
+                    if size > MAX_TEXT:
+                        raise Broken("table_too_large")
                     if at in covered and text.strip():
                         hidden_columns.add(at)
             elif tag == row_tag:
+                size += len(cells)  # blank ones too: they take as long
+                book.size += size - counted
+                counted = size
+                if size > MAX_TEXT or book.size > MAX_BOOK:
+                    raise Broken("table_too_large")
                 if any(map(str.strip, cells)):
-                    size += len(cells)
                     if row_hidden:
                         hidden_rows.append(line)
                     self.last = line
                     ready.append((line, cells))
-                if size > MAX_TEXT:
-                    raise Broken("table_too_large")
             else:
                 depth -= 1
                 if _local(tag) == "rPh":
@@ -428,7 +433,7 @@ def _number_cell(raw: str, shape, from_1904: bool) -> str:
 
 class _Book:
     def __init__(self, content: bytes):
-        self.parts, self.from_1904, self.sheets = _Parts(content), False, []
+        self.parts, self.from_1904, self.sheets, self.size = _Parts(content), False, [], 0
         whole = next((part for kind, part in _links(self.parts, "").values() if kind == "officeDocument"), "")
         if not whole.endswith(".xml") or whole not in self.parts.names:
             raise Broken("not_a_workbook")
