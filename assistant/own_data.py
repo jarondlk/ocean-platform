@@ -18,7 +18,7 @@ import pandas as pd
 
 from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
-from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SIMILAR, SOURCES, Tools, _clean, _listed, _name, _records, _whole, last_day, similar_names
+from assistant.tools import CELLS, LIMITS, MAX_ROWS, SEASONS, SIMILAR, SOURCES, Tools, _clean, _listed, _name, _records, _whole, last_day, similar_names
 
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
@@ -41,6 +41,7 @@ SST_LIMITS = [
 ]
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
+    CELLS,
 ]
 CONTROLS = ("The dataset has this many samples marked as negative controls. They are left out of every lookup, so you can't see their names or what was found in them: "
             "say so when asked about controls, and never say that there is none, that a control was clean, or that another sample may be one.")

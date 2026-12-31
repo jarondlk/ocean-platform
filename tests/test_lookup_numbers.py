@@ -12,7 +12,8 @@ from assistant.places import match_area
 from assistant.tools import OceanData, Tools, fitted
 from tests.test_edna_pages import det, sample, write
 from tests.test_saved_chats import client, post as save_post, with_figures  # noqa: F401  (fixture)
-from tests.test_user_data_chat import dataset
+from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
+from tests.test_user_data_chat import dataset, mine  # noqa: F401  (fixture)
 from tests.test_v1_host import independent  # noqa: F401  (fixture)
 
 ANCHOVY = "Engraulis japonicus"
@@ -105,6 +106,12 @@ def test_counts_of_the_other_sites_need_no_adding_up(many, places):
     assert found["site_count"] == 7 and found["samples_by_site"][0] == {"site": "MutsuSekine", "samples": 3} and sum(s["samples"] for s in found["samples_by_site"]) == found["total"]
     edna = many.overview()["edna"]
     assert edna["samples_and_negative_controls"] == edna["samples"] + edna["negative_controls"] == 400
+
+
+def test_samples_sequenced_twice_and_the_accuracy_of_positions_are_told(places, many, mine):  # noqa: F811
+    for found in (many.overview(), places.find_places("Aomori"), places.list_samples(), places.detection_frequency(), places.explain_limits("edna"), places.explain_limits("all")):
+        assert any("sequenced twice" in line for line in found["limits"]) and any("9 × 11 km" in line for line in found["limits"])
+    assert "sequenced twice" not in str(mine.my_samples()) + str(mine.my_detection_frequency()) + str(mine.my_datasets())  # about OCEAN's samples only
 
 
 def test_samples_that_no_map_can_show_are_counted(places):

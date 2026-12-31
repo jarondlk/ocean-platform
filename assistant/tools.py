@@ -58,6 +58,11 @@ LIMITS = {
     ],
     "places": ["Named areas use approximate rectangles, not official boundaries."],
 }
+# For the chat's lookups only; the pages say it in their own words.
+TWICE = ("177 water samples were sequenced twice, and ANEMONE lists each of these results as a sample of its own, so OCEAN counts them twice: its 3,155 samples are about 2,978 different water samples. "
+         "Give counts as the lookups return them. Mention this when asked how many samples there are in all or how they are counted, or when a site or project has few samples.")
+CELLS = "ANEMONE gives eDNA positions as the centres of grid cells of about 9 × 11 km: the water was taken up to about 7 km from the position shown, so distances from it are rough."
+EDNA_NOTES = [TWICE, CELLS]
 # A genus or family can be counted in two ways, which give different numbers.
 UNKNOWN_NAME = ("OCEAN's eDNA data has no taxon named '{}'. Its names are scientific ones (species, genus or family); a common name or another spelling isn't recognised. "
                 "This is not a zero: look the taxon up under its scientific name before saying anything about it. If that isn't found either, say that OCEAN has no record under this name, not that it was not detected.")
@@ -385,7 +390,7 @@ class Tools:
                     "first": str(c.date.min().date()), "last": str(c.date.max().date()),
                     "stations": {a: sorted(g.station.unique().tolist()) for a, g in c.groupby("area")}},
             "search_areas_defined_by_ocean": {"note": "Approximate boxes OCEAN uses to search by place; not part of ANEMONE", "names": sorted(AREAS)},
-            "sources": list(SOURCES.values()),
+            "limits": EDNA_NOTES, "sources": list(SOURCES.values()),
         }
 
     def find_places(self, name: str) -> dict:
@@ -399,7 +404,7 @@ class Tools:
         if len(sites) > MAIN_SITES:  # counted here, so that an answer need not add them up
             rest = sites.iloc[MAIN_SITES:]
             result["other_sites"] = _listed({"site_count": len(rest), "samples": int(rest.samples.sum())}, "sites", rest, MAX_ROWS - MAIN_SITES, "the sites with the most samples")
-        return {**result, "limits": LIMITS["places"], "sources": [SOURCES["edna"]]}
+        return {**result, "limits": LIMITS["places"] + EDNA_NOTES, "sources": [SOURCES["edna"]]}
 
     def list_samples(self, place: str | None = None, date_from: str | None = None, date_to: str | None = None,
                      months: list[int] | None = None, years: list[int] | None = None,
@@ -422,7 +427,7 @@ class Tools:
         by_site = named.value_counts().rename_axis("site").reset_index(name="samples").sort_values(["samples", "site"], ascending=[False, True])
         _listed(result, "samples_by_site", by_site, 20, "the sites with the most samples")
         result["site_count"] = len(by_site)
-        return {**_listed(result, "samples", frame[cols], limit, "the oldest samples"), "sources": [SOURCES["edna"], SOURCES["sst"]]}
+        return {**_listed(result, "samples", frame[cols], limit, "the oldest samples"), "limits": EDNA_NOTES, "sources": [SOURCES["edna"], SOURCES["sst"]]}
 
     def sample_taxa(self, sample_id: str, limit: int = 30) -> dict:
         """Taxa detected in one sample, with the rank each was identified to."""
@@ -453,7 +458,7 @@ class Tools:
         frame, notes = self._select(place, date_from, date_to, months, years)
         if group_by == "site":
             frame = self._sites(frame)
-        result = {"notes": notes, "samples_examined": len(frame), "limits": LIMITS["edna"],
+        result = {"notes": notes, "samples_examined": len(frame), "limits": LIMITS["edna"] + EDNA_NOTES,
                   "sources": [SOURCES["edna"]]}
         if frame.empty:
             return {**result, "error": "No samples match these filters."}
@@ -526,7 +531,7 @@ class Tools:
         return {**self._matched({"notes": notes, "taxon": taxon}, det), "split_at_c": round(cut, 2),
                 "split": "median SST of matching samples" if threshold_c is None else "given threshold",
                 **({} if self._named_mask(det, taxon).all() else {"counting": INSIDE}),
-                "groups": groups, "limits": LIMITS["edna"][:4] + LIMITS["sst"] + LIMITS["comparison"],
+                "groups": groups, "limits": LIMITS["edna"][:4] + [TWICE] + LIMITS["sst"] + LIMITS["comparison"],
                 "sources": [SOURCES["edna"], SOURCES["sst"]]}
 
     def sst_summary(self, place: str | None = None, months: list[int] | None = None,
@@ -631,7 +636,8 @@ class Tools:
 
     def explain_limits(self, topic: str) -> dict:
         """Plain caveats for a data source or a kind of comparison: edna, sst, ctd, comparison, places."""
-        return {"topic": topic, "limits": LIMITS.get(topic, sum(LIMITS.values(), []))}
+        limits = {**LIMITS, "edna": LIMITS["edna"] + EDNA_NOTES}
+        return {"topic": topic, "limits": limits.get(topic, sum(limits.values(), []))}
 
 
 TOOL_NAMES = ("overview", "find_places", "list_samples", "sample_taxa", "detection_frequency",

@@ -101,7 +101,7 @@ def test_comparing_a_site_keeps_the_two_sides_apart(mine):
     assert row["ocean_nearby"] == {"samples": 1, "samples_with_taxon": 1, "frequency": 1.0}  # Otsuchi; Asamushi is farther
     assert [s["site"] for s in row["ocean_sites"]] == ["OtsuchiBay"] and 115 < row["ocean_sites"][0]["km"] < 125
     assert [s["id"] for s in result["sources"]] == ["my-data-" + "a" * 32, "anemone"]
-    assert result["limits"][-1] == COMPARE_LIMITS[0]
+    assert result["limits"][-2:] == COMPARE_LIMITS and "centres of grid cells" in COMPARE_LIMITS[1]
     same = only(mine.compare_my_site("Mock Bay", taxon="Engraulis japonicus", radius_km=300, same_months=True))
     assert same["ocean_months_used"] == [6, 7] and same["ocean_nearby"]["samples"] == 2  # June at Asamushi, not January
 
