@@ -454,6 +454,9 @@ class Tools:
                 g["frequency"] = (g.detected / g.samples).round(3)
                 if group_by == "site":
                     g = g.sort_values(["detected", "samples", "site"], ascending=[False, False, True])
+                    result.update(site_count=len(g), sites_with_taxon=int((g.detected > 0).sum()))
+                    if len(g) > MAX_GROUPS:
+                        result["highest_frequency_sites"] = _records(g.sort_values(["frequency", "samples", "site"], ascending=[False, False, True]), MAIN_SITES)
                 _listed(result, "groups", g, MAX_GROUPS, "the sites where the most samples had the taxon")
             result.update(samples_with_taxon=int(frame.detected.sum()),
                           frequency=round(float(frame.detected.mean()), 3))
@@ -480,6 +483,7 @@ class Tools:
                                **{t: round(counts.get(t, 0) / len(part), 3) for t in names}})
             if group_by == "site":
                 series.sort(key=lambda row: -row["samples"])
+                result["site_count"] = len(series)
             _listed(result, "by_" + group_by, series, MAX_GROUPS, "the sites with the most samples")
         return result
 
@@ -508,7 +512,7 @@ class Tools:
 
     def sst_summary(self, place: str | None = None, months: list[int] | None = None,
                     years: list[int] | None = None, group_by: str | None = "year") -> dict:
-        """Satellite SST at eDNA sample places and days: range and average, optionally by year, month or site. Some samples have no SST: not for counting samples."""
+        """Satellite SST at eDNA sample places and days: range and average, optionally by year, month, season or site (then also the number of sites and the warmest and coolest of all). Some samples have no SST: not for counting samples."""
         frame, notes = self._select(place, months=months, years=years)
         matching, frame = len(frame), frame.dropna(subset=["sst_c"])
         if frame.empty:
@@ -520,8 +524,12 @@ class Tools:
             frame = self._sites(frame) if group_by == "site" else frame
             g = frame.groupby(group_by).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "samples_with_sst"})
             if group_by == "site":
+                out["site_count"] = len(g)
+                if len(g) > MAX_GROUPS:
+                    for key, coolest in (("warmest_sites", False), ("coolest_sites", True)):  # of all sites, by mean
+                        out[key] = _records(g.sort_values(["mean", "samples_with_sst", "site"], ascending=[coolest, False, True]), MAIN_SITES)
                 g = g.sort_values(["samples_with_sst", "site"], ascending=[False, True])
-            _listed(out, "groups", g, MAX_GROUPS, "the sites with the most samples (the warmest or coldest may be missing)")
+            _listed(out, "groups", g, MAX_GROUPS, "the sites with the most samples (for the warmest or coldest, see warmest_sites and coolest_sites)")
         return out
 
     def area_sst_series(self, place: str, date_from: str | None = None, date_to: str | None = None,

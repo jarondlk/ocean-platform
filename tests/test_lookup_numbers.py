@@ -234,6 +234,21 @@ def test_satellite_temperatures_by_site_say_what_is_missing(many):
     assert len(result["groups"]) == 60 and result["not_shown"]["groups"] == 140 and result["groups"][0]["samples_with_sst"] == 2
 
 
+def test_the_highest_and_lowest_site_are_found_beyond_the_cut_list(many):
+    data = many.data.samples
+    data["sst_c"] = data.site.str[-3:].astype(float) / 10
+    drop = data[data.sample_id.isin(["2021-0", "2021-199", "2021-198"])].index  # few samples: far down in the list
+    data.drop(index=drop, inplace=True)
+    result = many.sst_summary(group_by="site")
+    assert not {"Site000", "Site199"} & {g["site"] for g in result["groups"]}
+    assert (result["site_count"], result["warmest_sites"][0]["site"], result["coolest_sites"][0]["site"]) == (200, "Site199", "Site000")
+    found = many.detection_frequency(taxon=ANCHOVY, group_by="site")
+    assert (found["site_count"], found["sites_with_taxon"]) == (200, 50) and found["highest_frequency_sites"][0]["frequency"] == 1.0
+    assert many.detection_frequency(group_by="site")["site_count"] == 200
+    few = many.detection_frequency(taxon=ANCHOVY, group_by="site", place="Site199")
+    assert few["site_count"] == 1 and "highest_frequency_sites" not in few
+
+
 def test_long_name_lists_are_cut_openly_and_whole_ones_say_nothing(tmp_path):
     species = [f"Fish {i:02d}" for i in range(40)]
     tools = of(tmp_path / "names", [sample("s1", "Bise", "2020-06-03")], [det("s1", name) for name in species])
