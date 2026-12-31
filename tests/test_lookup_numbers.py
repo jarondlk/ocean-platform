@@ -461,6 +461,15 @@ def test_seasons_of_a_series_and_stations_of_casts(many):
     assert [row["year"] for row in many.ctd_profiles(group_by="year")["groups"]] == [2024]
 
 
+@pytest.mark.parametrize("place, start, told", [
+    ("Mutsu Bay", None, True), ("青森", "2017-04", True), ("Mutsu Bay", "2017-05-01", False), ("Mutsu Bay", "2018", False), ("Miyagi", None, False)])
+def test_the_odd_first_months_of_2017_are_pointed_out(many, place, start, told):
+    days = pd.date_range("2017-01-01", "2018-12-31")
+    many.data.area_sst = pd.concat([pd.DataFrame({"area": area, "lat": 40.9, "lon": 140.8, "day": days, "sst_c": 9.0}) for area in ("Mutsu Bay", "Aomori", "Miyagi")])
+    found = many.area_sst_series(place, start)
+    assert ("odd_values" in found) == told and found["days_with_sst"] == len(days[days >= (start or "2017")])
+
+
 def test_days_outside_the_satellite_series_are_not_missing_days(places):
     days = pd.date_range("2023-12-01", "2023-12-31")
     pd.DataFrame({"area": "Mutsu Bay", "lat": 41.0, "lon": 141.0, "day": days, "sst_c": [None if d.day == 5 else 8.0 for d in days]}).to_parquet(places.data.root / "area_sst.parquet")

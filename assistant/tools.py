@@ -26,6 +26,10 @@ RANKS = ("species", "genus", "family", "order", "class")
 NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
+# Checked against the product at NOAA: it holds these values itself, so they are kept.
+ODD_SST = {"areas": ("Mutsu Bay", "Aomori"), "until": pd.Timestamp("2017-04-30"),
+           "note": "This point's values from January to April 2017 look wrong: often near or below 0 °C and several degrees colder than in the same months of every later year, with a sudden jump around 1 May 2017. "
+                   "They are like this in the satellite product itself. Say so with every number that includes them, also the lowest value or mean of 2017 or of the whole series, and never read a rise from 2017 as warming: compare years from 2018 on."}
 SOURCES = {
     # "id" is the entry in catalogue_sources/register.json describing where the data came from.
     "edna": {"name": "ANEMONE MiFish eDNA database (3NN QC community tables)", "url": "https://db.anemone.bio/", "id": "anemone"},
@@ -579,7 +583,8 @@ class Tools:
         listed = _listed({}, "missing_dates", [str(d.date()) for d in missing], 40, "the oldest dates")
         _listed(listed, "groups", g, 100, "the oldest")
         return {"area": area[0], "point": {"lat": float(frame.lat.iloc[0]), "lon": float(frame.lon.iloc[0])},
-                **kept, "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
+                **kept, **({"odd_values": ODD_SST["note"]} if area[0] in ODD_SST["areas"] and start <= ODD_SST["until"] else {}),
+                "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
                 "days_with_sst": len(valid), "missing_days": len(missing),
                 **listed,
                 "limits": ["Values are daily MUR SST at one ocean grid point chosen near the area's eDNA sites, not an average over the whole area.",
