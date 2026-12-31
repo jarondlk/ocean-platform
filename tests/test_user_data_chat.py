@@ -80,6 +80,11 @@ def test_datasets_are_never_added_together(ocean):  # noqa: F811
     assert both.my_samples(dataset="Three")["datasets_available"] == ["One", "Two"]
 
 
+def test_ones_own_species_can_be_ranked_alone(mine):
+    found = only(mine.my_detection_frequency(rank="species"))
+    assert [t["taxon"] for t in found["top_taxa"]] == ["Engraulis japonicus", "Mugil cephalus"] and found["names_of_other_ranks_left_out"] == 3
+
+
 def test_a_name_as_written_in_the_file_finds_the_matched_taxon(ocean):  # noqa: F811
     files = {**FILES, "detections": FILES["detections"].replace(b"Mugil cephalus", b"Mugil cephlus")}
     names = {**NAMES, "Mugil cephlus": NAMES["Mugil cephalus"]}

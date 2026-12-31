@@ -22,6 +22,7 @@ MAX_ROWS = 50
 MAIN_SITES = 10
 MAX_GROUPS = 60
 GROUPS = ("year", "month", "season", "site")  # what eDNA samples can be grouped by
+RANKS = ("species", "genus", "family", "order", "class")
 NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
@@ -438,10 +439,13 @@ class Tools:
     def detection_frequency(self, taxon: str | None = None, place: str | None = None,
                             date_from: str | None = None, date_to: str | None = None,
                             months: list[int] | None = None, years: list[int] | None = None,
-                            group_by: str | None = None, top: int = 10) -> dict:
-        """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site."""
+                            group_by: str | None = None, top: int = 10, rank: str | None = None) -> dict:
+        """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site. Without a taxon it ranks the names found most; rank="species" (or genus, family) ranks only names of that rank: use it when species (種) are asked for."""
         if group_by and group_by not in GROUPS:
             return _no_group(group_by, GROUPS)
+        rank = rank.strip().lower() if rank else None
+        if rank and rank not in RANKS:
+            return {"error": f"There is no rank '{rank}'. Use one of: {', '.join(RANKS)}."}
         frame, notes = self._select(place, date_from, date_to, months, years)
         if group_by == "site":
             frame = self._sites(frame)
@@ -474,6 +478,10 @@ class Tools:
                               counting=f"{INSIDE} {NOT_FURTHER}")
             return result
         det = self.data.detections[self.data.detections.sample_id.isin(frame.sample_id)]
+        if rank:
+            every = det.taxon.nunique()
+            det = det[det["rank"] == rank]
+            result.update(only_rank=rank, names_of_other_ranks_left_out=every - det.taxon.nunique())
         ranking = det.groupby("taxon").sample_id.nunique().sort_values(ascending=False, kind="stable")
         top_taxa = ranking.head(min(top, 30))
         ranks = det.groupby("taxon")["rank"].first()

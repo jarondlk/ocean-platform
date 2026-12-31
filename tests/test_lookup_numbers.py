@@ -211,6 +211,17 @@ def test_a_persons_sites_at_one_position_share_a_point_and_none_is_called_missin
     assert [(p["label"], p["samples"]) for p in figure["figure"]["points"]] == [("Top +1", 3)] and figure["not_shown"] == 1
 
 
+def test_species_can_be_ranked_alone(tmp_path):
+    names = [("Sebastes", "genus", 3), (ANCHOVY, "species", 2), ("Mugil cephalus", "species", 1)]
+    tools = of(tmp_path / "ranks", [sample(f"s{i}", "Bise", "2020-06-03") for i in range(3)], [det(f"s{i}", name, rank) for name, rank, n in names for i in range(n)])
+    assert [t["taxon"] for t in tools.detection_frequency()["top_taxa"]] == [name for name, _, _ in names]
+    found = tools.detection_frequency(rank="Species")
+    assert [(t["taxon"], t["samples_with_taxon"]) for t in found["top_taxa"]] == [(ANCHOVY, 2), ("Mugil cephalus", 1)]
+    assert found["names_of_other_ranks_left_out"] == 1 and found["samples_examined"] == 3
+    assert set(tools.detection_frequency(rank="species", group_by="year")["by_year"][0]) == {"year", "samples", ANCHOVY, "Mugil cephalus"}
+    assert "species, genus" in tools.detection_frequency(rank="kind")["error"]
+
+
 # -- lists that are cut --------------------------------------------------------
 
 def test_sites_are_listed_with_the_most_found_first_and_the_rest_is_counted(many):
