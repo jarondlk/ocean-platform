@@ -229,6 +229,13 @@ def test_species_can_be_ranked_alone(tmp_path):
     assert "species, genus" in tools.detection_frequency(rank="kind")["error"]
 
 
+def test_whole_genera_and_families_are_ranked_with_what_is_in_them(puffers):
+    family, = puffers.detection_frequency(rank="family")["top_taxa"]
+    assert family["samples_with_taxon"] == puffers.detection_frequency(family["taxon"])["samples_with_taxon"] and family["rank"] == "family"
+    genera = puffers.detection_frequency(rank="genus")
+    assert all(g["samples_with_taxon"] == puffers.detection_frequency(g["taxon"])["samples_with_taxon"] for g in genera["top_taxa"]) and "inside the genus" in genera["counting"]
+
+
 # -- lists that are cut --------------------------------------------------------
 
 def test_sites_are_listed_with_the_most_found_first_and_the_rest_is_counted(many):
@@ -466,6 +473,8 @@ def test_seasons_of_a_series_and_stations_of_casts(many):
     found = many.ctd_profiles(group_by="station")
     assert found["max_depth_m"] == 55 and {row["station"]: row["max_depth_m"] for row in found["groups"]}["O s3"] == 55 and found["groups"][0]["max_depth_m"] == 40
     assert [row["year"] for row in many.ctd_profiles(group_by="year")["groups"]] == [2024]
+    assert "each of these areas" in many.ctd_profiles(station="s3")["note"] and many.ctd_profiles(station="s3")["areas"] == ["M", "O"]
+    assert "note" not in many.ctd_profiles("O", station="s3") and "note" not in many.ctd_profiles()
 
 
 @pytest.mark.parametrize("place, start, told", [

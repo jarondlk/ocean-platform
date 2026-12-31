@@ -63,7 +63,14 @@ def test_the_lookup_limit_also_holds_within_one_step(assistant):  # noqa: F811
     assert mode(asked[-1]) == "NONE" and events[-1]["answer"] == "Done."
 
 
+def test_a_model_that_ends_without_a_word_is_asked_again(assistant):  # noqa: F811
+    for turns in ([[look()], [], ["Three samples."]], [*[[look()]] * MAX_TOOL_CALLS, [look()], ["Three samples."]]):
+        events, asked = play(assistant, turns)
+        assert events[-1]["answer"] == "Three samples." == events[-2]["delta"] and mode(asked[-1]) == "NONE" and len(events[-1]["tool_calls"]) <= MAX_TOOL_CALLS
+
+
 @pytest.mark.parametrize("question, lang", [("How many?", "en"), ("何件ですか？", "ja"), ("How many?\n\n(Answer in Japanese.)", "ja")])
 def test_an_empty_answer_is_excused_in_the_language_of_the_question(assistant, question, lang):  # noqa: F811
-    events, _ = play(assistant, [[look()], [""]], question)
+    events, asked = play(assistant, [[look()], [""], [""], [""]], question)
+    assert [mode(call) for call in asked] == [None, None, "NONE", "NONE"]
     assert events[-1]["answer"] == UNFINISHED[lang] == events[-2]["delta"]

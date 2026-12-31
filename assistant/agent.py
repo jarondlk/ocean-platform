@@ -186,6 +186,12 @@ class Assistant:
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
 
     @staticmethod
+    def _closing(config):
+        """The same settings for a call that can only write."""
+        return config.model_copy(update={"system_instruction": config.system_instruction + NO_LOOKUPS_LEFT,
+                                         "tool_config": types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
+
+    @staticmethod
     def history(messages: list[dict]) -> list[types.Content]:
         """Earlier turns as plain text: {"role": "user"|"assistant", "text": ...}."""
         return [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part(text=m["text"])])
@@ -199,7 +205,7 @@ class Assistant:
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
         calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
         figures, overview = [], []
-        asking, last = config, False
+        asking, last, empty = config, False, 0
         while True:
             parts, calls, text, last_usage, first, stopped = [], [], [], None, model_calls == 0, None
             for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=asking):
@@ -219,7 +225,11 @@ class Assistant:
             if last_usage:
                 usage["input_tokens"] += last_usage.prompt_token_count or 0
                 usage["output_tokens"] += last_usage.candidates_token_count or 0
-            asking = config
+            asking = asking if last else config
+            if (last or calls_made and not calls) and not "".join(text).strip() and empty < 2:
+                # Now and then the model ends without a word: it is asked again to write up what was found.
+                asking, last, empty = self._closing(config), True, empty + 1
+                continue
             if first and text and not calls:
                 # An answer without any lookup may repeat numbers from the conversation. New ones are made up: it is not shown, and the model has to look something up.
                 said = " ".join([config.system_instruction, *(part.text or "" for content in contents for part in content.parts or [])])
@@ -261,9 +271,7 @@ class Assistant:
                 results.append(types.Part.from_function_response(name=call.name, response={"result": text_result}))
             contents.append(types.Content(role="user", parts=results))
             if len(calls_made) >= MAX_TOOL_CALLS:
-                last, asking = True, config.model_copy(update={
-                    "system_instruction": config.system_instruction + NO_LOOKUPS_LEFT,
-                    "tool_config": types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
+                asking, last = self._closing(config), True
         sources = list({(s.get("id"), s["name"]): s for c in calls_made for s in c.pop("sources")}.values())
         if all(c["name"] == "my_datasets" for c in calls_made):
             figures = overview

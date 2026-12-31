@@ -412,7 +412,7 @@ class OwnTools:
                                date_from: str | None = None, date_to: str | None = None,
                                months: list[int] | None = None, years: list[int] | None = None,
                                group_by: str | None = None, top: int = 10, rank: str | None = None) -> dict:
-        """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site. rank="species" (or genus, family) ranks only names of that rank; names marked not_matched have no rank and are then left out."""
+        """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site. rank="species" ranks only species, rank="genus" or "family" whole genera or families with everything found in them; names marked not_matched have no rank and are then left out."""
         return self._each(dataset, lambda d: {**self._unnamed(d, taxon, self._notes(d.counts.detection_frequency(
             taxon, place, date_from, date_to, months, years, group_by, top, rank))), "days_counted_in": "UTC"})
 

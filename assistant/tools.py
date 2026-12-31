@@ -22,7 +22,7 @@ MAX_ROWS = 50
 MAIN_SITES = 10
 MAX_GROUPS = 60
 GROUPS = ("year", "month", "season", "site")  # what eDNA samples can be grouped by
-RANKS = ("species", "genus", "family", "order", "class")
+RANKS = ("species", "genus", "family")  # what taxa can be ranked by
 NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
@@ -60,8 +60,8 @@ LIMITS = {
 }
 # For the chat's lookups only; the pages say it in their own words.
 TWICE = ("177 water samples were sequenced twice, and ANEMONE lists each of these results as a sample of its own, so OCEAN counts them twice: its 3,155 samples are about 2,978 different water samples. "
-         "Give counts as the lookups return them. Mention this when asked how many samples there are in all or how they are counted, or when a site or project has few samples.")
-CELLS = "ANEMONE gives eDNA positions as the centres of grid cells of about 9 × 11 km: the water was taken up to about 7 km from the position shown, so distances from it are rough."
+         "Give counts as the lookups return them. Mention this only when the question is how many samples there are in all, or how samples are counted.")
+CELLS = "ANEMONE gives eDNA positions as the centres of grid cells of about 9 × 11 km: the water was taken up to about 7 km from the position shown, so distances from it are rough. Mention this only when positions or distances are asked for."
 EDNA_NOTES = [TWICE, CELLS]
 # A genus or family can be counted in two ways, which give different numbers.
 UNKNOWN_NAME = ("OCEAN's eDNA data has no taxon named '{}'. Its names are scientific ones (species, genus or family); a common name or another spelling isn't recognised. "
@@ -449,12 +449,12 @@ class Tools:
                             date_from: str | None = None, date_to: str | None = None,
                             months: list[int] | None = None, years: list[int] | None = None,
                             group_by: str | None = None, top: int = 10, rank: str | None = None) -> dict:
-        """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site. Without a taxon it ranks the names found most; rank="species" (or genus, family) ranks only names of that rank: use it when species (種) are asked for."""
+        """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site. Without a taxon it ranks the names found most; rank="species" ranks only species: use it when species (種) are asked for. rank="genus" or "family" (科) ranks whole genera or families, with everything found in them."""
         if group_by and group_by not in GROUPS:
             return _no_group(group_by, GROUPS)
         rank = rank.strip().lower() if rank else None
         if rank and rank not in RANKS:
-            return {"error": f"There is no rank '{rank}'. Use one of: {', '.join(RANKS)}."}
+            return {"error": f"Can't rank by '{rank}'. Use one of: {', '.join(RANKS)}."}
         frame, notes = self._select(place, date_from, date_to, months, years)
         if group_by == "site":
             frame = self._sites(frame)
@@ -487,16 +487,19 @@ class Tools:
                               counting=f"{INSIDE} {NOT_FURTHER}")
             return result
         det = self.data.detections[self.data.detections.sample_id.isin(frame.sample_id)]
-        if rank:
+        if rank == "species":
             every = det.taxon.nunique()
             det = det[det["rank"] == rank]
             result.update(only_rank=rank, names_of_other_ranks_left_out=every - det.taxon.nunique())
+        elif rank:
+            names = det[rank].fillna("")
+            det = det.assign(taxon=names, rank=rank)[(names != "") & ~names.str.startswith("unidentified")]
         ranking = det.groupby("taxon").sample_id.nunique().sort_values(ascending=False, kind="stable")
         top_taxa = ranking.head(min(top, 30))
         ranks = det.groupby("taxon")["rank"].first()
         rows = [{"taxon": t, "rank": ranks[t], "samples_with_taxon": int(n), "frequency": round(n / len(frame), 3)} for t, n in ranking.items()]
         _listed(result, "top_taxa", rows, len(top_taxa), "the names found in the most samples")
-        result["counting"] = EXACT_NAMES
+        result["counting"] = f"Each number counts every detection inside the {rank}, also those named to a species in it." if rank in ("genus", "family") else EXACT_NAMES
         if group_by:
             names = list(top_taxa.index)
             series = []
@@ -629,7 +632,8 @@ class Tools:
             g = g.assign(day=g.cast.map(days)).sort_values(["day", "cast"]).drop(columns="day")
         if group_by == "station":
             g["max_depth_m"] = g[group_by].map(p.groupby(keys[group_by]).depth.max())
-        return {"variable": variable, "observations": len(p), "casts": int(p.cast_id.nunique()), "max_depth_m": float(p.depth.max()), **_whole(p[variable]),
+        return {"variable": variable, "areas": sorted(p.area.unique()), **({"note": f"Station {station} exists in each of these areas and all are taken together here: for one area, ask again with area."} if station and p.area.nunique() > 1 else {}),
+                "observations": len(p), "casts": int(p.cast_id.nunique()), "max_depth_m": float(p.depth.max()), **_whole(p[variable]),
                 "dates": [str(p.date.min().date()), str(p.date.max().date())],
                 **_listed({}, "groups", g, MAX_GROUPS, {"depth": "the shallowest", "station": "the first by name"}.get(group_by, "the oldest")),
                 "limits": LIMITS["ctd"], "sources": [SOURCES["ctd"]]}
