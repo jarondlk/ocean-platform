@@ -70,6 +70,11 @@ def test_a_model_that_ends_without_a_word_is_asked_again(assistant):  # noqa: F8
     assert "Write the answer now" in asked[-1].contents[-1].parts[0].function_response.response["result"]  # a lookup asked for after the limit gets a reply too
 
 
+def test_an_empty_reply_that_was_refused_is_not_asked_for_again(assistant):  # noqa: F811
+    events, asked = play(assistant, [[look()], []], stop="SAFETY")
+    assert len(asked) == 2 and events[-1]["incomplete"] is True and events[-1]["answer"] == UNFINISHED["en"]
+
+
 @pytest.mark.parametrize("question, lang", [("How many?", "en"), ("何件ですか？", "ja"), ("How many?\n\n(Answer in Japanese.)", "ja")])
 def test_an_empty_answer_is_excused_in_the_language_of_the_question(assistant, question, lang):  # noqa: F811
     events, asked = play(assistant, [[look()], [""], [""], [""]], question)

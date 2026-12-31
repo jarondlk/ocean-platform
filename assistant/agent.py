@@ -122,6 +122,10 @@ No lookups are left for this question. Write the answer now from the results abo
 UNFINISHED = {"en": "I could not finish this answer. Please try a narrower question.", "ja": "この回答を完成できませんでした。質問の範囲を絞って、もう一度お試しください。"}
 
 
+# An empty reply that ended like this is asked for again; one that was cut off or refused is not.
+ASK_AGAIN = (None, types.FinishReason.STOP, types.FinishReason.MALFORMED_FUNCTION_CALL, types.FinishReason.UNEXPECTED_TOOL_CALL)
+
+
 def today() -> str:
     """The date in Japan, last in the instructions, so that everything before it stays the same from day to day."""
     day = datetime.now(timezone(timedelta(hours=9)))
@@ -230,7 +234,7 @@ class Assistant:
                 usage["input_tokens"] += last_usage.prompt_token_count or 0
                 usage["output_tokens"] += last_usage.candidates_token_count or 0
             asking = asking if last else config
-            if (last or calls_made and not calls) and not "".join(text).strip() and empty < 2:
+            if (last or calls_made and not calls) and not "".join(text).strip() and empty < 2 and stopped in ASK_AGAIN:
                 # Now and then the model ends without a word, or asks for lookups it can't have: it is asked again to write up what was found.
                 asking, last, empty = self._closing(config), True, empty + 1
                 if calls:
