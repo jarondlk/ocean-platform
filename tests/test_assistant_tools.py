@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from assistant.agent import SYSTEM
 from assistant.places import match_area
 from assistant.tools import TOOL_NAMES, OceanData, Tools
 
@@ -67,6 +68,18 @@ def test_controls_are_excluded_unless_asked(tools):
     assert tools.overview()["edna"]["samples"] == 3
     assert tools.list_samples(place="Asamushi")["total"] == 2
     assert tools.list_samples(place="Asamushi", include_controls=True)["total"] == 3
+
+
+def test_samples_say_the_device_they_were_taken_with(tools):
+    result = tools.list_samples(limit=1)
+    assert result["samples_by_device"] == {"bucket": 3} and result["samples"][0]["device"] == "bucket"
+    assert tools.list_samples(include_controls=True)["samples_by_device"] == {"bucket": 3, "not recorded": 1}
+
+
+def test_what_ocean_holds_but_no_tool_reads_is_told():
+    held = SYSTEM[SYSTEM.index("In OCEAN, but not readable"):SYSTEM.index("How to answer")]
+    assert "Metagenome" in held and "Context Catalog" in held and "copies per mL" in held
+    assert "never that it isn't recorded" in SYSTEM
 
 
 def test_frequency_always_carries_its_denominator(tools):

@@ -394,14 +394,17 @@ class Tools:
     def list_samples(self, place: str | None = None, date_from: str | None = None, date_to: str | None = None,
                      months: list[int] | None = None, years: list[int] | None = None,
                      include_controls: bool = False, limit: int = 20) -> dict:
-        """eDNA samples matching place and time filters, with SST and in-situ temperature."""
+        """eDNA samples matching place and time filters, with SST, in-situ temperature and sampling device (bucket or bottle), and the number of samples by site and by device."""
         frame, notes = self._select(place, date_from, date_to, months, years, include_controls)
         counts = self.data.detections.groupby("sample_id").taxon.nunique().rename("taxa_detected")
         frame = frame.merge(counts, left_on="sample_id", right_index=True, how="left").sort_values("collected_utc")
         cols = ["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity", "sst_c",
                 "distance_km", "is_control", "taxa_detected", "source_url"]
+        by_device = {}
+        if "device" in frame:  # a person's own samples are given without it
+            cols, by_device = [*cols, "device"], {"samples_by_device": frame.device.fillna("").replace("", "not recorded").value_counts().to_dict()}
         limit = min(max(limit, 1), MAX_ROWS)
-        result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit)}
+        result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit), **by_device}
         # A map places a sample by its site: these are the ones it can't show.
         named = self._sites(frame).site
         if away := int((~named.isin(named[frame.lat.notna()])).sum()):
