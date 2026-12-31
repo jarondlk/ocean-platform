@@ -52,7 +52,9 @@ from config import with_postgres_driver
 from db.app_models import AppUser
 from orchestration.catalogue_browser import CatalogueBrowser
 from orchestration.catalogue_service import CatalogueService, FrozenCatalogueResolver
+from orchestration.failures import kinds
 
+logger = logging.getLogger('ocean.v1_host')
 MIGRATION_HEAD = '20261223_0024'
 # Earlier heads are still accepted so this API can roll out before a migration
 # runs: before 0022 saved chats report unavailable, before 0023 administration does,
@@ -182,7 +184,8 @@ def _authenticate(request, session_factory, settings, secret):
             return current_user_from_model(user)
     except AuthenticationFailure:
         raise
-    except Exception:
+    except Exception as failure:
+        logger.error('sign-in check failed: %s', kinds(failure))
         raise AuthenticationFailure(503, 'Independent authentication store is unavailable') from None
 
 
@@ -216,8 +219,9 @@ def _invited(session, claims, email):
     try:
         return admin_routes.accept_invitation(session, provider=claims['provider'], subject=claims['sub'],
                                               email=email, name=name)
-    except SQLAlchemyError:
+    except SQLAlchemyError as failure:
         # Without the admin grants (or on a race with a second sign-in) nobody is enrolled.
+        logger.warning('invitation not accepted: %s', kinds(failure))
         session.rollback()
         return None
 
@@ -282,6 +286,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             return _failure(422, 'invalid_request', 'Query parameters are not accepted')
         if request.method in {'GET', 'HEAD'} and request.url.path == '/health/live':
             return JSONResponse({'status': 'live', 'execution_enabled': False})
+        operation = 'request'
         try:
             user = await run_in_threadpool(_authenticate, request, session_factory, settings,
                 internal_secret.get_secret_value())
@@ -294,6 +299,7 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
                 return _failure(403, 'access_denied', 'This identity cannot access the requested operation')
             if request.url.path.startswith('/research/') and not {'chat:use', 'data:read'} <= user.permissions:
                 return _failure(403, 'access_denied', 'Research access is denied')
+            operation = request.url.path  # one of OCEAN's own by now
             policy = policy_for_request(request.method, request.url.path) or RateLimitPolicy('v1_read', 240)
             retry = await run_in_threadpool(limiter.retry_after, subject=str(user.id), policy=policy)
             await checkpoint()
@@ -321,6 +327,9 @@ def create_host_app(*, settings: V1HostSettings, session_factory, internal_secre
             return _failure(exc.status_code, 'authentication_required' if exc.status_code == 401 else 'access_denied', exc.detail)
         except HostConfigurationError:
             return _failure(503, 'host_configuration_unavailable', 'Read-only host configuration is unavailable')
+        except Exception as failure:
+            logger.error('%s failed: %s', operation, kinds(failure))
+            return _failure(500, 'internal_error', 'Something went wrong')
 
     @app.get('/health/live')
     def live():

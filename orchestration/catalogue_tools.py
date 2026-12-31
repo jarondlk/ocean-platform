@@ -16,6 +16,7 @@ import config
 from orchestration.catalogue_service import (
     CatalogueService, CatalogueServiceError, catalogue_access_binding,
 )
+from orchestration.failures import kinds
 from schema.catalogue_service import (
     CatalogueCoverageRequest,
     CatalogueListRequest,
@@ -61,8 +62,8 @@ def invoke_catalogue(
         catalogue_access_binding(user)
     except CatalogueServiceError as exc:
         return exc.status_code, _error(exc.code, exc.message)
-    except Exception:
-        logger.error("Catalogue identity resolution failed; returning unavailable")
+    except Exception as failure:
+        logger.error("Catalogue identity resolution failed; returning unavailable: %s", kinds(failure))
         return 503, _error("catalogue_unavailable", "Catalogue is unavailable")
     model = CATALOGUE_REQUEST_MODELS.get(name)
     if model is None:
@@ -94,9 +95,11 @@ def invoke_catalogue(
             raise TypeError("Catalogue result must be an object")
         return 200, serialized
     except CatalogueServiceError as exc:
+        if exc.status_code >= 500:
+            logger.error("%s unavailable: %s", name, kinds(exc))
         return exc.status_code, _error(exc.code, exc.message)
-    except Exception:
-        logger.error("Catalogue invocation failed; returning unavailable")
+    except Exception as failure:
+        logger.error("%s failed; returning unavailable: %s", name, kinds(failure))
         return 503, _error("catalogue_unavailable", "Catalogue is unavailable")
 
 
