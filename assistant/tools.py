@@ -21,9 +21,15 @@ from assistant.places import AREAS, areas_within, is_country, joined, left_out, 
 MAX_ROWS = 50
 MAIN_SITES = 10
 MAX_GROUPS = 60
+GROUPS = ("year", "month", "season", "site")  # what eDNA samples can be grouped by
+RANKS = ("species", "genus", "family")  # what taxa can be ranked by
 NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
+# Checked against the product at NOAA: it holds these values itself, so they are kept.
+ODD_SST = {"areas": ("Mutsu Bay", "Aomori"), "until": pd.Timestamp("2017-04-30"),
+           "note": "This point's values from January to April 2017 look wrong: often near or below 0 °C and several degrees colder than in the same months of every later year, with a sudden jump around 1 May 2017. "
+                   "They are like this in the satellite product itself. Say so with every number that includes them, also the lowest value or mean of 2017 or of the whole series, and never read a rise from 2017 as warming: compare years from 2018 on."}
 SOURCES = {
     # "id" is the entry in catalogue_sources/register.json describing where the data came from.
     "edna": {"name": "ANEMONE MiFish eDNA database (3NN QC community tables)", "url": "https://db.anemone.bio/", "id": "anemone"},
@@ -52,12 +58,18 @@ LIMITS = {
     ],
     "places": ["Named areas use approximate rectangles, not official boundaries."],
 }
+# For the chat's lookups only; the pages say it in their own words.
+TWICE = ("177 water samples were sequenced twice, and ANEMONE lists each of these results as a sample of its own, so OCEAN counts them twice: its 3,155 samples are about 2,978 different water samples. "
+         "Give counts as the lookups return them. Mention this only when the question is how many samples there are in all, or how samples are counted.")
+CELLS = "ANEMONE gives eDNA positions as the centres of grid cells of about 9 × 11 km: the water was taken up to about 7 km from the position shown, so distances from it are rough. Mention this only when positions or distances are asked for."
+EDNA_NOTES = [TWICE, CELLS]
 # A genus or family can be counted in two ways, which give different numbers.
 UNKNOWN_NAME = ("OCEAN's eDNA data has no taxon named '{}'. Its names are scientific ones (species, genus or family); a common name or another spelling isn't recognised. "
                 "This is not a zero: look the taxon up under its scientific name before saying anything about it. If that isn't found either, say that OCEAN has no record under this name, not that it was not detected.")
 INSIDE = "samples_with_taxon counts every detection inside this group, also those named to a species or genus in it."
 NOT_FURTHER = ("samples_where_not_identified_further counts only samples with a detection named exactly this, as the species pages and top_taxa do. "
                "A sample can be in both numbers.")
+ONLY_TO_GENUS = "Most detections here are named only to the genus and may be this species too. Give both numbers in the first sentence. samples_with_genus counts the whole genus, this species included: never add the two."
 EXACT_NAMES = "Each name counts only detections named exactly this. A genus or family asked for by name also counts the species in it, so its number can be higher."
 
 
@@ -81,6 +93,10 @@ def _listed(result: dict, key: str, rows, limit: int, which: str) -> dict:
         cut[key] = len(rows) - len(result[key])
         cut["note"] = f"{cut.pop('note', '')} {key}: only {which} are listed.".strip()
     return result
+
+
+def _no_group(group_by: str, known) -> dict:
+    return {"error": f"Can't group by '{group_by}'. Use one of: {', '.join(known)}."}
 
 
 def _whole(values: pd.Series, digits: int = 3) -> dict:
@@ -325,6 +341,17 @@ class Tools:
         det = det[self._taxon_mask(det, taxon)]
         return frame.assign(detected=frame.sample_id.isin(det.sample_id)), det
 
+    def _only_to_genus(self, frame, taxon) -> dict:
+        """For a species that more samples have only as its genus: the samples of the whole genus."""
+        every = self.data.detections
+        genus = every.genus[(every["rank"] == "species") & self._named_mask(every, taxon)].fillna("")
+        if genus.empty or not genus.iloc[0]:
+            return {}
+        here = every[every.sample_id.isin(frame.sample_id)]
+        if here.sample_id[self._named_mask(here, genus.iloc[0])].nunique() <= frame.detected.sum():
+            return {}
+        return {"often_named_only_to_genus": {"genus": genus.iloc[0], "samples_with_genus": int(here.sample_id[self._taxon_mask(here, genus.iloc[0])].nunique()), "note": ONLY_TO_GENUS}}
+
     def _name_known(self, taxon) -> bool:
         """Whether any detection in OCEAN counts for this name, wherever and whenever it was."""
         return bool(self._taxon_mask(self.data.detections, taxon).any())
@@ -375,7 +402,7 @@ class Tools:
                     "first": str(c.date.min().date()), "last": str(c.date.max().date()),
                     "stations": {a: sorted(g.station.unique().tolist()) for a, g in c.groupby("area")}},
             "search_areas_defined_by_ocean": {"note": "Approximate boxes OCEAN uses to search by place; not part of ANEMONE", "names": sorted(AREAS)},
-            "sources": list(SOURCES.values()),
+            "limits": EDNA_NOTES, "sources": list(SOURCES.values()),
         }
 
     def find_places(self, name: str) -> dict:
@@ -389,19 +416,24 @@ class Tools:
         if len(sites) > MAIN_SITES:  # counted here, so that an answer need not add them up
             rest = sites.iloc[MAIN_SITES:]
             result["other_sites"] = _listed({"site_count": len(rest), "samples": int(rest.samples.sum())}, "sites", rest, MAX_ROWS - MAIN_SITES, "the sites with the most samples")
-        return {**result, "limits": LIMITS["places"], "sources": [SOURCES["edna"]]}
+        return {**result, "limits": LIMITS["places"] + EDNA_NOTES, "sources": [SOURCES["edna"]]}
 
     def list_samples(self, place: str | None = None, date_from: str | None = None, date_to: str | None = None,
                      months: list[int] | None = None, years: list[int] | None = None,
                      include_controls: bool = False, limit: int = 20) -> dict:
-        """eDNA samples matching place and time filters, with SST and in-situ temperature."""
+        """eDNA samples matching place and time filters, with SST, in-situ temperature and sampling device (bucket or bottle), the number of samples by site and by device, and the average of the recorded water temperatures."""
         frame, notes = self._select(place, date_from, date_to, months, years, include_controls)
         counts = self.data.detections.groupby("sample_id").taxon.nunique().rename("taxa_detected")
         frame = frame.merge(counts, left_on="sample_id", right_index=True, how="left").sort_values("collected_utc")
         cols = ["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity", "sst_c",
                 "distance_km", "is_control", "taxa_detected", "source_url"]
+        by_device = {}
+        if "device" in frame:  # a person's own samples are given without it
+            cols, by_device = [*cols, "device"], {"samples_by_device": frame.device.fillna("").replace("", "not recorded").value_counts().to_dict()}
         limit = min(max(limit, 1), MAX_ROWS)
-        result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit)}
+        result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit), **by_device}
+        if len(water := pd.to_numeric(frame.water_temp_c, errors="coerce").dropna()):
+            result["recorded_water_temp_c"] = {"samples": len(water), "mean": round(float(water.mean()), 2), "min": float(water.min()), "max": float(water.max())}
         # A map places a sample by its site: these are the ones it can't show.
         named = self._sites(frame).site
         if away := int((~named.isin(named[frame.lat.notna()])).sum()):
@@ -409,7 +441,7 @@ class Tools:
         by_site = named.value_counts().rename_axis("site").reset_index(name="samples").sort_values(["samples", "site"], ascending=[False, True])
         _listed(result, "samples_by_site", by_site, 20, "the sites with the most samples")
         result["site_count"] = len(by_site)
-        return {**_listed(result, "samples", frame[cols], limit, "the oldest samples"), "sources": [SOURCES["edna"], SOURCES["sst"]]}
+        return {**_listed(result, "samples", frame[cols], limit, "the oldest samples"), "limits": EDNA_NOTES, "sources": [SOURCES["edna"], SOURCES["sst"]]}
 
     def sample_taxa(self, sample_id: str, limit: int = 30) -> dict:
         """Taxa detected in one sample, with the rank each was identified to."""
@@ -430,12 +462,17 @@ class Tools:
     def detection_frequency(self, taxon: str | None = None, place: str | None = None,
                             date_from: str | None = None, date_to: str | None = None,
                             months: list[int] | None = None, years: list[int] | None = None,
-                            group_by: str | None = None, top: int = 10) -> dict:
-        """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site."""
+                            group_by: str | None = None, top: int = 10, rank: str | None = None) -> dict:
+        """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site. Without a taxon it ranks the names found most; rank="species" ranks only species: use it when species (種) are asked for. rank="genus" or "family" (科) ranks whole genera or families, with everything found in them."""
+        if group_by and group_by not in GROUPS:
+            return _no_group(group_by, GROUPS)
+        rank = rank.strip().lower() if rank else None
+        if rank and rank not in RANKS:
+            return {"error": f"Can't rank by '{rank}'. Use one of: {', '.join(RANKS)}."}
         frame, notes = self._select(place, date_from, date_to, months, years)
         if group_by == "site":
             frame = self._sites(frame)
-        result = {"notes": notes, "samples_examined": len(frame), "limits": LIMITS["edna"],
+        result = {"notes": notes, "samples_examined": len(frame), "limits": LIMITS["edna"] + EDNA_NOTES,
                   "sources": [SOURCES["edna"]]}
         if frame.empty:
             return {**result, "error": "No samples match these filters."}
@@ -445,12 +482,15 @@ class Tools:
             if not self._name_known(taxon):
                 return {**result, "error": self._unknown(taxon)}
             self._matched(result, det)
-            if group_by in ("year", "month", "season", "site"):
+            if group_by:
                 g = (frame.groupby(group_by).agg(samples=("detected", "size"), detected=("detected", "sum"))
                      .reset_index())
                 g["frequency"] = (g.detected / g.samples).round(3)
                 if group_by == "site":
                     g = g.sort_values(["detected", "samples", "site"], ascending=[False, False, True])
+                    result.update(site_count=len(g), sites_with_taxon=int((g.detected > 0).sum()))
+                    if len(g) > MAX_GROUPS:
+                        result["highest_frequency_sites"] = _records(g.sort_values(["frequency", "samples", "site"], ascending=[False, False, True]), MAIN_SITES)
                 _listed(result, "groups", g, MAX_GROUPS, "the sites where the most samples had the taxon")
             result.update(samples_with_taxon=int(frame.detected.sum()),
                           frequency=round(float(frame.detected.mean()), 3))
@@ -459,15 +499,22 @@ class Tools:
                 n = det[exact].sample_id.nunique()
                 result.update(samples_where_not_identified_further=int(n), frequency_where_not_identified_further=round(n / len(frame), 3),
                               counting=f"{INSIDE} {NOT_FURTHER}")
-            return result
+            return {**result, **self._only_to_genus(frame, taxon)}
         det = self.data.detections[self.data.detections.sample_id.isin(frame.sample_id)]
+        if rank == "species":
+            every = det.taxon.nunique()
+            det = det[det["rank"] == rank]
+            result.update(only_rank=rank, names_of_other_ranks_left_out=every - det.taxon.nunique())
+        elif rank:
+            names = det[rank].fillna("")
+            det = det.assign(taxon=names, rank=rank)[(names != "") & ~names.str.startswith("unidentified")]
         ranking = det.groupby("taxon").sample_id.nunique().sort_values(ascending=False, kind="stable")
         top_taxa = ranking.head(min(top, 30))
         ranks = det.groupby("taxon")["rank"].first()
         rows = [{"taxon": t, "rank": ranks[t], "samples_with_taxon": int(n), "frequency": round(n / len(frame), 3)} for t, n in ranking.items()]
         _listed(result, "top_taxa", rows, len(top_taxa), "the names found in the most samples")
-        result["counting"] = EXACT_NAMES
-        if group_by in ("year", "month", "season", "site"):
+        result["counting"] = f"Each number counts every detection inside the {rank}, also those named to a species in it." if rank in ("genus", "family") else EXACT_NAMES
+        if group_by:
             names = list(top_taxa.index)
             series = []
             for key, part in frame.groupby(group_by):
@@ -477,6 +524,7 @@ class Tools:
                                **{t: round(counts.get(t, 0) / len(part), 3) for t in names}})
             if group_by == "site":
                 series.sort(key=lambda row: -row["samples"])
+                result["site_count"] = len(series)
             _listed(result, "by_" + group_by, series, MAX_GROUPS, "the sites with the most samples")
         return result
 
@@ -500,12 +548,14 @@ class Tools:
         return {**self._matched({"notes": notes, "taxon": taxon}, det), "split_at_c": round(cut, 2),
                 "split": "median SST of matching samples" if threshold_c is None else "given threshold",
                 **({} if self._named_mask(det, taxon).all() else {"counting": INSIDE}),
-                "groups": groups, "limits": LIMITS["edna"][:4] + LIMITS["sst"] + LIMITS["comparison"],
+                "groups": groups, "limits": LIMITS["edna"][:4] + [TWICE] + LIMITS["sst"] + LIMITS["comparison"],
                 "sources": [SOURCES["edna"], SOURCES["sst"]]}
 
     def sst_summary(self, place: str | None = None, months: list[int] | None = None,
                     years: list[int] | None = None, group_by: str | None = "year") -> dict:
-        """Satellite SST at eDNA sample places and days: range and average, optionally by year, month or site. Some samples have no SST: not for counting samples."""
+        """Satellite SST at eDNA sample places and days: range and average, optionally by year, month, season or site (then also the number of sites and the warmest and coolest of all). Some samples have no SST: not for counting samples."""
+        if group_by and group_by not in GROUPS:
+            return _no_group(group_by, GROUPS)
         frame, notes = self._select(place, months=months, years=years)
         matching, frame = len(frame), frame.dropna(subset=["sst_c"])
         if frame.empty:
@@ -513,17 +563,24 @@ class Tools:
         out = {"notes": notes, "samples": matching, "samples_with_sst": len(frame), "samples_without_sst": matching - len(frame), "mean_c": round(float(frame.sst_c.mean()), 2),
                "min_c": round(float(frame.sst_c.min()), 2), "max_c": round(float(frame.sst_c.max()), 2),
                "limits": LIMITS["sst"], "sources": [SOURCES["sst"]]}
-        if group_by in ("year", "month", "season", "site"):
+        if group_by:
             frame = self._sites(frame) if group_by == "site" else frame
             g = frame.groupby(group_by).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "samples_with_sst"})
             if group_by == "site":
+                out["site_count"] = len(g)
+                if len(g) > MAX_GROUPS:
+                    for key, coolest in (("warmest_sites", False), ("coolest_sites", True)):  # of all sites, by mean
+                        out[key] = _records(g.sort_values(["mean", "samples_with_sst", "site"], ascending=[coolest, False, True]), MAIN_SITES)
                 g = g.sort_values(["samples_with_sst", "site"], ascending=[False, True])
-            _listed(out, "groups", g, MAX_GROUPS, "the sites with the most samples (the warmest or coldest may be missing)")
+            _listed(out, "groups", g, MAX_GROUPS, "the sites with the most samples (for the warmest or coldest, see warmest_sites and coolest_sites)")
         return out
 
     def area_sst_series(self, place: str, date_from: str | None = None, date_to: str | None = None,
                         group_by: str = "month") -> dict:
-        """Daily satellite SST at one representative ocean point of a named area (2017-2023): days available, missing dates, and means by month or year."""
+        """Daily satellite SST at one representative ocean point of a named area (2017-2023): days available, missing dates, and means by month or year, or by season over all years of the period together."""
+        group_by = group_by or "month"
+        if group_by not in ("month", "year", "season"):
+            return _no_group(group_by, ("month", "year", "season"))
         area, named = match_area(place), [] if whole_area(place) else areas_within(place)
         if len(named) > 1 and (separate(named) or len(joined(place)) > 1):
             return {"error": f"'{place}' names several areas: {', '.join(name for name, _ in named)}. Each has a series of its own; ask for one at a time."}
@@ -543,12 +600,13 @@ class Tools:
         calendar = pd.date_range(start, end, freq="D")
         valid = frame.dropna(subset=["sst_c"])
         missing = calendar.difference(valid.day)
-        key = valid.day.dt.to_period("M" if group_by == "month" else "Y").astype(str).rename(group_by)
+        key = (valid.day.dt.month.map(SEASONS) if group_by == "season" else valid.day.dt.to_period("M" if group_by == "month" else "Y").astype(str)).rename(group_by)
         g = valid.groupby(key).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "days"})
         listed = _listed({}, "missing_dates", [str(d.date()) for d in missing], 40, "the oldest dates")
         _listed(listed, "groups", g, 100, "the oldest")
         return {"area": area[0], "point": {"lat": float(frame.lat.iloc[0]), "lon": float(frame.lon.iloc[0])},
-                **kept, "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
+                **kept, **({"odd_values": ODD_SST["note"]} if area[0] in ODD_SST["areas"] and start <= ODD_SST["until"] else {}),
+                "period": [str(start.date()), str(end.date())], "calendar_days": len(calendar),
                 "days_with_sst": len(valid), "missing_days": len(missing),
                 **listed,
                 "limits": ["Values are daily MUR SST at one ocean grid point chosen near the area's eDNA sites, not an average over the whole area.",
@@ -558,7 +616,7 @@ class Tools:
     def ctd_profiles(self, area: str | None = None, station: str | None = None, date_from: str | None = None,
                      date_to: str | None = None, variable: str = "temperature_c",
                      depth_max_m: float | None = None, group_by: str = "month") -> dict:
-        """CTD measurements (temperature_c, salinity, do_mg_l, chl_a, turbidity...) summarized by month, cast or depth."""
+        """CTD measurements (temperature_c, salinity, do_mg_l, chl_a, turbidity...) summarized by month, year, season, station, cast or depth, with the deepest measurement of each station."""
         p = self.data.profiles
         if variable not in p.columns:
             return {"error": f"Unknown variable. Use one of: {[c for c in p.columns if c not in ('cast_id','area','station','date','depth')]}"}
@@ -575,23 +633,29 @@ class Tools:
         p = p.dropna(subset=[variable])
         if p.empty:
             return {"error": "No CTD measurements match.", "limits": LIMITS["ctd"]}
-        keys = {"month": p.date.dt.to_period("M").astype(str), "cast": p.cast_id,
-                "depth": (p.depth // 5 * 5).astype(int)}
-        group_by = group_by if group_by in keys else "month"
+        keys = {"month": p.date.dt.to_period("M").astype(str), "year": p.date.dt.year, "season": p.date.dt.month.map(SEASONS), "station": p.area + " " + p.station,
+                "cast": p.cast_id, "depth": (p.depth // 5 * 5).astype(int)}
+        group_by = group_by or "month"
+        if group_by not in keys:
+            return _no_group(group_by, keys)
         g = p.groupby(keys[group_by].rename(group_by))[variable].agg(["size", "mean", "min", "max"]).round(3).reset_index().rename(columns={"size": "observations"})
         if group_by == "depth":
             g["depth"] = [f"{top}–{top + 5} m" for top in g.depth]
         if group_by == "cast":
             days = p.groupby("cast_id").date.min()
             g = g.assign(day=g.cast.map(days)).sort_values(["day", "cast"]).drop(columns="day")
-        return {"variable": variable, "observations": len(p), "casts": int(p.cast_id.nunique()), **_whole(p[variable]),
+        if group_by == "station":
+            g["max_depth_m"] = g[group_by].map(p.groupby(keys[group_by]).depth.max())
+        return {"variable": variable, "areas": sorted(p.area.unique()), **({"note": f"Station {station} exists in each of these areas and all are taken together here: for one area, ask again with area."} if station and p.area.nunique() > 1 else {}),
+                "observations": len(p), "casts": int(p.cast_id.nunique()), "max_depth_m": float(p.depth.max()), **_whole(p[variable]),
                 "dates": [str(p.date.min().date()), str(p.date.max().date())],
-                **_listed({}, "groups", g, MAX_GROUPS, "the oldest" if group_by != "depth" else "the shallowest"),
+                **_listed({}, "groups", g, MAX_GROUPS, {"depth": "the shallowest", "station": "the first by name"}.get(group_by, "the oldest")),
                 "limits": LIMITS["ctd"], "sources": [SOURCES["ctd"]]}
 
     def explain_limits(self, topic: str) -> dict:
         """Plain caveats for a data source or a kind of comparison: edna, sst, ctd, comparison, places."""
-        return {"topic": topic, "limits": LIMITS.get(topic, sum(LIMITS.values(), []))}
+        limits = {**LIMITS, "edna": LIMITS["edna"] + EDNA_NOTES}
+        return {"topic": topic, "limits": limits.get(topic, sum(limits.values(), []))}
 
 
 TOOL_NAMES = ("overview", "find_places", "list_samples", "sample_taxa", "detection_frequency",

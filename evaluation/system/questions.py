@@ -27,7 +27,7 @@ import pandas as pd
 
 from assistant.places import AREAS
 
-VERSION = "ocean-eval-questions-v4"
+VERSION = "ocean-eval-questions-v5"
 HELPERS = ("find_places", "explain_limits", "overview")
 # Areas with enough samples to ask about; Onagawa and Ishinomaki hold almost no eDNA samples.
 EDNA_AREAS = ("Hokkaido", "Mutsu Bay", "Sanriku coast", "Miyagi", "Shizugawa Bay", "Tokyo Bay",
@@ -248,9 +248,10 @@ def build(root: Path, difficulty: str = "all") -> tuple[list[Question], dict]:
     questions = (inventory(data) + place_counts(data) + place_years(data) + taxon_frequency(data) + top_taxon(data)
                  + sst_means(data) + ctd(data) + sample_taxa(data) + unanswerable())
     from evaluation.system.hard import hard_questions
+    from evaluation.system.missed import missed_questions
     from evaluation.system.wider import wider_questions
 
-    questions += hard_questions(data) + wider_questions(data)
+    questions += hard_questions(data) + wider_questions(data) + missed_questions(data)
     if difficulty != "all":
         questions = [q for q in questions if q.difficulty == difficulty]
     ids = [q.id for q in questions]

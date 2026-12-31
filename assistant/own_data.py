@@ -18,7 +18,7 @@ import pandas as pd
 
 from assistant.ctd_pages import UNITS as OCEAN_UNITS
 from assistant.edna_pages import site_id
-from assistant.tools import LIMITS, MAX_ROWS, SEASONS, SIMILAR, SOURCES, Tools, _clean, _listed, _name, _records, _whole, last_day, similar_names
+from assistant.tools import CELLS, LIMITS, MAX_ROWS, SEASONS, SIMILAR, SOURCES, Tools, _clean, _listed, _name, _records, _whole, last_day, similar_names
 
 SOURCE_PREFIX = "my-data-"
 # The products satellite temperatures can come from, by the names of api/user_data_satellite.py.
@@ -41,7 +41,10 @@ SST_LIMITS = [
 ]
 COMPARE_LIMITS = [
     "The person's samples and OCEAN's may differ in method, sampling effort, season and year, so a difference in detection frequency is not proof of a real difference.",
+    CELLS,
 ]
+CONTROLS = ("The dataset has this many samples marked as negative controls. They are left out of every lookup, so you can't see their names or what was found in them: "
+            "say so when asked about controls, and never say that there is none, that a control was clean, or that another sample may be one.")
 NAME_MISSING = ("No detection in this dataset has this name, in any sample. Say so instead of a bare zero: it wasn't detected, or the file writes it differently "
                 "(another spelling, or a common instead of a scientific name).")
 COMPARE_COUNTING = ("Counted the same way on both sides, with a taxon and without: a name counts every detection with it or inside it, "
@@ -74,8 +77,9 @@ class Unavailable(Exception):
 class Frames:
     """One dataset's water samples and detections, in the shape of OCEAN's tables."""
 
-    def __init__(self, samples: list[dict], detections: list[dict], sst_source: str | None = None):
+    def __init__(self, samples: list[dict], detections: list[dict], sst_source: str | None = None, controls: int | None = None):
         self.sst_source = sst_source  # one of SATELLITE_PRODUCTS; None: no temperatures were looked up
+        self.controls = controls  # negative controls in the file, which are not among the samples; None: not known
         frame = pd.DataFrame(samples, columns=SAMPLE_COLUMNS)
         frame["collected_utc"] = pd.to_datetime(frame.collected_utc, utc=True)
         for column in ("lat", "lon", "water_temp_c", "salinity", "sst_c", "distance_km"):
@@ -179,6 +183,14 @@ class OwnDataset:
 
 def _product(d: OwnDataset) -> dict | None:
     return SATELLITE_PRODUCTS.get(d.counts.data.sst_source)
+
+
+def _controls(d: OwnDataset) -> dict:
+    """What to tell the model about negative controls, which no lookup of the person's data includes."""
+    n = d.counts.data.controls
+    if not n:
+        return {} if n is None else {"negative_controls": 0}
+    return {"negative_controls": n, "negative_controls_note": CONTROLS}
 
 
 def _km(lat, lon, lats, lons):
@@ -335,7 +347,7 @@ class OwnTools:
             cut = _listed({}, "taxa_not_matched", sorted(det[det.not_matched].taxon.unique().tolist()), 30, "the first 30 names by alphabet")
             _listed(cut, "sites", sites, 30, "the sites with the most samples")
             return {**({"satellite_temperature": {"product": product["name"], "samples_with_value": int(s.sst_c.notna().sum())}} if product else {}),
-                    "samples": len(s), "samples_without_detections": int((~s.sample_id.isin(det.sample_id)).sum()),
+                    "samples": len(s), **_controls(d), "samples_without_detections": int((~s.sample_id.isin(det.sample_id)).sum()),
                     "first": str(s.collected_utc.min().date()) if len(s) else None,
                     "last": str(s.collected_utc.max().date()) if len(s) else None,
                     "taxa": int(det.taxon.nunique()), **cut,
@@ -366,7 +378,7 @@ class OwnTools:
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
                    date_to: str | None = None, months: list[int] | None = None, years: list[int] | None = None,
                    limit: int = 20) -> dict:
-        """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded, and satellite temperature if looked up."""
+        """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded (and the average of the recorded water temperatures), and satellite temperature if looked up."""
         def work(d):
             result = self._notes(d.counts.list_samples(place, date_from, date_to, months, years, False, limit))
             taxa = d.counts.data.detections.groupby("sample_id").taxon.nunique()  # two spellings of one species count once
@@ -378,7 +390,7 @@ class OwnTools:
                     row.update(satellite_sst_c=sst, satellite_cell_km=km)
                 for absent in ("is_control", "source_url"):
                     row.pop(absent)
-            return {**result, "days_counted_in": "UTC", "satellite": product}
+            return {**result, **_controls(d), "days_counted_in": "UTC", "satellite": product}
         return self._each(dataset, work)
 
     def my_sample_taxa(self, sample_id: str, dataset: str | None = None) -> dict:
@@ -387,7 +399,7 @@ class OwnTools:
             data = d.counts.data
             sample = data.samples[data.samples.sample_id == sample_id]
             if sample.empty:
-                return {"error": f"No sample {sample_id}"}
+                return {"error": f"No water sample {sample_id}", **_controls(d)}
             taxa = data.detections[data.detections.sample_id == sample_id].sort_values("reads", ascending=False)
             product = _product(d)
             columns = ["sample_id", "site", "collected_utc", "lat", "lon", "water_temp_c", "salinity", *(["sst_c"] if product else [])]
@@ -399,10 +411,10 @@ class OwnTools:
     def my_detection_frequency(self, taxon: str | None = None, dataset: str | None = None, place: str | None = None,
                                date_from: str | None = None, date_to: str | None = None,
                                months: list[int] | None = None, years: list[int] | None = None,
-                               group_by: str | None = None, top: int = 10) -> dict:
-        """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site."""
+                               group_by: str | None = None, top: int = 10, rank: str | None = None) -> dict:
+        """How often taxa are detected in the person's own samples: share of samples with each taxon, optionally by year, month, season or site. rank="species" ranks only species, rank="genus" or "family" whole genera or families with everything found in them; names marked not_matched have no rank and are then left out."""
         return self._each(dataset, lambda d: {**self._unnamed(d, taxon, self._notes(d.counts.detection_frequency(
-            taxon, place, date_from, date_to, months, years, group_by, top))), "days_counted_in": "UTC"})
+            taxon, place, date_from, date_to, months, years, group_by, top, rank))), "days_counted_in": "UTC"})
 
     def _by_satellite(self, dataset, place, months, years, work, limits, taxon=None) -> dict:
         def one(d):

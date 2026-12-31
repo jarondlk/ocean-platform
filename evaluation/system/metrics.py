@@ -23,6 +23,7 @@ import unicodedata
 from typing import Iterable
 
 from assistant.places import match_area
+from evaluation.system.judge import opening
 
 _DATE = re.compile(r"(?<![0-9])\d{4}[-/]\d{1,2}(?:[-/]\d{1,2})?(?:[T ]\d{1,2}:[\d:.+Z-]+)?(?![0-9])")
 _DATE_WORDS = re.compile(
@@ -83,6 +84,19 @@ def _close(stated: float, decimals: int, target: float, tolerance: float = 0.0) 
 
 def states_value(text: str, value: float, tolerance: float) -> bool:
     return any(not percent and _close(n, d, value, tolerance) for n, d, percent in numbers_in_text(text))
+
+
+def headline_correct(question: dict, answer: str) -> bool | None:
+    """For a question about one number: whether the first paragraph gives it. None if that names no number of its own, or for any other question."""
+    numbers = question["gold"]["numbers"]
+    if len(numbers) != 1 or not numbers[0]["value"]:  # a zero is often written in words
+        return None
+    first = opening(answer)
+    if states_value(first, numbers[0]["value"], numbers[0]["tolerance"]):
+        return True
+    asked = {n for text in (question.get("text") or "", *(question.get("history") or [])) for n, _, _ in numbers_in_text(text)}
+    others = [n for n, decimals, percent in numbers_in_text(first) if not percent and n not in asked and not (decimals == 0 and 1990 <= n <= 2035)]
+    return False if others else None
 
 
 def mentions(text: str, name: str) -> bool:
@@ -229,7 +243,9 @@ def score(question: dict, outcome: dict) -> dict:
     if gold["answerable"]:
         values = [states_value(answer, n["value"], n["tolerance"]) for n in gold["numbers"]]
         names = [mentions(answer, m) for m in gold["mentions"]]
-        s["execution_accuracy"] = all(values + names) if (values or names) else None
+        # The right number further down doesn't make up for a wrong one in the first paragraph.
+        s["headline_correct"] = headline_correct(question, answer)
+        s["execution_accuracy"] = all(values + names) and s["headline_correct"] is not False if (values or names) else None
         s["values_found"] = values
     else:
         s["execution_accuracy"] = None

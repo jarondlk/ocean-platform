@@ -30,8 +30,8 @@ def _switched_on(row) -> bool:
     return row.kind in ("edna", "ctd", "logger") and row.status == "ready" and json.loads(row.details_json).get("chat") is True
 
 
-def frames(files: dict[str, bytes], zone: str | None, names, sst_source: str | None = None) -> Frames:
-    """`names`: a dictionary, or a `Lookup`: name as written -> OCEAN's row for it. Negative controls are left out, as on the pages."""
+def frames(files: dict[str, bytes], zone: str | None, names, sst_source: str | None = None, controls: int | None = None) -> Frames:
+    """`names`: a dictionary, or a `Lookup`: name as written -> OCEAN's row for it. Negative controls are left out, as on the pages; `controls`: how many there are."""
     read = _read(files, zone)
     if read is None:
         raise Unavailable
@@ -51,7 +51,7 @@ def frames(files: dict[str, bytes], zone: str | None, names, sst_source: str | N
                      "family": (known["family"] or "") if known else "", "genus": name.split()[0] if rank in ("species", "genus") else "",
                      "species": name if rank == "species" else "", "reads": _number(record["reads"]), "copies_per_ml": None,
                      "not_matched": known is None})
-    return Frames(samples, rows, sst_source)
+    return Frames(samples, rows, sst_source, controls)
 
 
 def casts(files: dict[str, bytes], zone: str | None, measurements: list[dict]) -> Casts:
@@ -107,5 +107,5 @@ def _loader(session_factory, user_id, dataset_id):
             raise Unavailable from None
         if kind == "ctd":
             return casts(contents, zone, report["summary"].get("measurements", []))
-        return frames(contents, zone, known.lookup(report.get("answers", {})), datasets._source(details.get(datasets.SATELLITE)))
+        return frames(contents, zone, known.lookup(report.get("answers", {})), datasets._source(details.get(datasets.SATELLITE)), report["summary"].get("controls"))
     return load

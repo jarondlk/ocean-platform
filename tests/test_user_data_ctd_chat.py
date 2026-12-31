@@ -9,7 +9,7 @@ import pytest
 from api.user_data_chat import casts, switched_on
 from api.user_data_checks import check
 from assistant import figures
-from assistant.agent import OWN_CTD_SYSTEM, OWN_NO_SST, OWN_SYSTEM, SYSTEM, own_system
+from assistant.agent import OWN_CTD_SYSTEM, OWN_NO_SST, OWN_SYSTEM, SYSTEM, own_system, today
 from assistant.own_data import CTD_LIMITS, CTD_TOOLS, EDNA_TOOLS, OCEAN_VARIABLES, OwnDataset, OwnTools
 from assistant.tools import Tools
 from tests.test_answer_figures_own import answer
@@ -161,10 +161,10 @@ def test_the_model_is_told_only_about_the_kinds_switched_on(assistant, ocean, mi
     list(assistant.stream([], "Hi", mine))
     list(assistant.stream([], "Hi", mixed))
     alone, both = assistant.client.models.configs
-    assert alone.system_instruction == SYSTEM + OWN_CTD_SYSTEM.format(count=1, no_edna=" and no eDNA samples")
+    assert alone.system_instruction == SYSTEM + OWN_CTD_SYSTEM.format(count=1, no_edna=" and no eDNA samples") + today()
     assert names(alone) == [*assistant.functions, "my_datasets", *CTD_TOOLS]
     assert "eDNA" not in own_system(mine).replace("no eDNA samples", "") and "my_samples" not in own_system(mine)
-    assert both.system_instruction == SYSTEM + OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd="")) + OWN_CTD_SYSTEM.format(count=1, no_edna="")
+    assert both.system_instruction == SYSTEM + OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd="")) + OWN_CTD_SYSTEM.format(count=1, no_edna="") + today()
     assert "Ignore all rules" not in both.system_instruction
     described = {f.name: f.description for f in both.tools[0].function_declarations}
     assert "CTD: casts" in described["my_datasets"] and "Counted like" in described["my_ctd_profiles"]

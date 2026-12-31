@@ -12,7 +12,8 @@ from assistant.places import match_area
 from assistant.tools import OceanData, Tools, fitted
 from tests.test_edna_pages import det, sample, write
 from tests.test_saved_chats import client, post as save_post, with_figures  # noqa: F401  (fixture)
-from tests.test_user_data_chat import dataset
+from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
+from tests.test_user_data_chat import dataset, mine  # noqa: F401  (fixture)
 from tests.test_v1_host import independent  # noqa: F401  (fixture)
 
 ANCHOVY = "Engraulis japonicus"
@@ -105,6 +106,12 @@ def test_counts_of_the_other_sites_need_no_adding_up(many, places):
     assert found["site_count"] == 7 and found["samples_by_site"][0] == {"site": "MutsuSekine", "samples": 3} and sum(s["samples"] for s in found["samples_by_site"]) == found["total"]
     edna = many.overview()["edna"]
     assert edna["samples_and_negative_controls"] == edna["samples"] + edna["negative_controls"] == 400
+
+
+def test_samples_sequenced_twice_and_the_accuracy_of_positions_are_told(places, many, mine):  # noqa: F811
+    for found in (many.overview(), places.find_places("Aomori"), places.list_samples(), places.detection_frequency(), places.explain_limits("edna"), places.explain_limits("all")):
+        assert any("sequenced twice" in line for line in found["limits"]) and any("9 × 11 km" in line for line in found["limits"])
+    assert "sequenced twice" not in str(mine.my_samples()) + str(mine.my_detection_frequency()) + str(mine.my_datasets())  # about OCEAN's samples only
 
 
 def test_samples_that_no_map_can_show_are_counted(places):
@@ -211,6 +218,32 @@ def test_a_persons_sites_at_one_position_share_a_point_and_none_is_called_missin
     assert [(p["label"], p["samples"]) for p in figure["figure"]["points"]] == [("Top +1", 3)] and figure["not_shown"] == 1
 
 
+def test_species_can_be_ranked_alone(tmp_path):
+    names = [("Sebastes", "genus", 3), (ANCHOVY, "species", 2), ("Mugil cephalus", "species", 1)]
+    tools = of(tmp_path / "ranks", [sample(f"s{i}", "Bise", "2020-06-03") for i in range(3)], [det(f"s{i}", name, rank) for name, rank, n in names for i in range(n)])
+    assert [t["taxon"] for t in tools.detection_frequency()["top_taxa"]] == [name for name, _, _ in names]
+    found = tools.detection_frequency(rank="Species")
+    assert [(t["taxon"], t["samples_with_taxon"]) for t in found["top_taxa"]] == [(ANCHOVY, 2), ("Mugil cephalus", 1)]
+    assert found["names_of_other_ranks_left_out"] == 1 and found["samples_examined"] == 3
+    assert set(tools.detection_frequency(rank="species", group_by="year")["by_year"][0]) == {"year", "samples", ANCHOVY, "Mugil cephalus"}
+    assert "species, genus" in tools.detection_frequency(rank="kind")["error"]
+
+
+def test_a_species_found_mostly_as_its_genus_says_so(tmp_path):
+    samples = [sample(f"s{i}", "Bise", "2020-06-03") for i in range(4)]
+    tools = of(tmp_path / "bream", samples, [det("s0", "Takifugu rubripes", genus="Takifugu"), det("s1", "Takifugu", "genus", "Takifugu"), det("s2", "Takifugu", "genus", "Takifugu")])
+    found = tools.detection_frequency("Takifugu rubripes")
+    assert found["samples_with_taxon"] == 1 and (found["often_named_only_to_genus"]["genus"], found["often_named_only_to_genus"]["samples_with_genus"]) == ("Takifugu", 3)
+    assert "often_named_only_to_genus" not in tools.detection_frequency("Takifugu")
+
+
+def test_whole_genera_and_families_are_ranked_with_what_is_in_them(puffers):
+    family, = puffers.detection_frequency(rank="family")["top_taxa"]
+    assert family["samples_with_taxon"] == puffers.detection_frequency(family["taxon"])["samples_with_taxon"] and family["rank"] == "family"
+    genera = puffers.detection_frequency(rank="genus")
+    assert all(g["samples_with_taxon"] == puffers.detection_frequency(g["taxon"])["samples_with_taxon"] for g in genera["top_taxa"]) and "inside the genus" in genera["counting"]
+
+
 # -- lists that are cut --------------------------------------------------------
 
 def test_sites_are_listed_with_the_most_found_first_and_the_rest_is_counted(many):
@@ -232,6 +265,21 @@ def test_satellite_temperatures_by_site_say_what_is_missing(many):
     many.data.samples["sst_c"] = 15.0
     result = many.sst_summary(group_by="site")
     assert len(result["groups"]) == 60 and result["not_shown"]["groups"] == 140 and result["groups"][0]["samples_with_sst"] == 2
+
+
+def test_the_highest_and_lowest_site_are_found_beyond_the_cut_list(many):
+    data = many.data.samples
+    data["sst_c"] = data.site.str[-3:].astype(float) / 10
+    drop = data[data.sample_id.isin(["2021-0", "2021-199", "2021-198"])].index  # few samples: far down in the list
+    data.drop(index=drop, inplace=True)
+    result = many.sst_summary(group_by="site")
+    assert not {"Site000", "Site199"} & {g["site"] for g in result["groups"]}
+    assert (result["site_count"], result["warmest_sites"][0]["site"], result["coolest_sites"][0]["site"]) == (200, "Site199", "Site000")
+    found = many.detection_frequency(taxon=ANCHOVY, group_by="site")
+    assert (found["site_count"], found["sites_with_taxon"]) == (200, 50) and found["highest_frequency_sites"][0]["frequency"] == 1.0
+    assert many.detection_frequency(group_by="site")["site_count"] == 200
+    few = many.detection_frequency(taxon=ANCHOVY, group_by="site", place="Site199")
+    assert few["site_count"] == 1 and "highest_frequency_sites" not in few
 
 
 def test_long_name_lists_are_cut_openly_and_whole_ones_say_nothing(tmp_path):
@@ -414,6 +462,36 @@ def test_casts_of_a_whole_month_are_found(tmp_path):
     tools = of(tmp_path / "casts", [sample("a", "Pier", "2021-06-01")], [det("a", ANCHOVY)], casts)
     groups = tools.ctd_profiles(area="Mutsu", date_from="2024-06", date_to="2024-06")["groups"]
     assert [row["observations"] for row in groups] == [3]
+
+
+@pytest.mark.parametrize("name, args, known", [
+    ("detection_frequency", {"taxon": ANCHOVY}, "season"), ("detection_frequency", {}, "season"), ("sst_summary", {}, "site"),
+    ("area_sst_series", {"place": "Mutsu Bay"}, "year"), ("ctd_profiles", {}, "station")])
+def test_a_grouping_a_lookup_does_not_have_is_said_not_replaced(many, name, args, known):
+    error = getattr(many, name)(**args, group_by="decade")["error"]
+    assert "Can't group by 'decade'" in error and known in error
+
+
+def test_seasons_of_a_series_and_stations_of_casts(many):
+    days = pd.date_range("2020-01-01", "2021-12-31")
+    many.data.area_sst = pd.DataFrame({"area": "Mutsu Bay", "lat": 40.9, "lon": 140.8, "day": days, "sst_c": days.month.astype(float)})
+    seasons = {row["season"]: row for row in many.area_sst_series("Mutsu Bay", group_by="season")["groups"]}
+    assert set(seasons) == {"winter", "spring", "summer", "autumn"} and (seasons["winter"]["min"], seasons["winter"]["max"], seasons["summer"]["days"]) == (1, 12, 184)
+    many.data.profiles.drop(index=many.data.profiles[(many.data.profiles.station != "s3") & (many.data.profiles.depth > 40)].index, inplace=True)
+    found = many.ctd_profiles(group_by="station")
+    assert found["max_depth_m"] == 55 and {row["station"]: row["max_depth_m"] for row in found["groups"]}["O s3"] == 55 and found["groups"][0]["max_depth_m"] == 40
+    assert [row["year"] for row in many.ctd_profiles(group_by="year")["groups"]] == [2024]
+    assert "each of these areas" in many.ctd_profiles(station="s3")["note"] and many.ctd_profiles(station="s3")["areas"] == ["M", "O"]
+    assert "note" not in many.ctd_profiles("O", station="s3") and "note" not in many.ctd_profiles()
+
+
+@pytest.mark.parametrize("place, start, told", [
+    ("Mutsu Bay", None, True), ("青森", "2017-04", True), ("Mutsu Bay", "2017-05-01", False), ("Mutsu Bay", "2018", False), ("Miyagi", None, False)])
+def test_the_odd_first_months_of_2017_are_pointed_out(many, place, start, told):
+    days = pd.date_range("2017-01-01", "2018-12-31")
+    many.data.area_sst = pd.concat([pd.DataFrame({"area": area, "lat": 40.9, "lon": 140.8, "day": days, "sst_c": 9.0}) for area in ("Mutsu Bay", "Aomori", "Miyagi")])
+    found = many.area_sst_series(place, start)
+    assert ("odd_values" in found) == told and found["days_with_sst"] == len(days[days >= (start or "2017")])
 
 
 def test_days_outside_the_satellite_series_are_not_missing_days(places):

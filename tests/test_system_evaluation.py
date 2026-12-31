@@ -123,6 +123,18 @@ def test_score_correct_grounded_answer():
     assert s["source_recall"] == 1.0 and s["language_match"] and s["false_refusal"] is False
 
 
+def test_a_wrong_first_paragraph_is_wrong_also_with_the_right_number_below():
+    single = {**QUESTION, "text": "How warm was it?", "gold": {**QUESTION["gold"], "mentions": []}}
+    right, wrong = "The mean was 11.4 °C.", "The mean was 14.9 °C."
+    found = metrics.score(single, outcome(f"{wrong}\n\n(Another lookup gave 11.36 °C.)"))
+    assert found["values_found"] == [True] and found["headline_correct"] is False and found["execution_accuracy"] is False
+    assert metrics.score(single, outcome(f"{right}\n\nThe highest was 19.2 °C."))["execution_accuracy"] is True
+    later = metrics.score(single, outcome("Here are the values for 2021:\n\n| Mean |\n|---|\n| 11.36 |"))
+    assert later["headline_correct"] is None and later["execution_accuracy"] is True
+    several = {**single, "gold": {**single["gold"], "numbers": single["gold"]["numbers"] * 2}}
+    assert metrics.score(several, outcome(f"It rose by 1.7 °C.\n\n{right}"))["execution_accuracy"] is True
+
+
 def test_score_wrong_and_invented_answer():
     o = outcome("The mean temperature in Hokkaido was 13.9 °C in 2021.",
                 calls=[{"name": "list_samples", "args": {"place": "Hokkaido"}}], results=[{"samples": 213}])
@@ -310,6 +322,29 @@ def test_wider_gold_matches_tools():
         assert all(metrics.mentions(json.dumps(result, ensure_ascii=False, default=str), m) for m in q.gold["mentions"]), q.id
 
 
+@needs_data
+def test_missed_gold_matches_tools():
+    from assistant.tools import OceanData, Tools
+    from evaluation.system.missed import missed_questions
+    from evaluation.system.questions import Data
+
+    t = Tools(OceanData(DATA))
+    looked_up = {
+        "site-warmest": lambda q: t.sst_summary(group_by="site")["warmest_sites"][0], "site-coldest": lambda q: t.sst_summary(group_by="site")["coolest_sites"][0],
+        "site-count": lambda q: t.detection_frequency("Plecoglossus altivelis", group_by="site"), "site-deepest": lambda q: t.ctd_profiles(group_by="station"),
+        "species-otsuchi": lambda q: t.detection_frequency(place="Otsuchi Bay", rank="species", top=3)["top_taxa"], "recorded-device": lambda q: t.list_samples(limit=1)["samples_by_device"],
+        "recorded-copies": lambda q: t.sample_taxa(q.args["sample_id"]), "odd-trend": lambda q: t.area_sst_series("Mutsu Bay"), "odd-month": lambda q: t.area_sst_series("Mutsu Bay", "2017-02", "2017-02"),
+        "broad-sharks": lambda q: t.detection_frequency("Triakidae")}
+    questions = missed_questions(Data(DATA))
+    assert {q.id.rsplit("-", 1)[0] for q in questions} == {*looked_up, "recorded-metagenome"}
+    for q in questions:
+        if not q.id.startswith("recorded-metagenome"):
+            result = looked_up[q.id.rsplit("-", 1)[0]](q)
+            pool = metrics.numbers_in_results(result)
+            assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), (q.id, q.gold)
+            assert all(metrics.mentions(json.dumps(result, ensure_ascii=False, default=str), m) for m in q.gold["mentions"]), (q.id, q.gold)
+
+
 def test_a_name_written_in_several_ways_and_a_number_from_the_question():
     assert metrics.mentions("It ends on **31 December** 2023.", "2023-12-31|31 December 2023") and not metrics.mentions("It ends in 2023.", "2023-12-31|31 December 2023")
     question = {**QUESTION, "text": "Of years with at least 20 samples, which was warmest?"}
@@ -350,7 +385,7 @@ def test_the_quick_check_covers_every_kind_in_both_languages():
 
     questions, own = build(DATA)[0], own_questions(Data(DATA), "all")
     picked, others = check.pick(questions, own), check.pick(questions, own, 1)
-    assert 50 <= len(picked) <= 70 and len({q.id for q in picked}) == len(picked)
+    assert 50 <= len(picked) <= 80 and len({q.id for q in picked}) == len(picked)
     assert {q.category for q in picked} == {q.category for q in questions + own}
     assert len({q.id.rsplit("-", 1)[0] for q in picked if q.category == "own_data"}) == len(own) / 2
     assert abs(sum(q.lang == "en" for q in picked) - len(picked) / 2) <= 1 and len({q.id for q in others} - {q.id for q in picked}) > 40

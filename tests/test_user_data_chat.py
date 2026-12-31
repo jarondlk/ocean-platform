@@ -10,7 +10,7 @@ from sqlalchemy import text
 from api import assistant_routes, user_data_routes
 from api import user_data_satellite as satellite
 from api.user_data_chat import frames, switched_on
-from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system
+from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system, today
 from assistant.own_data import LOGGER_TOOLS, COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
 from assistant.figures import build_own
 from evaluation.system import own as survey
@@ -57,10 +57,20 @@ def test_overview_samples_and_taxa(mine):
     assert (row["samples"], row["samples_without_detections"], row["site_count"]) == (6, 1, 2)
     assert row["taxa_not_matched"] == ["Acanthopagrus schlegelii", "Mystery fish"]
     listed = only(mine.my_samples(place="Mock Cape"))
+    recorded = [row["water_temp_c"] for row in listed["samples"] if row["water_temp_c"] is not None]
+    assert listed["recorded_water_temp_c"] == {"samples": len(recorded), "mean": round(sum(recorded) / len(recorded), 2), "min": min(recorded), "max": max(recorded)}
     assert listed["total"] == 3 and "sst_c" not in listed["samples"][0]
     assert [s["taxa_detected"] for s in listed["samples"]] == [2, 0, 2]
     assert {t["taxon"] for t in only(mine.my_sample_taxa("MK01"))["taxa"]} == {"Engraulis japonicus", "Mugil cephalus"}
     assert mine.my_sample_taxa("MKNC1")["error"]  # a control is not one of the water samples
+
+
+def test_controls_left_out_are_counted_and_said(ocean):  # noqa: F811
+    tools = survey.tools(ocean)
+    for found in (tools.my_datasets(), tools.my_samples(), tools.my_samples(place="Mock Cape"), tools.my_sample_taxa("MKNC1")):
+        assert only(found)["negative_controls"] == 1 and "never say that there is none" in only(found)["negative_controls_note"]
+    none = OwnTools([OwnDataset("a" * 32, "S", "", lambda: frames(FILES, "Asia/Tokyo", NAMES, controls=0))], ocean)
+    assert only(none.my_datasets())["negative_controls"] == 0 and "negative_controls_note" not in only(none.my_datasets())
 
 
 def test_datasets_are_never_added_together(ocean):  # noqa: F811
@@ -70,6 +80,11 @@ def test_datasets_are_never_added_together(ocean):  # noqa: F811
     assert only(both.my_detection_frequency(taxon="Mugil cephalus", dataset="two"))["dataset"] == "Two"
     assert both.my_datasets()["sources"][0] != both.my_datasets()["sources"][1]
     assert both.my_samples(dataset="Three")["datasets_available"] == ["One", "Two"]
+
+
+def test_ones_own_species_can_be_ranked_alone(mine):
+    found = only(mine.my_detection_frequency(rank="species"))
+    assert [t["taxon"] for t in found["top_taxa"]] == ["Engraulis japonicus", "Mugil cephalus"] and found["names_of_other_ranks_left_out"] == 3
 
 
 def test_a_name_as_written_in_the_file_finds_the_matched_taxon(ocean):  # noqa: F811
@@ -88,7 +103,7 @@ def test_comparing_a_site_keeps_the_two_sides_apart(mine):
     assert row["ocean_nearby"] == {"samples": 1, "samples_with_taxon": 1, "frequency": 1.0}  # Otsuchi; Asamushi is farther
     assert [s["site"] for s in row["ocean_sites"]] == ["OtsuchiBay"] and 115 < row["ocean_sites"][0]["km"] < 125
     assert [s["id"] for s in result["sources"]] == ["my-data-" + "a" * 32, "anemone"]
-    assert result["limits"][-1] == COMPARE_LIMITS[0]
+    assert result["limits"][-2:] == COMPARE_LIMITS and "centres of grid cells" in COMPARE_LIMITS[1]
     same = only(mine.compare_my_site("Mock Bay", taxon="Engraulis japonicus", radius_km=300, same_months=True))
     assert same["ocean_months_used"] == [6, 7] and same["ocean_nearby"]["samples"] == 2  # June at Asamushi, not January
 
@@ -203,8 +218,8 @@ def test_without_own_data_the_model_gets_exactly_the_usual_instructions(assistan
     list(assistant.stream([], "Hi", mine))
     list(assistant.stream([], "Hi"))
     own, usual = assistant.client.models.configs
-    assert usual.system_instruction == SYSTEM and names(usual) == list(assistant.functions)
-    assert own.system_instruction == SYSTEM + own_system(mine) and own_system(mine) == OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd=" or CTD profiles"))
+    assert usual.system_instruction == SYSTEM + today() and names(usual) == list(assistant.functions)
+    assert own.system_instruction == SYSTEM + own_system(mine) + today() and own_system(mine) == OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd=" or CTD profiles"))
     assert names(own) == [*assistant.functions, "my_datasets", *EDNA_TOOLS]  # nothing about CTD
     assert not set(OWN_TOOL_NAMES) & set(assistant.functions)  # nothing stays on the shared assistant
 
@@ -294,6 +309,7 @@ def test_people_and_notes_are_never_in_a_result(account, ocean, monkeypatch):  #
     post(http, "update", {"id": identifier, "chat": True})
     tools = OwnTools(switched_on(factory, owner_of(ids)), ocean)
     seen = json.dumps([tools.my_datasets(), tools.my_samples(), tools.compare_my_site("Mock Bay")], default=str)
+    assert only(tools.my_samples())["negative_controls"] == 1  # as the saved check counted them
     assert "A Person" not in seen and "secret" not in seen and "samples.csv" not in seen
 
 
@@ -321,7 +337,7 @@ def test_every_own_question_can_be_answered_from_the_tools():
         tools.my_sst_summary(), tools.compare_my_samples_by_sst("Engraulis japonicus"),
         real.detection_frequency("Mugil cephalus", "Miyagi")])
     questions = survey.own_questions(Data(root))
-    assert len(questions) == 32 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
+    assert len(questions) == 34 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
     for q in questions:
         assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
     before_july = tools.my_samples(date_from="2024-05", date_to="2024-06")

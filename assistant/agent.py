@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -38,6 +39,10 @@ Data you can reach, only through your tools:
 - Satellite sea-surface temperature (MUR SST) at each eDNA sample's place and day.
 - CTD profiles (temperature, salinity, oxygen, chlorophyll and more by depth) at Ishinomaki, Mutsu and Onagawa, 2024-01 to 2026-11.
 
+In OCEAN, but not readable through your tools:
+- Metagenome genus tables (Kraken and MetaEuk). People can browse them in OCEAN's Context Catalog (コンテキストカタログ).
+- eDNA copies per mL are recorded for detections: sample_taxa gives them for one sample, but no tool averages or adds them up over samples.
+
 How to answer:
 - Answer in the user's language (English or Japanese). Lead with the direct answer in one or two sentences, then the supporting table or list, then limits.
 - Every number must come from a tool result in this conversation. Do not calculate new numbers yourself (no distances, sums or rates beyond simple percentages of counts a tool gave). If a tool does not give a number, say it is not available. Never invent values, places, dates or species.
@@ -48,6 +53,7 @@ How to answer:
 - Give the denominator with every rate (for example "detected in 31 of 120 samples, 26%").
 - State the limits that matter for this answer in plain words: eDNA detection is not abundance; no detection is not absence; a difference between warm and cool samples is not proof of cause; CTD and eDNA do not overlap in time.
 - If the data cannot answer the question, say so plainly, say what it can show instead, and offer that.
+- Your tools don't return everything OCEAN holds. If something about a sample, site or cast is not in their results, say that you can't look it up here, never that it isn't recorded or doesn't exist.
 - For questions about abundance, explain that eDNA gives detection frequency, then answer with detection frequency.
 - Name sample IDs and sites when you show individual samples. Keep answers short; use a table when comparing more than three values.
 - Never draw a chart, map or diagram with text characters, also when the user asks for a chart: give the numbers in a table. OCEAN itself adds charts below some answers, drawn from the tool results: do not promise, describe or mention one, and do not write that you cannot draw or that you give a table instead.
@@ -109,6 +115,22 @@ OWN_UNAVAILABLE = """
 
 If the person asks about data they added themselves, say that their own data can't be read right now and to try again later."""
 
+# Added for the last call once a question has used all its lookups.
+NO_LOOKUPS_LEFT = """
+
+No lookups are left for this question. Write the answer now from the results above. If they don't cover all of it, give what they do show, say plainly what is missing, and suggest asking about that on its own."""
+UNFINISHED = {"en": "I could not finish this answer. Please try a narrower question.", "ja": "この回答を完成できませんでした。質問の範囲を絞って、もう一度お試しください。"}
+
+
+# An empty reply that ended like this is asked for again; one that was cut off or refused is not.
+ASK_AGAIN = (None, types.FinishReason.STOP, types.FinishReason.MALFORMED_FUNCTION_CALL, types.FinishReason.UNEXPECTED_TOOL_CALL)
+
+
+def today() -> str:
+    """The date in Japan, last in the instructions, so that everything before it stays the same from day to day."""
+    day = datetime.now(timezone(timedelta(hours=9)))
+    return f"\n\nToday is {day.day} {day:%B %Y} in Japan. Count \"last month\", \"last year\" and the like from it, and name the period you used."
+
 
 def own_system(own) -> str:
     """What the model is told about the person's own data: only about the kinds they switched on."""
@@ -160,12 +182,22 @@ class Assistant:
         extra = [types.FunctionDeclaration.from_callable(client=self.client, callable=getattr(own, name)) for name in own.functions] if own else []
         for declared in extra:
             declared.description = own.descriptions.get(declared.name, declared.description)
-        system = SYSTEM + (own_system(own) if own else OWN_UNAVAILABLE if own_unavailable else "")
+        system = SYSTEM + (own_system(own) if own else OWN_UNAVAILABLE if own_unavailable else "") + today()
         return types.GenerateContentConfig(
             system_instruction=system, temperature=0.2, max_output_tokens=4096,
             thinking_config=types.ThinkingConfig(thinking_level=os.environ.get("OCEAN_ASSISTANT_THINKING", "LOW")),
             tools=[types.Tool(function_declarations=[*self.declarations, *extra])],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+
+    @staticmethod
+    def _closing(config):
+        """The same settings for a call that can only write."""
+        return config.model_copy(update={"system_instruction": config.system_instruction + NO_LOOKUPS_LEFT,
+                                         "tool_config": types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
+
+    @staticmethod
+    def _refused(call):
+        return types.Part.from_function_response(name=call.name, response={"result": '{"error": "Not looked up: no lookups are left for this question. Write the answer now from what the others returned."}'})
 
     @staticmethod
     def history(messages: list[dict]) -> list[types.Content]:
@@ -181,13 +213,14 @@ class Assistant:
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
         calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
         figures, overview = [], []
-        asking = config
+        asking, last, empty = config, False, 0
         while True:
-            parts, calls, text, last_usage, first = [], [], [], None, model_calls == 0
+            parts, calls, text, last_usage, first, stopped = [], [], [], None, model_calls == 0, None
             for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=asking):
                 if chunk.usage_metadata:
                     last_usage = chunk.usage_metadata
                 for candidate in chunk.candidates or []:
+                    stopped = getattr(candidate, "finish_reason", None) or stopped
                     for part in (candidate.content.parts if candidate.content else None) or []:
                         parts.append(part)
                         if part.function_call:
@@ -200,7 +233,13 @@ class Assistant:
             if last_usage:
                 usage["input_tokens"] += last_usage.prompt_token_count or 0
                 usage["output_tokens"] += last_usage.candidates_token_count or 0
-            asking = config
+            asking = asking if last else config
+            if (last or calls_made and not calls) and not "".join(text).strip() and empty < 2 and stopped in ASK_AGAIN:
+                # Now and then the model ends without a word, or asks for lookups it can't have: it is asked again to write up what was found.
+                asking, last, empty = self._closing(config), True, empty + 1
+                if calls:
+                    contents += [types.Content(role="model", parts=parts), types.Content(role="user", parts=[self._refused(call) for call in calls])]
+                continue
             if first and text and not calls:
                 # An answer without any lookup may repeat numbers from the conversation. New ones are made up: it is not shown, and the model has to look something up.
                 said = " ".join([config.system_instruction, *(part.text or "" for content in contents for part in content.parts or [])])
@@ -209,14 +248,17 @@ class Assistant:
                     continue
                 yield {"type": "text", "delta": "".join(text)}
             contents.append(types.Content(role="model", parts=parts))
-            if not calls or len(calls_made) >= MAX_TOOL_CALLS:
+            if not calls or last:
                 answer = "".join(text).strip()
                 if not answer:
-                    answer = "I could not finish this answer. Please try a narrower question."
+                    answer = UNFINISHED["ja" if re.search(r"[぀-ヿ一-鿿]|Answer in Japanese", message) else "en"]
                     yield {"type": "text", "delta": answer}
                 break
             results = []
             for call in calls:
+                if len(calls_made) >= MAX_TOOL_CALLS:  # each call needs a reply, also one that is not run
+                    results.append(self._refused(call))
+                    continue
                 args = dict(call.args or {})
                 yield {"type": "tool", "name": call.name, "args": args}
                 try:
@@ -238,10 +280,13 @@ class Assistant:
                                    "sources": result.get("sources", []) if isinstance(result, dict) else []})
                 results.append(types.Part.from_function_response(name=call.name, response={"result": text_result}))
             contents.append(types.Content(role="user", parts=results))
+            if len(calls_made) >= MAX_TOOL_CALLS:
+                asking, last = self._closing(config), True
         sources = list({(s.get("id"), s["name"]): s for c in calls_made for s in c.pop("sources")}.values())
         if all(c["name"] == "my_datasets" for c in calls_made):
             figures = overview
         yield {"type": "done", "answer": answer, "tool_calls": calls_made, "sources": sources, "figures": charts.keep(figures),
+               **({"incomplete": True} if stopped not in (None, types.FinishReason.STOP) else {}),  # cut off by a limit or by the provider
                "model_calls": model_calls, "seconds": round(time.perf_counter() - started, 2), "usage": usage}
 
     def reply(self, history: list[types.Content], message: str) -> tuple[Turn, list[types.Content]]:

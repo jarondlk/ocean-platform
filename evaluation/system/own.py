@@ -112,7 +112,7 @@ def _survey(ocean):
     known = {name: {"name": name, "rank": rows.at[name, "rank"], "family": rows.at[name, "family"]}
              for name in ("Engraulis japonicus", "Mugil cephalus", "Acanthopagrus schlegelii", "Takifugu") if name in rows.index}
     files = {"samples": SAMPLES, "detections": DETECTIONS, "satellite": json.dumps(SATELLITE).encode()}
-    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known, "blended"), satellite=True)
+    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known, "blended", 1), satellite=True)
 
 
 def own_questions(data: Data, own: str = "edna") -> list[Question]:
@@ -232,6 +232,8 @@ def survey_questions(data: Data) -> list[Question]:
               [_number(2, "samples with it"), _number(3, "samples at Mock Bay")], ("my_detection_frequency", "compare_my_site")),
         *_ask("top", "Which fish did I detect most often in my survey?", "自分の調査で最も多く検出された魚は何ですか？",
               [], counts, ["Engraulis japonicus"]),
+        *_ask("control", "How many negative controls does my own dataset have?", "自分のデータセットに陰性対照は何件ありますか？",
+              [_number(1, "own negative controls")], listing),
         *_ask("absent", "In how many of my own samples did I detect Pagrus major?", "自分の試料のうち、Pagrus majorが検出されたのは何件ですか？",
               [_number(0, "own samples with it")], counts),
         *_ask("temperature", "What water temperature did I record for my sample MK03?", "自分の試料MK03の水温は何度でしたか？",
