@@ -229,6 +229,9 @@ class Assistant:
                 break
             results = []
             for call in calls:
+                if len(calls_made) >= MAX_TOOL_CALLS:  # each call needs a reply, also one that is not run
+                    results.append(types.Part.from_function_response(name=call.name, response={"result": '{"error": "Not looked up: no lookups are left for this question."}'}))
+                    continue
                 args = dict(call.args or {})
                 yield {"type": "tool", "name": call.name, "args": args}
                 try:

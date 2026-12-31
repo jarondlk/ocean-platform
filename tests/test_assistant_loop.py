@@ -46,6 +46,14 @@ def test_at_the_lookup_limit_the_results_are_written_up(assistant):  # noqa: F81
     assert asked[-1].config.system_instruction == asked[0].config.system_instruction + NO_LOOKUPS_LEFT and SYSTEM in asked[0].config.system_instruction
 
 
+def test_the_lookup_limit_also_holds_within_one_step(assistant):  # noqa: F811
+    events, asked = play(assistant, [[look()] * 4, [look()] * (MAX_TOOL_CALLS + 5), ["Done."]])
+    assert len(events[-1]["tool_calls"]) == sum(e["type"] == "tool" for e in events) == MAX_TOOL_CALLS
+    replies = [json.loads(part.function_response.response["result"]) for part in asked[-1].contents[-1].parts]
+    assert len(replies) == MAX_TOOL_CALLS + 5 and sum("Not looked up" in str(reply.get("error")) for reply in replies) == 9
+    assert mode(asked[-1]) == "NONE" and events[-1]["answer"] == "Done."
+
+
 @pytest.mark.parametrize("question, lang", [("How many?", "en"), ("何件ですか？", "ja"), ("How many?\n\n(Answer in Japanese.)", "ja")])
 def test_an_empty_answer_is_excused_in_the_language_of_the_question(assistant, question, lang):  # noqa: F811
     events, _ = play(assistant, [[look()], [""]], question)
