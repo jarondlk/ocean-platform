@@ -21,6 +21,7 @@ from assistant.places import AREAS, areas_within, is_country, joined, left_out, 
 MAX_ROWS = 50
 MAIN_SITES = 10
 MAX_GROUPS = 60
+GROUPS = ("year", "month", "season", "site")  # what eDNA samples can be grouped by
 NO_READING = 99999  # what the CTD files hold where an instrument gave no reading
 SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
            6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
@@ -81,6 +82,10 @@ def _listed(result: dict, key: str, rows, limit: int, which: str) -> dict:
         cut[key] = len(rows) - len(result[key])
         cut["note"] = f"{cut.pop('note', '')} {key}: only {which} are listed.".strip()
     return result
+
+
+def _no_group(group_by: str, known) -> dict:
+    return {"error": f"Can't group by '{group_by}'. Use one of: {', '.join(known)}."}
 
 
 def _whole(values: pd.Series, digits: int = 3) -> dict:
@@ -435,6 +440,8 @@ class Tools:
                             months: list[int] | None = None, years: list[int] | None = None,
                             group_by: str | None = None, top: int = 10) -> dict:
         """How often taxa are detected: share of samples with each taxon, optionally by year, month, season or site."""
+        if group_by and group_by not in GROUPS:
+            return _no_group(group_by, GROUPS)
         frame, notes = self._select(place, date_from, date_to, months, years)
         if group_by == "site":
             frame = self._sites(frame)
@@ -448,7 +455,7 @@ class Tools:
             if not self._name_known(taxon):
                 return {**result, "error": self._unknown(taxon)}
             self._matched(result, det)
-            if group_by in ("year", "month", "season", "site"):
+            if group_by:
                 g = (frame.groupby(group_by).agg(samples=("detected", "size"), detected=("detected", "sum"))
                      .reset_index())
                 g["frequency"] = (g.detected / g.samples).round(3)
@@ -473,7 +480,7 @@ class Tools:
         rows = [{"taxon": t, "rank": ranks[t], "samples_with_taxon": int(n), "frequency": round(n / len(frame), 3)} for t, n in ranking.items()]
         _listed(result, "top_taxa", rows, len(top_taxa), "the names found in the most samples")
         result["counting"] = EXACT_NAMES
-        if group_by in ("year", "month", "season", "site"):
+        if group_by:
             names = list(top_taxa.index)
             series = []
             for key, part in frame.groupby(group_by):
@@ -513,6 +520,8 @@ class Tools:
     def sst_summary(self, place: str | None = None, months: list[int] | None = None,
                     years: list[int] | None = None, group_by: str | None = "year") -> dict:
         """Satellite SST at eDNA sample places and days: range and average, optionally by year, month, season or site (then also the number of sites and the warmest and coolest of all). Some samples have no SST: not for counting samples."""
+        if group_by and group_by not in GROUPS:
+            return _no_group(group_by, GROUPS)
         frame, notes = self._select(place, months=months, years=years)
         matching, frame = len(frame), frame.dropna(subset=["sst_c"])
         if frame.empty:
@@ -520,7 +529,7 @@ class Tools:
         out = {"notes": notes, "samples": matching, "samples_with_sst": len(frame), "samples_without_sst": matching - len(frame), "mean_c": round(float(frame.sst_c.mean()), 2),
                "min_c": round(float(frame.sst_c.min()), 2), "max_c": round(float(frame.sst_c.max()), 2),
                "limits": LIMITS["sst"], "sources": [SOURCES["sst"]]}
-        if group_by in ("year", "month", "season", "site"):
+        if group_by:
             frame = self._sites(frame) if group_by == "site" else frame
             g = frame.groupby(group_by).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "samples_with_sst"})
             if group_by == "site":
@@ -534,7 +543,10 @@ class Tools:
 
     def area_sst_series(self, place: str, date_from: str | None = None, date_to: str | None = None,
                         group_by: str = "month") -> dict:
-        """Daily satellite SST at one representative ocean point of a named area (2017-2023): days available, missing dates, and means by month or year."""
+        """Daily satellite SST at one representative ocean point of a named area (2017-2023): days available, missing dates, and means by month or year, or by season over all years of the period together."""
+        group_by = group_by or "month"
+        if group_by not in ("month", "year", "season"):
+            return _no_group(group_by, ("month", "year", "season"))
         area, named = match_area(place), [] if whole_area(place) else areas_within(place)
         if len(named) > 1 and (separate(named) or len(joined(place)) > 1):
             return {"error": f"'{place}' names several areas: {', '.join(name for name, _ in named)}. Each has a series of its own; ask for one at a time."}
@@ -554,7 +566,7 @@ class Tools:
         calendar = pd.date_range(start, end, freq="D")
         valid = frame.dropna(subset=["sst_c"])
         missing = calendar.difference(valid.day)
-        key = valid.day.dt.to_period("M" if group_by == "month" else "Y").astype(str).rename(group_by)
+        key = (valid.day.dt.month.map(SEASONS) if group_by == "season" else valid.day.dt.to_period("M" if group_by == "month" else "Y").astype(str)).rename(group_by)
         g = valid.groupby(key).sst_c.agg(["size", "mean", "min", "max"]).round(2).reset_index().rename(columns={"size": "days"})
         listed = _listed({}, "missing_dates", [str(d.date()) for d in missing], 40, "the oldest dates")
         _listed(listed, "groups", g, 100, "the oldest")
@@ -569,7 +581,7 @@ class Tools:
     def ctd_profiles(self, area: str | None = None, station: str | None = None, date_from: str | None = None,
                      date_to: str | None = None, variable: str = "temperature_c",
                      depth_max_m: float | None = None, group_by: str = "month") -> dict:
-        """CTD measurements (temperature_c, salinity, do_mg_l, chl_a, turbidity...) summarized by month, cast or depth."""
+        """CTD measurements (temperature_c, salinity, do_mg_l, chl_a, turbidity...) summarized by month, year, season, station, cast or depth, with the deepest measurement of each station."""
         p = self.data.profiles
         if variable not in p.columns:
             return {"error": f"Unknown variable. Use one of: {[c for c in p.columns if c not in ('cast_id','area','station','date','depth')]}"}
@@ -586,18 +598,22 @@ class Tools:
         p = p.dropna(subset=[variable])
         if p.empty:
             return {"error": "No CTD measurements match.", "limits": LIMITS["ctd"]}
-        keys = {"month": p.date.dt.to_period("M").astype(str), "cast": p.cast_id,
-                "depth": (p.depth // 5 * 5).astype(int)}
-        group_by = group_by if group_by in keys else "month"
+        keys = {"month": p.date.dt.to_period("M").astype(str), "year": p.date.dt.year, "season": p.date.dt.month.map(SEASONS), "station": p.area + " " + p.station,
+                "cast": p.cast_id, "depth": (p.depth // 5 * 5).astype(int)}
+        group_by = group_by or "month"
+        if group_by not in keys:
+            return _no_group(group_by, keys)
         g = p.groupby(keys[group_by].rename(group_by))[variable].agg(["size", "mean", "min", "max"]).round(3).reset_index().rename(columns={"size": "observations"})
         if group_by == "depth":
             g["depth"] = [f"{top}–{top + 5} m" for top in g.depth]
         if group_by == "cast":
             days = p.groupby("cast_id").date.min()
             g = g.assign(day=g.cast.map(days)).sort_values(["day", "cast"]).drop(columns="day")
-        return {"variable": variable, "observations": len(p), "casts": int(p.cast_id.nunique()), **_whole(p[variable]),
+        if group_by == "station":
+            g["max_depth_m"] = g[group_by].map(p.groupby(keys[group_by]).depth.max())
+        return {"variable": variable, "observations": len(p), "casts": int(p.cast_id.nunique()), "max_depth_m": float(p.depth.max()), **_whole(p[variable]),
                 "dates": [str(p.date.min().date()), str(p.date.max().date())],
-                **_listed({}, "groups", g, MAX_GROUPS, "the oldest" if group_by != "depth" else "the shallowest"),
+                **_listed({}, "groups", g, MAX_GROUPS, {"depth": "the shallowest", "station": "the first by name"}.get(group_by, "the oldest")),
                 "limits": LIMITS["ctd"], "sources": [SOURCES["ctd"]]}
 
     def explain_limits(self, topic: str) -> dict:

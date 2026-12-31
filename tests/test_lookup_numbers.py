@@ -431,6 +431,25 @@ def test_casts_of_a_whole_month_are_found(tmp_path):
     assert [row["observations"] for row in groups] == [3]
 
 
+@pytest.mark.parametrize("name, args, known", [
+    ("detection_frequency", {"taxon": ANCHOVY}, "season"), ("detection_frequency", {}, "season"), ("sst_summary", {}, "site"),
+    ("area_sst_series", {"place": "Mutsu Bay"}, "year"), ("ctd_profiles", {}, "station")])
+def test_a_grouping_a_lookup_does_not_have_is_said_not_replaced(many, name, args, known):
+    error = getattr(many, name)(**args, group_by="decade")["error"]
+    assert "Can't group by 'decade'" in error and known in error
+
+
+def test_seasons_of_a_series_and_stations_of_casts(many):
+    days = pd.date_range("2020-01-01", "2021-12-31")
+    many.data.area_sst = pd.DataFrame({"area": "Mutsu Bay", "lat": 40.9, "lon": 140.8, "day": days, "sst_c": days.month.astype(float)})
+    seasons = {row["season"]: row for row in many.area_sst_series("Mutsu Bay", group_by="season")["groups"]}
+    assert set(seasons) == {"winter", "spring", "summer", "autumn"} and (seasons["winter"]["min"], seasons["winter"]["max"], seasons["summer"]["days"]) == (1, 12, 184)
+    many.data.profiles.drop(index=many.data.profiles[(many.data.profiles.station != "s3") & (many.data.profiles.depth > 40)].index, inplace=True)
+    found = many.ctd_profiles(group_by="station")
+    assert found["max_depth_m"] == 55 and {row["station"]: row["max_depth_m"] for row in found["groups"]}["O s3"] == 55 and found["groups"][0]["max_depth_m"] == 40
+    assert [row["year"] for row in many.ctd_profiles(group_by="year")["groups"]] == [2024]
+
+
 def test_days_outside_the_satellite_series_are_not_missing_days(places):
     days = pd.date_range("2023-12-01", "2023-12-31")
     pd.DataFrame({"area": "Mutsu Bay", "lat": 41.0, "lon": 141.0, "day": days, "sst_c": [None if d.day == 5 else 8.0 for d in days]}).to_parquet(places.data.root / "area_sst.parquet")
