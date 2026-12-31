@@ -359,16 +359,16 @@ def _current(session, row):
     if (before := json.loads(row.report_json).get("rules", 0)) != RULES:
         contents = _contents(session, row)
         _recheck(session, row, contents)
-        if before < 9:
-            _forget_moved(session, row, contents)
+        if before < 12:
+            _forget_moved(session, row, contents, before)
 
 
-def _forget_moved(session, row, contents):
+def _forget_moved(session, row, contents, before):
     """Leave out the satellite temperatures of samples that are now read as taken on another day. They can be looked up again."""
     details = json.loads(row.details_json)
     if not (looked_up := details.get(SATELLITE)):
         return
-    known, moved = json.loads(contents.get(SATELLITE, b"{}")), satellite.moved(contents, details.get("time_zone"))
+    known, moved = json.loads(contents.get(SATELLITE, b"{}")), satellite.moved(contents, details.get("time_zone"), before)
     kept = {i: value for i, value in known.items() if i not in moved}
     if len(kept) == len(known):
         return

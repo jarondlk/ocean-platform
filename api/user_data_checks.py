@@ -17,7 +17,7 @@ from api.user_data_excel import ERRORS as EXCEL_ERRORS
 from api.user_data_layouts import (CHOICES, CONTROL_NAME, FALSE, MAX_TEXT, MEASUREMENTS, NINES, NO_READING, NO_VALUE, REQUIRED, TRUE, number as _number, read_detections,
                                    read_profiles, read_samples, reading)
 
-RULES = 11  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, rows without a depth, 10: "1_5" is no number, and more names of a logger's site, 11: columns that are no species, Sea-Bird's names, lines of units, depths just above the surface, days in the offset of the times, and clearer remarks on loggers
+RULES = 12  # raise it when the same files would now give another report, so that saved ones are checked again; 4: Excel files are read, 5: people choose columns, 6: and sheets, 7: and a station or cast made from other columns, 8: a time beside a date at 00:00, results that fit two species, and 9999, 9: times that can't be read, long lists of species, rows without a depth, 10: "1_5" is no number, and more names of a logger's site, 11: columns that are no species, Sea-Bird's names, lines of units, depths just above the surface, days in the offset of the times, and clearer remarks on loggers, 12: species beside their genus, more lineages, rows marked absent, repeated names, and AM and PM beside a date
 EXAMPLES = 5
 MAX_SAME = 20  # different columns listed for one kind of problem; the rest are counted together
 LEVELS = ("error", "warning", "note")

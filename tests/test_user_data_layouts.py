@@ -55,6 +55,62 @@ def test_detections_can_be_added_before_the_samples(folder):
     assert codes(report, "error") == {"missing_file"} and report["summary"]["reads"] == 2847
 
 
+@pytest.mark.parametrize("genus, species, name", [
+    ("Sebastes", "sp.", "Sebastes"), ("Sebastes", "spp.", "Sebastes"), ("Sebastes", "sp", "Sebastes sp"), ("Sebastes", "sp. 1", "Sebastes sp. 1"), ("Sebastes", "cf. inermis", "Sebastes cf. inermis"),
+    ("Sebastes", "S. inermis", "Sebastes inermis"), ("Sebastes", "S. cf. inermis", "Sebastes cf. inermis"), ("Sebastes", "Inermis", "Sebastes inermis"), ("Sebastes", "inermis/ventricosus", "Sebastes inermis/ventricosus"),
+    ("Sebastes", "uncultured Sebastes", "Sebastes"), ("g__Sebastes", "s__inermis", "Sebastes inermis"), ("メバル属", "sp.", "メバル属"),
+    # These say enough themselves, or don't belong to the genus.
+    ("Sebastes", "Sebastes sp. 1", "Sebastes sp. 1"), ("Sebastes", "Sebastes inermis", "Sebastes inermis"), ("Chelon", "Liza haematocheila", "Liza haematocheila"), ("Sebastes", "T. niphobles", "T. niphobles"),
+    ("Sebastes", "メバル", "メバル"), ("unidentified Sebastidae", "unidentified Sebastidae", "unidentified Sebastidae"), ("", "sp.", "Fishidae"), ("NA", "Sebastes inermis", "Sebastes inermis"), ("Sebastes", "", "Sebastes")])
+def test_a_species_beside_its_genus(genus, species, name):
+    assert run(f"sample_id,family,genus,species,reads\nA1,Fishidae,{genus},{species},5\n".encode())["names"] == [[name, 1]]
+    assert run(f"family,genus,species,A1,A2\nFishidae,{genus},{species},5,0\n".encode())["names"] == [[name, 1]]
+
+
+def test_two_genera_without_a_species_stay_apart():
+    assert run(b"sample_id,genus,species,reads\nA1,Sebastes,sp.,5\nA1,Takifugu,sp.,6\n")["names"] == [["Sebastes", 1], ["Takifugu", 1]]
+    assert run(b"sample_id,genus,taxon,reads\nA1,Mugil,Mugilidae,5\nA1,Mugil,Mullet,5\n")["names"] == [["Mugilidae", 1], ["Mullet", 1]]
+
+
+@pytest.mark.parametrize("header", ["genus,specificEpithet", "属,種小名"])
+def test_an_epithet_in_a_column_of_its_own(header):
+    report = run(f"sample_id,{header},reads\nA1,Sebastes,inermis,5\nA2,Sebastes,,6\n".encode())
+    assert report["names"] == [["Sebastes", 1], ["Sebastes inermis", 1]] and "ignored_column" not in codes(report)
+    named = run(f"sample_id,scientificName,{header},reads\nA1,Mugil cephalus cephalus,Mugil,cephalus,5\nA2,Mugil,Mugil,cephalus,5\n".encode())
+    assert named["names"] == [["Mugil cephalus", 1], ["Mugil cephalus cephalus", 1]]
+
+
+@pytest.mark.parametrize("lineage, name", [
+    ("D_0__Eukaryota;D_4__Mugilidae;D_5__Mugil;D_6__Mugil cephalus", "Mugil cephalus"), ("D_0__Eukaryota;D_5__Mugil;D_6__uncultured fish", "Mugil"), ("k__Eukaryota|g__Mugil|s__Mugil_cephalus", "Mugil cephalus"),
+    ("k__Eukaryota,g__Mugil,s__cephalus", "Mugil cephalus"), ("Eukaryota,Chordata,Mugilidae,Mugil,Mugil cephalus", "Mugil cephalus"), ("Eukaryota|Chordata|Mugilidae|Mugil|Mugil_cephalus", "Mugil cephalus"),
+    ("f__Mugilidae;g__Mugil;s__sp.", "Mugil"), ("f__Mugilidae;g__Mugil;s__", "Mugil"), ("f__Mugilidae;g__;s__", "Mugilidae"), ("f__Mugilidae|g__Mugil|s__", "Mugil"), ("f__Mugilidae;g__;s__sp.", "Mugilidae"),
+    # No lineages: an author, and a list of names.
+    ("Mugil cephalus Linnaeus, 1758", "Mugil cephalus Linnaeus, 1758"), ("Mugil cephalus|AB123|99.1", "Mugil cephalus|AB123|99.1"), ("Mugil, Chelon, Liza, Sebastes inermis", "Mugil, Chelon, Liza, Sebastes inermis")])
+def test_the_ways_a_lineage_is_written(lineage, name):
+    assert run(f'sample_id,taxonomy,reads\nA1,"{lineage}",5\n'.encode())["names"] == [[name, 1]]
+
+
+def test_rows_marked_absent_are_no_detections():
+    report = run(b"eventID,scientificName,organismQuantity,occurrenceStatus\nA1,Mugil cephalus,5,present\nA2,Mugil cephalus,9,absent\nA2,Sebastes inermis,,Absent\n")
+    assert report["ok"] and report["names"] == [["Mugil cephalus", 1]] and report["summary"]["reads"] == 5
+    assert "absent_rows" in codes(report, "note")
+
+
+def test_names_numbered_because_they_repeat_are_one_species():
+    wide = run(b"species,A1,A2\nMugil cephalus,3,0\nMugil cephalus.1,2,4\nSebastes sp,1,0\nSebastes sp.1,1,0\n")
+    assert wide["names"] == [["Mugil cephalus", 2], ["Sebastes sp", 1], ["Sebastes sp.1", 1]] and wide["summary"]["reads"] == 11 and "combined_rows" in codes(wide, "note")
+    matrix = run(b"sample_id,Mugil.cephalus,Mugil.cephalus.1,Takifugu.1\nA1,3,2,1\nA2,0,4,0\n")
+    assert matrix["ok"] and matrix["names"] == [["Mugil cephalus", 2], ["Takifugu.1", 1]] and matrix["summary"]["reads"] == 10
+
+
+@pytest.mark.parametrize("kind, file", [("ctd", "profiles"), ("logger", "temperatures")])
+def test_lines_an_instrument_writes_above_or_below_the_column_names(kind, file):
+    block = b"[Head]\n" + b"".join(b"Key%d=1\n" % n for n in range(8)) + b"[Item]\nstation,time,temperature_c\nS1,2024-06-01 10:00,18\n"
+    assert "header_block" in codes(check(kind, {file: block}, "UTC"), "error")
+    units = b"site,time,temperature_c\n(none),(none),(deg C)\nS1,2024-06-01 10:00,18\n"
+    assert ("unit_row" in codes(check(kind, {file: units}, "UTC"), "error")) == (kind == "logger")
+
+
 def test_mistakes_are_explained_not_guessed():
     report = check("edna", files("8-mistakes"), "Asia/Tokyo")
     found = {p["code"]: p for p in report["problems"]}

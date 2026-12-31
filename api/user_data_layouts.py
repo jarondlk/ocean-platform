@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 from functools import lru_cache
 import io
-from itertools import chain
+from itertools import chain, islice
 import math
 import re
 import unicodedata
@@ -52,6 +52,8 @@ NAMES = {
                   "taxa", "種名", "種", "和名"),
         "reads": ("reads", "readcount", "nreads", "numberofreads", "organismquantity", "リード数"),
         "quantity_type": ("organismquantitytype",),
+        "status": ("occurrencestatus",),
+        "epithet": ("specificepithet", "speciesepithet", "epithet", "種小名"),
         # What tells two rows of one species in one sample apart: a sequence variant, or else a record's own id.
         "variant": ("asvid", "asv", "otuid", "otu", "zotuid", "zotu", "motuid", "motu", "featureid", "sequenceid", "seqid", "haplotypeid", "haplotype",
                     "dnasequence", "sequence", "配列id", "配列番号", "塩基配列", "配列", "occurrenceid"),
@@ -59,7 +61,8 @@ NAMES = {
     },
 }
 RANKS = ("genus", "family", "order", "class")  # most exact first
-INTERNAL = {"time", "clock", "quantity_type", "variant", *RANKS}
+INTERNAL = {"time", "clock", "quantity_type", "status", "epithet", "variant", *RANKS}
+SPECIES = {"species", "speciesname", "種名", "種"}  # names of a column that holds species only, beside the genus
 CHOICES = "columns"  # beside a dataset's files: {file: {template column: the person's own column name, or "" for none}}
 SHEET = "sheet"  # beside those template columns: the name of the Excel sheet to read, where a file has several
 # What a person can choose for a CTD table that lacks one of these columns, in place of a column's name. Offered, never done unasked.
@@ -96,7 +99,7 @@ CONTROL_TYPE = re.compile(CONTROL_NAME.pattern + r"|(?<![a-z])(?:fnc|enc|pnc|moc
 TYPE_COLUMNS = {"sampletype", "試料区分", "試料種別"}
 UNNAMED = {"", "na", "n/a", "nan", "null", "none", "-", "unassigned", "unclassified", "unidentified", "unknown", "nohit", "不明", "未同定"}
 _UNIT = re.compile(r"\((?:°|°?c|degc|n|e|psu|‰|ppt|度|reads?)\)$")
-_PREFIX = re.compile(r"^[a-z]{1,2}__")
+_PREFIX = re.compile(r"^(?:[a-z]{1,2}|D_\d{1,2})__")  # "s__", and "D_6__" of SILVA
 _BINOMIAL = re.compile(r"[A-Z][a-z]+ (?!(?:sedis|spp?|group|complex|clade|cluster|fish|fishes|species)$)[a-z-]+")
 _DOTTED = re.compile(r"[A-Z][a-z]+(?:\.[a-z]+)+\.?")
 
@@ -282,6 +285,16 @@ def _open(content: bytes, file: str, report, choices=None):
                 continue
             if titles:
                 report.add("title_row", file, level="note", row=titles[0][0])
+            if sum(bool(cell.strip()) for cell in cells) == 1:  # after five titles: no table starts here, but one may below
+                after = list(islice(rows, 200))
+                if any(sum(bool(cell.strip()) for cell in more) > 1 for _, more in after):
+                    report.add("header_block", file, row=line)
+                rows = chain(after, rows)
+            elif file == "temperatures" and (below := next(rows, None)):
+                units = [cell.strip() for cell in below[1] if cell.strip()]
+                if len(units) > 1 and all(re.fullmatch(r"\([^()]{1,40}\)|\[[^\[\]]{1,40}\]", cell) for cell in units):
+                    report.add("unit_row", file, row=below[0])
+                rows = chain([below], rows)
             header = [cell.strip() for cell in cells]
             while header and not header[-1]:
                 header.pop()
@@ -328,6 +341,16 @@ def _offer(header, columns, file, report):
 
 _MIDNIGHT = re.compile(r"(?<=\d)[T ]\s*0?0:00(?::00(?:\.0*)?)?$")
 _CLOCK = re.compile(r"(\d{1,2})[:時](\d{1,2})?")
+_HALF_DAY = re.compile(r"(?:(?P<ja>午前|午後)\s*)?(?P<hour>\d{1,2})(?:[:時]\s*(?:(?P<minute>\d{1,2})(?:(?::|分\s*)(?:(?P<second>\d{1,2})秒?)?)?)?)?(?:\s*(?P<en>[AP])\.?M\.?)?", re.I)
+
+
+def _24_hours(time: str) -> str:
+    """"5:30 PM" or "午後5時30分" as "17:30:00". Any other text stays as it is."""
+    found = _HALF_DAY.fullmatch(time)
+    if not found or bool(found["ja"]) == bool(found["en"]) or int(found["hour"]) > 12:
+        return time
+    late = found["ja"] == "午後" or (found["en"] or "").upper() == "P"
+    return f"{int(found['hour']) % 12 + 12 * late:02d}:{int(found['minute'] or 0):02d}:{int(found['second'] or 0):02d}"
 
 
 def _together(day, time):
@@ -344,7 +367,8 @@ def _add_times(table, field, file, report):
     """Put the time of day from its own column behind the date.
 
     Excel and pandas write 00:00 behind a date without a time: it gives way to the time beside it, and where every row has it, it says nothing.
-    A time that can't be read is pointed out, and the date is used alone. `as_written` keeps a date whose 00:00 was left out.
+    A time that can't be read is pointed out, and the date is used alone. `as_written` keeps a date whose 00:00 was left out, and
+    `day_only` one whose time wasn't read before rules 12.
     """
     days = [record[field] for _, record in table if record[field]]
     every, alone, read = all(map(_MIDNIGHT.search, days)), 0, {}
@@ -356,6 +380,8 @@ def _add_times(table, field, file, report):
             record["as_written"] = day
             day = _MIDNIGHT.sub("", day)
             alone += not time
+        if (clock := _24_hours(time)) != time:
+            time, record["day_only"] = clock, day
         if time and day:
             other = _CLOCK.search(day)
             if not other and not re.search(r"\d[T ]\s*\d", day):
@@ -470,15 +496,35 @@ def read_samples(content: bytes, report, choices=None):
     return table
 
 
-def _lineage(text: str) -> str:
+def _starts_with(text: str, genus: str) -> bool:
+    return text[:len(genus)].casefold() == genus.casefold() and not text[len(genus):len(genus) + 1].isalnum()
+
+
+_WORDS = re.compile(r"[A-Za-z][A-Za-z ._-]*")
+
+
+def _ranks(text: str) -> list[str] | None:
+    """The parts of a lineage, or None when the text is none. "|" and "," count only where every part is marked with its rank, or four or more end in a genus and its species."""
+    if ";" in text:
+        return text.split(";")
+    for mark in "|,":
+        parts = [part.strip() for part in text.split(mark)]
+        if len(parts) > 1 and all(map(_PREFIX.match, parts)):
+            return parts
+        if len(parts) > 3 and all(_WORDS.fullmatch(part) for part in parts) and not any(" " in part or "_" in part for part in parts[:-1]) and parts[-1] != parts[-2] and _starts_with(parts[-1], parts[-2]):
+            return parts
+    return [text] if _PREFIX.match(text) else None
+
+
+def _lineage(parts: list[str]) -> str:
     """The most exact name in "d__Eukaryota; ...; g__Mugil; s__Mugil_cephalus" or the same without prefixes.
 
     Two species at the end are no lineage but a result that fits both, and stay together.
     """
-    parts = [_PREFIX.sub("", part.strip()).replace("_", " ").strip() for part in text.split(";")]
-    parts = [part for part in parts if not _is_unnamed(part)]
-    if not parts:
+    named = [(name, bool(re.match(r"(?:s|D_6)__", part.strip()))) for part in parts if not _is_unnamed(name := _PREFIX.sub("", part.strip()).replace("_", " ").strip())]
+    if not named:
         return ""
+    parts, is_species = [name for name, _ in named], named[-1][1]
     species = []
     while parts and (_BINOMIAL.fullmatch(parts[-1]) or species and parts[-1] == "…"):
         species.append(parts.pop())
@@ -486,7 +532,7 @@ def _lineage(text: str) -> str:
     if len(set(species)) > 1:
         return _shortened(list(dict.fromkeys(species)))
     parts += species[:1]
-    return f"{parts[-2]} {parts[-1]}" if len(parts) > 1 and _is_epithet(parts[-1]) else parts[-1]
+    return _beside(parts[-2], parts[-1], is_species) if len(parts) > 1 else parts[-1]
 
 
 def _shortened(names: list[str]) -> str:
@@ -507,16 +553,51 @@ def _is_epithet(text: str) -> bool:
     return bool(re.fullmatch(r"[a-z][a-z-]+", text))
 
 
-def taxon_name(record) -> str:
-    """The most exact name a row gives, or "" when it names nothing."""
-    text = record.get("taxon", "")
-    if ";" in text or _PREFIX.match(text):
-        text = _lineage(text)
-    if _is_epithet(text) and not _is_unnamed(text) and not _is_unnamed(record.get("genus", "")):
-        return f"{record['genus']} {text}"
-    if not _is_unnamed(text):
+_NO_SPECIES = re.compile(r"spp?\.|(?:uncultured|unidentified|unclassified|unknown|environmental)\b.*", re.I)  # the genus is all that is known
+_UNSETTLED = re.compile(r"(?i:spp?|n\.? ?sp|ssp|cf|aff|nr)\b.*|[a-z][a-z-]+(?:(?: ?/ ?| [x×] )[a-z][a-z-]+)+")  # "sp. 1", "cf. inermis", "inermis/ventricosus"
+_GROUP = re.compile(r".*(?:idae|inae|formes)")
+
+
+def _beside(genus: str, text: str, is_species: bool) -> str:
+    """The name that a species cell gives together with its genus. `is_species`: the cell can hold nothing but a species, so "Japonicus" is one too."""
+    if re.search(r"\s", genus):  # "unidentified Sebastidae"
+        return f"{genus} {text}" if _is_epithet(text) else text
+    if _starts_with(text, genus):
         return text
-    return next((record[rank] for rank in RANKS if not _is_unnamed(record.get(rank, ""))), "")
+    if (short := re.fullmatch(r"([A-Z][a-z]{0,2})\.[ _]?([a-z].*)", text)) and genus.casefold().startswith(short[1].casefold()):
+        text = short[2]
+    if _NO_SPECIES.fullmatch(text):
+        return genus
+    if _is_epithet(text) or _UNSETTLED.fullmatch(text):
+        return f"{genus} {text}"
+    if is_species and re.fullmatch(r"[A-Z][a-z-]{2,}", text) and not _GROUP.fullmatch(text):
+        return f"{genus} {text.lower()}"
+    return text
+
+
+def taxon_name(record, is_species=False) -> str:
+    """The most exact name a row gives, or "" when it names nothing. `is_species`: as for `_beside`."""
+    text, ranks = record.get("taxon", ""), [_PREFIX.sub("", record.get(rank, "")) for rank in RANKS]
+    if parts := _ranks(text):
+        text, is_species = _lineage(parts), False
+    genus = "" if _is_unnamed(ranks[0]) else ranks[0]
+    highest = next((name for name in ranks if not _is_unnamed(name)), "")
+    epithet = _PREFIX.sub("", record.get("epithet", ""))
+    if genus and not _is_unnamed(epithet) and (_is_unnamed(text) or text.casefold() == genus.casefold()):
+        text, is_species = epithet, True
+    if _is_unnamed(text) or highest and not genus and _NO_SPECIES.fullmatch(text):
+        return highest
+    return _beside(genus, text, is_species) if genus else text
+
+
+def _holds_species(header, columns) -> bool:
+    return "taxon" in columns and _plain(header[columns["taxon"]]) in SPECIES
+
+
+def _repeat_of(name: str, names) -> str | None:
+    """"Mugil cephalus" for the "Mugil cephalus.1" that R and pandas make of a repeated name, where both are there. "sp.1" may be another species."""
+    found = re.fullmatch(r"(.+)\.\d{1,3}", name[:MAX_TEXT])
+    return found[1] if found and found[1] in names and not re.search(r"(?:^|[ ._])(?:spp?|cf|aff|nr)\.?$", found[1], re.I) else None
 
 
 def _amounts(cells, positions):
@@ -536,7 +617,7 @@ def _wide(header, rows, columns, known, report):
     picked = [at for at in free if known is None or header[at] in known]
     others = [at for at in free if at not in picked]
     numeric, text = set(), set()  # what the columns that match no sample hold
-    found, bad, combined, variants, count = {}, [], set(), set(), 0
+    found, bad, combined, variants, count, seen, is_species = {}, [], set(), set(), 0, set(), _holds_species(header, columns)
     for line, cells in rows:
         count += 1
         if count > MAX_ROWS or len(found) + len(bad) > MAX_ROWS:
@@ -553,10 +634,11 @@ def _wide(header, rows, columns, known, report):
                 break
             if value := cells[at].strip():
                 (numeric if number(value) is not None else text).add(at)
-        name = taxon_name(record)
+        name = taxon_name(record, is_species)
         if not name:
             report.add("unnamed_rows", file, level="warning", row=line)
             continue
+        seen.add(name)
         if variant := record.get("variant", "").casefold():
             if (variant, name) in variants:
                 report.add("duplicate_detection", file, row=line, value=name)
@@ -573,6 +655,11 @@ def _wide(header, rows, columns, known, report):
                 found[key][1] += int(amount)
             else:
                 found[key] = [line, int(amount)]
+    for (at, name), (line, amount) in list(found.items()):
+        if first := _repeat_of(name, seen):
+            del found[at, name]
+            found.setdefault((at, first), [line, 0])[1] += amount
+            combined.add(first)
     if known is None:
         # Without the samples file, a column of text can't be told from a sample until it is added.
         wordy = {at for at, *_ in bad} - {at for at, _ in found}
@@ -660,7 +747,12 @@ def _matrix(header, rows, at_sample, report, choices=None):
     names = {at: taxon_name({"taxon": header[at].replace(".", " ").strip() if _DOTTED.fullmatch(header[at]) else header[at]}) for at in holds}
     for _ in [at for at in holds if not names[at]]:
         report.add("unnamed_rows", file, level="warning")
-    return [(line, {"sample_id": sample, "taxon": names[at], "reads": value}) for line, sample, at, value in cells_of if names.get(at)], covered
+    position = {header[at]: at for at in holds}
+    again = {at: position[first] for at in holds if (first := _repeat_of(header[at], position))}
+    names |= {at: names[first] for at, first in again.items()}
+    several = {*again, *again.values()}
+    table = [(line, {"sample_id": sample, "taxon": names[at], "reads": value, "variant": header[at] if at in several else ""}) for line, sample, at, value in cells_of if names.get(at)]
+    return _add_variants(table, report), covered
 
 
 def _add_variants(table, report):
@@ -729,7 +821,7 @@ def read_detections(content: bytes, known, report, choices=None):
             report.add("missing_column", file, column=name)
         if len(header) <= MAX_COLUMNS:
             _explain(header, columns, file, report)
-        table, count = [], 0
+        table, count, is_species = [], 0, _holds_species(header, columns)
         for line, record in _records(rows, header, columns, file, report):
             count += 1
             if missing or not good:
@@ -738,7 +830,10 @@ def read_detections(content: bytes, known, report, choices=None):
             if kind and "read" not in kind.casefold():
                 report.add("not_reads", file, row=line, value=kind)
             written = record["taxon"] if "taxon" in columns else ""
-            record["taxon"] = taxon_name(record)
+            record["taxon"] = taxon_name(record, is_species)
+            if record.pop("status", "").casefold() == "absent":
+                record["reads"] = "0"
+                report.add("absent_rows", file, level="note", row=line)
             # An empty cell in the only column that names the fish is a mistake; "Unassigned" is an answer.
             if not record["taxon"] and (written or any(rank in columns for rank in RANKS)):
                 report.add("unnamed_rows", file, level="warning", row=line)

@@ -54,7 +54,7 @@ def test_the_time_of_a_cast_is_kept():
     assert found(check("ctd", {"profiles": table}), "needs_time_zone")
 
 
-@pytest.mark.parametrize("time", ["14:30 JST", "2:30 PM", "午後2:30", "約14:30", "14時", "24:00", "9:5", "1430", "0.604", "14:30-15:10", "2024-05-31 14:30:00"])
+@pytest.mark.parametrize("time", ["14:30 JST", "13:30 PM", "午前2:30 PM", "約14:30", "14時", "24:00", "9:5", "1430", "0.604", "14:30-15:10", "2024-05-31 14:30:00"])
 def test_a_time_that_cannot_be_read_leaves_the_date(time):
     for day in ("2024-06-01 00:00:00", "2024-06-01"):
         report = samples(f"A1,Bay,{day},{time}", f"A2,Bay,{day},14:30", extra=",time")
@@ -63,7 +63,7 @@ def test_a_time_that_cannot_be_read_leaves_the_date(time):
     assert found(samples(f"A1,Bay,2024-06-31,{time}", extra=",time"), "bad_date")
 
 
-@pytest.mark.parametrize("time", ["14：30", "1900-01-01 14:30:00", "1899-12-30T14:30", "2024-06-01 14:30:00", "14時30分", "14:30:00+09:00"])
+@pytest.mark.parametrize("time", ["14：30", "1900-01-01 14:30:00", "1899-12-30T14:30", "2024-06-01 14:30:00", "14時30分", "14:30:00+09:00", "2:30 PM", "2:30:00 p.m.", "午後2:30", "午後 2時30分"])
 def test_the_ways_a_time_is_written(time):
     table = f"sample_id,site,date,time\nA1,Bay,2024-06-01 00:00:00,{time}\n".encode()
     report = check("edna", {"samples": table, "detections": b"sample_id,taxon,reads\nA1,Mugil cephalus,5\n"}, "Asia/Tokyo")
@@ -252,3 +252,12 @@ def test_temperatures_of_another_day_are_left_out(client, named, monkeypatch):  
     again = post(http, "satellite", {"id": dataset, "on": True}).json()["dataset"]
     page = post(http, "site", {"id": dataset, "key": again["sites"][0]["key"]}).json()
     assert again["satellite"]["done"] == 2 and [each["sst_c"] for each in page["temperature"]] == [0.5, 2.5]
+
+
+@pytest.mark.parametrize("time, first", [("5:30 AM", "2024-05-31"), ("12:15 AM", "2024-05-31"), ("午前5時30分", "2024-05-31"), ("9:30 AM", "2024-06-01"), ("12:15 PM", "2024-06-01"), ("午後9:30", "2024-06-01")])
+def test_morning_and_afternoon_beside_a_date(time, first):
+    report = samples(f"A1,Bay,2024-06-01,{time}", extra=",time")
+    assert not found(report, "time_unread") and report["summary"]["first"] == first
+    files = {"samples": f"sample_id,site,date,time\nA1,Bay,2024-06-01,{time}\n".encode(), "detections": b"sample_id,taxon,reads\nA1,Mugil cephalus,5\n"}
+    # Its satellite temperature was looked up for the date alone before rules 12.
+    assert satellite.moved(files, "Asia/Tokyo", 11) == ({"A1"} if first != "2024-06-01" else set())
