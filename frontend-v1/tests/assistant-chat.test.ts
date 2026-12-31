@@ -102,6 +102,13 @@ test("a reply cut off before its end says so, even when part of it had arrived",
   assert.equal(chat.endReply(done, "en"), done);
 });
 
+test("an answer the model could not finish says so, in saved copies too, and a whole one stays as it is", () => {
+  assert.equal(chat.finished("Whole.", false, "en"), "Whole.");
+  for (const [locale, said] of [["en", "This answer was cut off before its end."], ["ja", "この回答は途中で切れています。"]]) {
+    assert.ok(chat.finished("Found in 17 of", true, locale).startsWith(`Found in 17 of\n\n*${said}`)); assert.ok(chat.finished("", true, locale).startsWith(`*${said}`));
+  }
+});
+
 test("what went wrong with a reply is written once", () => {
   const show = (message: object) => renderToStaticMarkup(React.createElement(chat.ReplyText, { message, locale: "en", waiting: "Wait" }));
   assert.equal(show({ role: "assistant", text: "Stopped.", status: "error" }).split("Stopped.").length, 2);
@@ -146,6 +153,7 @@ test("home offers the chat, the catalogue, example questions and the data figure
     const out = renderToStaticMarkup(React.createElement(home.HomeView, { locale, onAsk() {}, onBrowse() {}, canAsk: true, canBrowse: true }));
     assert.match(out, locale === "en" ? /Ask a question.*Browse the data/s : /質問する.*データを見る/s);
     assert.match(out, /3,155.*216.*2017–2023.*534/s);
+    assert.match(out, locale === "en" ? /177 count twice.*positions; 316 named sites/s : /177試料は2件と計上.*地点名は316/s);
     for (const example of chat.EXAMPLES) assert.ok(out.includes(example[locale === "en" ? 0 : 1].replace(/'/g, "&#x27;")));
   }
   const off = renderToStaticMarkup(React.createElement(home.HomeView, { locale: "en", onAsk() {}, onBrowse() {}, canAsk: false, canBrowse: false }));

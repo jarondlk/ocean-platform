@@ -44,6 +44,7 @@
 .runtime-account-details dt { color: var(--muted); font-size: 12px; }
 .runtime-account-details dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .runtime-destination { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.runtime-destination[hidden] { display: none; }
 .runtime-destination > .runtime-state { flex: 1; }
 .runtime-tool-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 34px 40px; gap: 20px; }
 .runtime-tool-groups article { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 9px; justify-items: start; }

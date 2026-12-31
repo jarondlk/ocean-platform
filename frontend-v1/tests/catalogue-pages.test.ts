@@ -74,7 +74,7 @@ const mine = { "/my-data/sites": { sites: [{ dataset: MINE, dataset_name: "My su
 
 test("the list of eDNA sites can be searched, and a site is opened from it", async () => {
   const { page, place, japanese } = await visit("?view=catalogue&sites=1", edna);
-  assert.match(page.html(), /30 samples at 2 sites, 5 Jan 2023 – 1 Jun 2023/);
+  assert.match(page.html(), /30 samples at 2 named sites, 5 Jan 2023 – 1 Jun 2023.*177 samples were sequenced twice and count twice.*centres of cells of about 9 × 11 km/s);
   assert.deepEqual(page.rows(), [["Bay", "20", "2", "5 Jan 2023 – 1 Mar 2023", "P1"], ["Cape", "4", "1", "1 Jun 2023", "P1"]]);
   assert.deepEqual(maps.at(-1).layers.sites.map((s: any) => s.key), ["Bay"]); // Cape has no coordinates
   assert.doesNotMatch(page.html(), /my sites/i);
@@ -88,7 +88,7 @@ test("one's own sites appear only when switched on, apart from OCEAN's", async (
   const { page } = await visit("?view=catalogue&sites=1", edna, { mine });
   assert.doesNotMatch(page.html(), /My pier/);
   await page.change("Also show my sites", true);
-  assert.deepEqual(page.rows(0), [["My pier", "5", "My survey"]]); assert.equal(page.rows(1).length, 2); assert.match(page.html(), /They aren't in OCEAN's totals/); assert.match(page.html(), /30 samples at 2 sites/);
+  assert.deepEqual(page.rows(0), [["My pier", "5", "My survey"]]); assert.equal(page.rows(1).length, 2); assert.match(page.html(), /They aren't in OCEAN's totals/); assert.match(page.html(), /30 samples at 2 named sites/);
   assert.deepEqual(maps.at(-1).layers.places.map((p: any) => [p.key, p.own]), [[OWN, true]]); assert.equal(localStorage.getItem("ocean:show-my-data"), "1");
   const { page: failed } = await visit("?view=catalogue&sites=1", edna, { mine: { "/my-data/sites": 503 }, shown: true });
   assert.match(failed.html(), /Your own data couldn't be loaded/); assert.equal(failed.rows().length, 2);
