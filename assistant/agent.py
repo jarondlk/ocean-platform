@@ -114,6 +114,12 @@ OWN_UNAVAILABLE = """
 
 If the person asks about data they added themselves, say that their own data can't be read right now and to try again later."""
 
+# Added for the last call once a question has used all its lookups.
+NO_LOOKUPS_LEFT = """
+
+No lookups are left for this question. Write the answer now from the results above. If they don't cover all of it, give what they do show, say plainly what is missing, and suggest asking about that on its own."""
+UNFINISHED = {"en": "I could not finish this answer. Please try a narrower question.", "ja": "この回答を完成できませんでした。質問の範囲を絞って、もう一度お試しください。"}
+
 
 def own_system(own) -> str:
     """What the model is told about the person's own data: only about the kinds they switched on."""
@@ -186,13 +192,14 @@ class Assistant:
         started, contents = time.perf_counter(), [*history, types.Content(role="user", parts=[types.Part(text=message)])]
         calls_made, model_calls, usage, answer = [], 0, {"input_tokens": 0, "output_tokens": 0}, []
         figures, overview = [], []
-        asking = config
+        asking, last = config, False
         while True:
-            parts, calls, text, last_usage, first = [], [], [], None, model_calls == 0
+            parts, calls, text, last_usage, first, stopped = [], [], [], None, model_calls == 0, None
             for chunk in self.client.models.generate_content_stream(model=self.model, contents=contents, config=asking):
                 if chunk.usage_metadata:
                     last_usage = chunk.usage_metadata
                 for candidate in chunk.candidates or []:
+                    stopped = getattr(candidate, "finish_reason", None) or stopped
                     for part in (candidate.content.parts if candidate.content else None) or []:
                         parts.append(part)
                         if part.function_call:
@@ -214,10 +221,10 @@ class Assistant:
                     continue
                 yield {"type": "text", "delta": "".join(text)}
             contents.append(types.Content(role="model", parts=parts))
-            if not calls or len(calls_made) >= MAX_TOOL_CALLS:
+            if not calls or last:
                 answer = "".join(text).strip()
                 if not answer:
-                    answer = "I could not finish this answer. Please try a narrower question."
+                    answer = UNFINISHED["ja" if re.search(r"[぀-ヿ一-鿿]|Answer in Japanese", message) else "en"]
                     yield {"type": "text", "delta": answer}
                 break
             results = []
@@ -243,10 +250,15 @@ class Assistant:
                                    "sources": result.get("sources", []) if isinstance(result, dict) else []})
                 results.append(types.Part.from_function_response(name=call.name, response={"result": text_result}))
             contents.append(types.Content(role="user", parts=results))
+            if len(calls_made) >= MAX_TOOL_CALLS:
+                last, asking = True, config.model_copy(update={
+                    "system_instruction": config.system_instruction + NO_LOOKUPS_LEFT,
+                    "tool_config": types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
         sources = list({(s.get("id"), s["name"]): s for c in calls_made for s in c.pop("sources")}.values())
         if all(c["name"] == "my_datasets" for c in calls_made):
             figures = overview
         yield {"type": "done", "answer": answer, "tool_calls": calls_made, "sources": sources, "figures": charts.keep(figures),
+               **({"incomplete": True} if stopped not in (None, types.FinishReason.STOP) else {}),  # cut off by a limit or by the provider
                "model_calls": model_calls, "seconds": round(time.perf_counter() - started, 2), "usage": usage}
 
     def reply(self, history: list[types.Content], message: str) -> tuple[Turn, list[types.Content]]:
