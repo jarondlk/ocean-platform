@@ -69,6 +69,7 @@ UNKNOWN_NAME = ("OCEAN's eDNA data has no taxon named '{}'. Its names are scient
 INSIDE = "samples_with_taxon counts every detection inside this group, also those named to a species or genus in it."
 NOT_FURTHER = ("samples_where_not_identified_further counts only samples with a detection named exactly this, as the species pages and top_taxa do. "
                "A sample can be in both numbers.")
+ONLY_TO_GENUS = "Most detections here are named only to the genus and may be this species too. Give both numbers in the first sentence. samples_with_genus counts the whole genus, this species included: never add the two."
 EXACT_NAMES = "Each name counts only detections named exactly this. A genus or family asked for by name also counts the species in it, so its number can be higher."
 
 
@@ -340,6 +341,17 @@ class Tools:
         det = det[self._taxon_mask(det, taxon)]
         return frame.assign(detected=frame.sample_id.isin(det.sample_id)), det
 
+    def _only_to_genus(self, frame, taxon) -> dict:
+        """For a species that more samples have only as its genus: the samples of the whole genus."""
+        every = self.data.detections
+        genus = every.genus[(every["rank"] == "species") & self._named_mask(every, taxon)].fillna("")
+        if genus.empty or not genus.iloc[0]:
+            return {}
+        here = every[every.sample_id.isin(frame.sample_id)]
+        if here.sample_id[self._named_mask(here, genus.iloc[0])].nunique() <= frame.detected.sum():
+            return {}
+        return {"often_named_only_to_genus": {"genus": genus.iloc[0], "samples_with_genus": int(here.sample_id[self._taxon_mask(here, genus.iloc[0])].nunique()), "note": ONLY_TO_GENUS}}
+
     def _name_known(self, taxon) -> bool:
         """Whether any detection in OCEAN counts for this name, wherever and whenever it was."""
         return bool(self._taxon_mask(self.data.detections, taxon).any())
@@ -409,7 +421,7 @@ class Tools:
     def list_samples(self, place: str | None = None, date_from: str | None = None, date_to: str | None = None,
                      months: list[int] | None = None, years: list[int] | None = None,
                      include_controls: bool = False, limit: int = 20) -> dict:
-        """eDNA samples matching place and time filters, with SST, in-situ temperature and sampling device (bucket or bottle), and the number of samples by site and by device."""
+        """eDNA samples matching place and time filters, with SST, in-situ temperature and sampling device (bucket or bottle), the number of samples by site and by device, and the average of the recorded water temperatures."""
         frame, notes = self._select(place, date_from, date_to, months, years, include_controls)
         counts = self.data.detections.groupby("sample_id").taxon.nunique().rename("taxa_detected")
         frame = frame.merge(counts, left_on="sample_id", right_index=True, how="left").sort_values("collected_utc")
@@ -420,6 +432,8 @@ class Tools:
             cols, by_device = [*cols, "device"], {"samples_by_device": frame.device.fillna("").replace("", "not recorded").value_counts().to_dict()}
         limit = min(max(limit, 1), MAX_ROWS)
         result = {"notes": notes, "total": len(frame), "shown": min(len(frame), limit), **by_device}
+        if len(water := pd.to_numeric(frame.water_temp_c, errors="coerce").dropna()):
+            result["recorded_water_temp_c"] = {"samples": len(water), "mean": round(float(water.mean()), 2), "min": float(water.min()), "max": float(water.max())}
         # A map places a sample by its site: these are the ones it can't show.
         named = self._sites(frame).site
         if away := int((~named.isin(named[frame.lat.notna()])).sum()):
@@ -485,7 +499,7 @@ class Tools:
                 n = det[exact].sample_id.nunique()
                 result.update(samples_where_not_identified_further=int(n), frequency_where_not_identified_further=round(n / len(frame), 3),
                               counting=f"{INSIDE} {NOT_FURTHER}")
-            return result
+            return {**result, **self._only_to_genus(frame, taxon)}
         det = self.data.detections[self.data.detections.sample_id.isin(frame.sample_id)]
         if rank == "species":
             every = det.taxon.nunique()

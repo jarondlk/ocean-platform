@@ -378,7 +378,7 @@ class OwnTools:
     def my_samples(self, dataset: str | None = None, place: str | None = None, date_from: str | None = None,
                    date_to: str | None = None, months: list[int] | None = None, years: list[int] | None = None,
                    limit: int = 20) -> dict:
-        """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded, and satellite temperature if looked up."""
+        """The person's own water samples matching site (or named area) and time filters, with water temperature and salinity if recorded (and the average of the recorded water temperatures), and satellite temperature if looked up."""
         def work(d):
             result = self._notes(d.counts.list_samples(place, date_from, date_to, months, years, False, limit))
             taxa = d.counts.data.detections.groupby("sample_id").taxon.nunique()  # two spellings of one species count once

@@ -229,6 +229,14 @@ def test_species_can_be_ranked_alone(tmp_path):
     assert "species, genus" in tools.detection_frequency(rank="kind")["error"]
 
 
+def test_a_species_found_mostly_as_its_genus_says_so(tmp_path):
+    samples = [sample(f"s{i}", "Bise", "2020-06-03") for i in range(4)]
+    tools = of(tmp_path / "bream", samples, [det("s0", "Takifugu rubripes", genus="Takifugu"), det("s1", "Takifugu", "genus", "Takifugu"), det("s2", "Takifugu", "genus", "Takifugu")])
+    found = tools.detection_frequency("Takifugu rubripes")
+    assert found["samples_with_taxon"] == 1 and (found["often_named_only_to_genus"]["genus"], found["often_named_only_to_genus"]["samples_with_genus"]) == ("Takifugu", 3)
+    assert "often_named_only_to_genus" not in tools.detection_frequency("Takifugu")
+
+
 def test_whole_genera_and_families_are_ranked_with_what_is_in_them(puffers):
     family, = puffers.detection_frequency(rank="family")["top_taxa"]
     assert family["samples_with_taxon"] == puffers.detection_frequency(family["taxon"])["samples_with_taxon"] and family["rank"] == "family"

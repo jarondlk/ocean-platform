@@ -192,6 +192,10 @@ class Assistant:
                                          "tool_config": types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
 
     @staticmethod
+    def _refused(call):
+        return types.Part.from_function_response(name=call.name, response={"result": '{"error": "Not looked up: no lookups are left for this question. Write the answer now from what the others returned."}'})
+
+    @staticmethod
     def history(messages: list[dict]) -> list[types.Content]:
         """Earlier turns as plain text: {"role": "user"|"assistant", "text": ...}."""
         return [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part(text=m["text"])])
@@ -227,8 +231,10 @@ class Assistant:
                 usage["output_tokens"] += last_usage.candidates_token_count or 0
             asking = asking if last else config
             if (last or calls_made and not calls) and not "".join(text).strip() and empty < 2:
-                # Now and then the model ends without a word: it is asked again to write up what was found.
+                # Now and then the model ends without a word, or asks for lookups it can't have: it is asked again to write up what was found.
                 asking, last, empty = self._closing(config), True, empty + 1
+                if calls:
+                    contents += [types.Content(role="model", parts=parts), types.Content(role="user", parts=[self._refused(call) for call in calls])]
                 continue
             if first and text and not calls:
                 # An answer without any lookup may repeat numbers from the conversation. New ones are made up: it is not shown, and the model has to look something up.
@@ -247,7 +253,7 @@ class Assistant:
             results = []
             for call in calls:
                 if len(calls_made) >= MAX_TOOL_CALLS:  # each call needs a reply, also one that is not run
-                    results.append(types.Part.from_function_response(name=call.name, response={"result": '{"error": "Not looked up: no lookups are left for this question."}'}))
+                    results.append(self._refused(call))
                     continue
                 args = dict(call.args or {})
                 yield {"type": "tool", "name": call.name, "args": args}

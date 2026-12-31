@@ -57,6 +57,8 @@ def test_overview_samples_and_taxa(mine):
     assert (row["samples"], row["samples_without_detections"], row["site_count"]) == (6, 1, 2)
     assert row["taxa_not_matched"] == ["Acanthopagrus schlegelii", "Mystery fish"]
     listed = only(mine.my_samples(place="Mock Cape"))
+    recorded = [row["water_temp_c"] for row in listed["samples"] if row["water_temp_c"] is not None]
+    assert listed["recorded_water_temp_c"] == {"samples": len(recorded), "mean": round(sum(recorded) / len(recorded), 2), "min": min(recorded), "max": max(recorded)}
     assert listed["total"] == 3 and "sst_c" not in listed["samples"][0]
     assert [s["taxa_detected"] for s in listed["samples"]] == [2, 0, 2]
     assert {t["taxon"] for t in only(mine.my_sample_taxa("MK01"))["taxa"]} == {"Engraulis japonicus", "Mugil cephalus"}

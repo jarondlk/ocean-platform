@@ -67,6 +67,7 @@ def test_a_model_that_ends_without_a_word_is_asked_again(assistant):  # noqa: F8
     for turns in ([[look()], [], ["Three samples."]], [*[[look()]] * MAX_TOOL_CALLS, [look()], ["Three samples."]]):
         events, asked = play(assistant, turns)
         assert events[-1]["answer"] == "Three samples." == events[-2]["delta"] and mode(asked[-1]) == "NONE" and len(events[-1]["tool_calls"]) <= MAX_TOOL_CALLS
+    assert "Write the answer now" in asked[-1].contents[-1].parts[0].function_response.response["result"]  # a lookup asked for after the limit gets a reply too
 
 
 @pytest.mark.parametrize("question, lang", [("How many?", "en"), ("何件ですか？", "ja"), ("How many?\n\n(Answer in Japanese.)", "ja")])
