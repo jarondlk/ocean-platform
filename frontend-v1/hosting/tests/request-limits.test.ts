@@ -32,11 +32,12 @@ async function answer(req: ClientRequest) {
   return { status: res.statusCode, headers: res.headers, text };
 }
 /** Sends the headers and part of the body, and never the rest. */
-const unfinished = (path: string, headers: Record<string, string | number> = {}) => { const req = open(path, { "Content-Length": 1000, ...headers }); req.write("x"); return req; };
+const unfinished = (path: string, headers: Record<string, string | number> = {}, method = "POST") => { const req = open(path, { "Content-Length": 1000, ...headers }, method); req.write("x"); return req; };
 
-test("a request without a session cookie is answered before its body arrives", async () => {
+test("a request without a valid session is answered before its body arrives", async () => {
   reached = 0;
-  for (const cookie of ["", "other=1", "x__Host-ocean-v1-session=abc", "__Host-ocean-v1-session="]) {
+  const ended = `${SESSION_COOKIE}=${await session({ maxAge: -60 })}`;
+  for (const cookie of ["", "other=1", "x__Host-ocean-v1-session=abc", "__Host-ocean-v1-session=", UNKNOWN, ended]) {
     const refused = await answer(unfinished("/my-data/upload", { "Content-Type": "application/json", Cookie: cookie }));
     assert.equal(refused.status, 401); assert.equal(refused.headers.connection, "close");
     assert.equal(JSON.parse(refused.text).error.code, "authentication_required");
@@ -45,10 +46,12 @@ test("a request without a session cookie is answered before its body arrives", a
 });
 
 test("signing out after the session ended leads to the sign-in page", async () => {
-  const form = await answer(unfinished("/", { "Content-Type": "multipart/form-data; boundary=x" }));
-  assert.equal(form.status, 303); assert.equal(form.headers.location, "/login");
-  const action = await answer(unfinished("/", { "Content-Type": "multipart/form-data; boundary=x", "Next-Action": "abc" }));
-  assert.equal(action.status, 401); assert.equal(action.headers["x-action-redirect"], "/login;push");
+  for (const Cookie of ["", `${SESSION_COOKIE}=${await session({ maxAge: -60 })}`]) {
+    const form = await answer(unfinished("/", { Cookie, "Content-Type": "multipart/form-data; boundary=x" }));
+    assert.equal(form.status, 303); assert.equal(form.headers.location, "/login");
+    const action = await answer(unfinished("/", { Cookie, "Content-Type": "multipart/form-data; boundary=x", "Next-Action": "abc" }));
+    assert.equal(action.status, 401); assert.equal(action.headers["x-action-redirect"], "/login;push");
+  }
 });
 
 test("complete requests pass unchanged", async () => {
@@ -67,7 +70,7 @@ test("a body over the limit is refused, with or without a stated length", async 
   }
 });
 
-test("the larger allowance is for sessions this site issued", async () => {
+test("only sessions this site issued may send data", async () => {
   const send = async (cookie: string) => { const req = open("/my-data/upload", { Cookie: cookie }); req.end("x".repeat(100_000)); return (await answer(req)).status; };
   const long = await session({ token: { v1Identity: IDENTITY, filler: "y".repeat(40_000 / 4) } });
   const parts = Array.from({ length: Math.ceil(long.length / 1000) }, (_, i) => `${SESSION_COOKIE}.${i}=${long.slice(i * 1000, i * 1000 + 1000)}`);
@@ -82,17 +85,26 @@ test("the larger allowance is for sessions this site issued", async () => {
   const asked = await answer(streamed); assert.equal(asked.status, 401); assert.equal(JSON.parse(asked.text).error.code, "authentication_required");
 });
 
-test("a small request with a session that can't be verified still reaches the site, which decides", async () => {
-  const req = open("/research/assistant/chat", { Cookie: UNKNOWN }); req.end("x".repeat(60_000));
-  assert.equal((await answer(req)).text, "60000");
+test("with an old session pages still open and signing in still works", async () => {
+  for (const [path, method, body] of [["/", "GET", ""], ["/login", "GET", ""], ["/login", "POST", "x".repeat(500)], ["/api/auth/signout", "POST", "x".repeat(500)]] as const) {
+    const req = open(path, { Cookie: UNKNOWN }, method); req.end(body);
+    const passed = await answer(req); assert.equal(passed.status, 200, path); assert.equal(passed.text, String(body.length), path);
+  }
 });
 
-test("a body must arrive in time: 65 seconds for a file, 30 for the rest, 10 for sign-in or without a verified session", async () => {
+test("a sign-in that arrives in pieces over two seconds is accepted", async () => {
+  const req = open("/login", { "Content-Length": 500 }), answered = answer(req);
+  for (let i = 0; i < 5; i++) { req.write("x".repeat(100)); if (i < 4) await new Promise(resolve => setTimeout(resolve, 500)); }
+  req.end();
+  assert.equal((await answered).text, "500");
+});
+
+test("a body must arrive in time: 65 seconds for a file, 30 for the rest, 3 for sign-in or without a verified session", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    for (const [path, milliseconds, cookie] of [["/login", 10_000, COOKIE], ["/catalogue/list", 30_000, COOKIE], ["/my-data/upload", 65_000, COOKIE], ["/catalogue/list", 10_000, UNKNOWN], ["/my-data/upload", 10_000, UNKNOWN]] as const) {
+    for (const [path, milliseconds, cookie, method] of [["/login", 3_000, COOKIE, "POST"], ["/login", 3_000, "", "POST"], ["/catalogue/list", 30_000, COOKIE, "POST"], ["/my-data/upload", 65_000, COOKIE, "POST"], ["/", 3_000, UNKNOWN, "GET"], ["/", 3_000, "", "GET"]] as const) {
       reached = 0; let answered = false;
-      const req = unfinished(path, { Cookie: cookie }), late = answer(req).finally(() => { answered = true; });
+      const req = unfinished(path, { Cookie: cookie }, method), late = answer(req).finally(() => { answered = true; });
       while (!reached) await new Promise(resolve => setImmediate(resolve));
       mock.timers.tick(milliseconds - 1);
       for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve));
