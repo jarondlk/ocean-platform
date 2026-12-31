@@ -145,6 +145,7 @@ def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
             about.setdefault((row["samplename"] or "").strip(), {})[row["key"] or ""] = (row["value"] or "").strip()
             new = len(about)
         new = 0
+        control = "NEGATIVE CONTROL" in files.get(README, "")
         for identifier, facts in about.items():
             name, when = facts.get("samp_name", ""), facts.get("collection_date_utc", "")
             position = facts.get("lat_lon", "").split()
@@ -152,7 +153,7 @@ def convert(bundle: bytes) -> tuple[bytes, bytes, dict]:
                 "sample_id": identifier, "collected_at": when + "Z" if ":" in when and when[-1:].isdigit() and "+" not in when else when,
                 "lat": position[0] if len(position) == 2 else "", "lon": position[1] if len(position) == 2 else "",
                 "water_temp_c": facts.get("temp", ""), "salinity": facts.get("salinity", ""), "volume_ml": facts.get("samp_size", ""),
-                "device": facts.get("samp_collec_device", ""), "is_control": "yes" if name.endswith("-NC") or "NEGATIVE CONTROL" in files.get(README, "") else "no",
+                "device": facts.get("samp_collec_device", ""), "is_control": "yes" if name.endswith("-NC") or control else "no",
                 "project": facts.get("project_name", "").removeprefix("ANEMONE").strip(" -–")}))
         if COMMUNITY in files:
             listed |= set(about)

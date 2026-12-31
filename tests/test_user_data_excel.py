@@ -372,6 +372,9 @@ def test_a_file_of_empty_cells_stops_at_the_limit(monkeypatch):
     # Few bytes that would become a very large table: a cell far to the right in each row, or one long text used everywhere.
     (lambda: forged("<sheetData>" + "<row><c r='XFD1'><v>1</v></c></row>".replace("'", '"') * 700 + "</sheetData>"), "table_too_large"),
     (lambda: workbook([["x" * 30_000]] * 400), "table_too_large"),
+    # Blank cells count towards the size too, and so do all sheets together.
+    (lambda: forged('<sheetData>' + '<row><c r="XFD1" t="str"><v> </v></c></row>' * 700 + "</sheetData>"), "table_too_large"),
+    (lambda: workbook(*[[[None] * 16_383 + ["x"]] * 500] * 3), "table_too_large"),
 ])
 def test_forged_files_are_refused_within_limits(content, code):
     content = content()

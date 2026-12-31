@@ -144,6 +144,13 @@ class InMemoryRateLimiter:
             events.append(observed_at)
             return None
 
+    def give_back(self, *, subject: str, policy: RateLimitPolicy) -> None:
+        """Take back the last request counted: it was refused for another reason."""
+        with self._lock:
+            events = self._events[(policy.scope, subject)]
+            if events:
+                events.pop()
+
     def reset(self) -> None:
         with self._lock:
             self._events.clear()
@@ -238,6 +245,18 @@ class PostgresRateLimiter:
             if int(row["request_count"]) > policy.limit
             else None
         )
+
+    def give_back(self, *, subject: str, policy: RateLimitPolicy) -> None:
+        """Take back one request counted: it was refused for another reason."""
+        try:
+            with self._engine_factory().begin() as connection:
+                connection.execute(
+                    text("UPDATE rate_limit_bucket SET request_count = GREATEST(request_count - 1, 0) "
+                         "WHERE scope = :scope AND subject_hash = :subject_hash"),
+                    {"scope": policy.scope, "subject_hash": hashlib.sha256(subject.encode("utf-8")).hexdigest()},
+                )
+        except SQLAlchemyError as failure:  # the answer stays the same
+            logger.error("A request could not be taken back for scope %s: %s", policy.scope, type(failure).__name__)
 
 
 class Uncounted(int):

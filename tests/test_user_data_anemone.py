@@ -137,6 +137,20 @@ def test_a_folder_that_cannot_be_read_is_refused(bundle, code):
     assert problem.value.code == code
 
 
+def test_a_readme_is_searched_once_for_each_folder(monkeypatch):
+    class Text(str):
+        searched = 0
+
+        def __contains__(self, part):
+            Text.searched += 1
+            return super().__contains__(part)
+    unpack = anemone._unpack
+    monkeypatch.setattr(anemone, "_unpack", lambda name, content: Text(unpack(name, content)) if name.startswith("README") else unpack(name, content))
+    files = {"a/sample.tsv": "samplename\tkey\tvalue\n" + "".join(f"x{n}\tsamp_name\tx-TST-Bay\n" for n in range(9)), "a/README.txt": "NEGATIVE CONTROL",
+             "a/community_qc3nn_target.tsv": community("x0", (FISH, 1))}
+    assert [row["is_control"] for row in table(anemone.convert(packed(files))[0])] == ["yes"] * 9 and Text.searched == 1
+
+
 def test_all_files_together_have_a_limit(monkeypatch):
     monkeypatch.setattr(anemone, "MAX_ALL", 500)
     with pytest.raises(anemone.Unreadable, match="anemone_too_large"):

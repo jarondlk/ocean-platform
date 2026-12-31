@@ -104,12 +104,13 @@ def places(files: dict[str, bytes], zone: str | None) -> dict[str, tuple[float, 
     return found
 
 
-def moved(files: dict[str, bytes], zone: str | None) -> set[str]:
-    """The samples whose day was another one until RULES 8, when 00:00 behind a date was a time of day."""
+def moved(files: dict[str, bytes], zone: str | None, rules: int) -> set[str]:
+    """The samples whose day was another one under these older RULES: until 8, 00:00 behind a date was a time of day, and until 11 a time such as "5:30 AM" wasn't read."""
     read = _read(files, zone)
     found = set()
     for identifier, (_, when, record) in (read[0] if read else {}).items():
-        if "as_written" in record and ((before := parse_time(record["as_written"], zone)[0]) is None or before.date() != when.date()):
+        written = rules < 9 and record.get("as_written") or record.get("day_only")
+        if written and ((before := parse_time(written, zone)[0]) is None or before.date() != when.date()):
             found.add(identifier)
     return found
 
