@@ -35,7 +35,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
         let bytes = 0; for await (const chunk of req) bytes += (chunk as Buffer).length;
         if (req.url.endsWith("/chat")) {
           res.setHeader("Content-Type", "application/x-ndjson"); res.write(JSON.stringify({ type: "text", delta: String(bytes) }) + "\n");
-          await new Promise(resolve => setTimeout(resolve, 12_000)); // an answer takes longer than an unverified request may
+          await new Promise(resolve => setTimeout(resolve, 12_000)); // an answer takes longer than signing in may
           res.end(JSON.stringify({ type: "done" }) + "\n");
         } else res.end(JSON.stringify({ bytes }));
       }
@@ -203,7 +203,7 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     ]);
     for (const [answer, bytes] of [[file, 13_985_109], [fileInParts, 13_985_109], [saved, 899_999]] as const) assert.deepEqual([answer.status, JSON.parse(answer.text)], [200, { bytes }]);
     assert.equal(question.status, 200); assert.deepEqual(question.text.trim().split("\n").map(line => JSON.parse(line)), [{ type: "text", delta: "390000" }, { type: "done" }]);
-    for (const answer of held) { assert.equal(answer.status, 408); assert(answer.seconds > 9 && answer.seconds < 15, String(answer.seconds)); }
+    for (const answer of held) { assert.equal(answer.status, 401); assert(answer.seconds < 2, String(answer.seconds)); }
     // A large file with a session from before the secret changed: sign in again, not "too large".
     const earlier = SESSION_COOKIE + "=" + await encode({ token: { sub: IDENTITY.subject, v1Identity: IDENTITY }, secret: "c".repeat(64), salt: SESSION_COOKIE, maxAge: 3600 });
     for (const bytes of ["1000000", "20"]) {
@@ -222,8 +222,11 @@ test("built Next host performs guarded login, encrypted session, private proxy, 
     assert.equal(early.status, 401); assert(early.seconds < 2);
     assert.equal((await unfinished("/login", { "Content-Type": loginAction.contentType, "Content-Length": "65537" })).status, 413);
     const late = await unfinished("/login", { "Content-Type": loginAction.contentType });
-    assert.equal(late.status, 408); assert(late.seconds > 9 && late.seconds < 15);
+    assert.equal(late.status, 408); assert(late.seconds > 2.5 && late.seconds < 6, String(late.seconds));
     assert.equal((await call("/login")).status, 200);
+    // An old session is no hindrance to signing in again.
+    const again = await call("/login", { method: "POST", headers: { Cookie: ended, Origin: SETTINGS.origin, "Content-Type": loginAction.contentType }, body: loginAction.body });
+    assert.equal(again.status, 303); assert.equal(new URL(again.headers.get("location")!).origin, "https://accounts.google.com");
 
     account = "suspended";
     const revoked = await call("/v1/runtime", { headers: sessionHeaders }); assert.equal(revoked.status, 401); assert.equal(runtimeCalls, 2);
