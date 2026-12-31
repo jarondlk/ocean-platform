@@ -59,7 +59,7 @@ function sessionToken(cookies = "") {
     return name && { part: Number(name[1] ?? 0), value: pair.slice(at + 1).trim() };
   }).filter(chunk => chunk?.value).sort((a, b) => a.part - b.part).map(chunk => chunk.value).join("");
 }
-/** True for an unexpired session this host issued. It only widens the limits below: Next still decides who is signed in. */
+/** True for an unexpired session this host issued. Without one only reading and signing in go on to Next, which still decides who is signed in. */
 function verified(token) {
   try {
     const [header, wrapped, iv, data, tag, ...rest] = token.split(".");
@@ -77,9 +77,10 @@ function verified(token) {
 }
 /** The most bytes a request may send, and the time it has to arrive. lib/proxy.ts keeps the exact limit of each route. */
 function bodyLimits(path, token) {
+  // Signing in sends under 1 kB; 3 s leaves room for a slow line that has to send it again.
   const signIn = path === "/login" || path.startsWith("/api/auth/");
-  if (signIn) return { signIn, bytes: 64 * 1024, milliseconds: 10_000 };
-  if (!verified(token)) return { unverified: true, bytes: 64 * 1024, milliseconds: 10_000 };
+  if (signIn) return { signIn, bytes: 64 * 1024, milliseconds: 3_000 };
+  if (!verified(token)) return { unverified: true, bytes: 64 * 1024, milliseconds: 3_000 };
   if (path === "/my-data/upload") return { bytes: 14 * 1024 * 1024, milliseconds: 65_000 };
   return { bytes: 1024 * 1024, milliseconds: 30_000 };
 }
@@ -95,7 +96,7 @@ function refuse(request, response, status, code, headers = {}) {
 /** False when the request has been answered here and must not reach Next. */
 function admitted(request, response) {
   const token = sessionToken(request.headers.cookie), limits = bodyLimits(request.url.split("?")[0], token);
-  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !limits.signIn && !token) {
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && limits.unverified) {
     // A form on a page, such as "Sign out" after the session ended, goes to the sign-in page instead.
     const form = /^(?:multipart\/form-data|application\/x-www-form-urlencoded)\b/i.test(request.headers["content-type"] ?? "");
     if (request.headers["next-action"]) refuse(request, response, 401, "authentication_required", { "x-action-redirect": "/login;push" });
