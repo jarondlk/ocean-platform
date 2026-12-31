@@ -43,7 +43,7 @@ function render(destination: "research" | "catalogue", fetcher?: runtime.Fetcher
   const module = { exports: {} as { RuntimeApp?: (props: unknown) => any } };
   new Function("require", "module", "exports", compiled)((name: string) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name), module, module.exports);
   const root = module.exports.RuntimeApp!({ initialDestination: destination, fetcher });
-  return root.props.children[0].props.children.props;
+  return root.props.children[0].props.children.find(Boolean).props;
 }
 
 test("actual RuntimeApp gives the chat and the catalogue the signed-in session transport", async () => {

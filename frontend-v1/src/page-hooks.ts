@@ -33,6 +33,23 @@ export function useRefocus(): (id: string) => void {
   return useCallback((id: string) => { next.current = id; }, []);
 }
 
+/** Keeps the end of a growing text in view until the reader scrolls up, and again once they are back at it or `place` changes. */
+export function useFollow(end: RefObject<HTMLElement | null>, place: string, text: string | undefined): (event: { currentTarget: HTMLElement }) => void {
+  const following = useRef(true), box = useRef<HTMLElement | null>(null), top = useRef(0), last = useRef<string | null>(null);
+  const look = () => {
+    if (!end.current || !box.current) return;
+    const up = box.current.scrollTop < top.current, below = end.current.getBoundingClientRect().bottom - box.current.getBoundingClientRect().bottom;
+    top.current = box.current.scrollTop; following.current = up ? below < 2 : following.current || below < 40;
+  };
+  useEffect(() => {
+    look(); // text can arrive before the browser reports a scroll
+    if (last.current !== place) { last.current = place; following.current = true; }
+    if (!following.current) return;
+    end.current?.scrollIntoView({ block: "end" }); top.current = box.current?.scrollTop ?? 0;
+  }, [place, text]);
+  return (event) => { box.current = event.currentTarget; look(); };
+}
+
 /** The width an element has on the page, so that a drawing's text keeps its size. */
 export function useWidth(least: number, most: number, first: number): [number, (element: HTMLElement | null) => (() => void) | undefined] {
   const [width, setWidth] = useState(first);

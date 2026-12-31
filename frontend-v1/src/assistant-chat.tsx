@@ -11,7 +11,7 @@ import { estimateText, parseEstimate, type Estimate } from "./answer-estimate";
 import { datasetUrl, listUrl, ownSource, type MyDataClient } from "./my-data";
 import type { Locale } from "./model";
 import { useFocusBoundary } from "./application-shell";
-import { openElsewhere, useRefocus } from "./page-hooks";
+import { openElsewhere, useFollow, useRefocus } from "./page-hooks";
 import "./assistant-chat.css";
 
 type Tool = { name: string; args?: Record<string, unknown> };
@@ -85,6 +85,10 @@ const CUT_OFF = ["The answer stopped before it was finished. Please try again.",
 export const endReply = (last: ChatMessage, locale: Locale): ChatMessage =>
   last.status === "streaming" ? { ...last, text: say(locale, CUT_OFF[0], CUT_OFF[1]), status: "error" } : last;
 
+/** The text of a finished reply. One the model could not finish says so in the text itself, so that saved copies say it too. */
+export const finished = (answer: string, incomplete: boolean, locale: Locale) => !incomplete ? answer
+  : `${answer}\n\n*${say(locale, "This answer was cut off before its end. Try a narrower question.", "この回答は途中で切れています。範囲を絞って質問してください。")}*`.trim();
+
 /** The text of a reply, or what went wrong with it (once, and never blank). */
 export function ReplyText({ message, locale, waiting, children }: { message: ChatMessage; locale: Locale; waiting?: ReactNode; children?: ReactNode }) {
   if (message.status === "error") return <div className="assistant-error" role="alert"><p>{message.text || say(locale, CUT_OFF[0], CUT_OFF[1])}</p>{children}</div>;
@@ -146,7 +150,7 @@ export function AnswerSources({ sources, locale }: { sources: Source[]; locale: 
       {sourceRecordUrl(source.id) && <a className="assistant-source-record" href={sourceRecordUrl(source.id)!} target="_blank" rel="noopener">{say(locale, "About this source", "この出典について")}</a>}</span>; })}</footer>;
 }
 
-export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, starter, onStarterUsed }: { locale: Locale; userId: string; fetcher?: Fetcher; mine?: MyDataClient; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void }) {
+export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, starter, onStarterUsed, shown = true }: { locale: Locale; userId: string; fetcher?: Fetcher; mine?: MyDataClient; onAccessLost?: () => void; starter?: string; onStarterUsed?: () => void; /** False while another section is open: an answer goes on, and is here on return. */ shown?: boolean }) {
   const [store, setStore] = useState<ChatStore>(emptyStore);
   const [draft, setDraft] = useState(""), [busy, setBusy] = useState<string | null>(null), [notice, setNotice] = useState("");
   const [tooNew, setTooNew] = useState<string | null>(null);  // a chat saved by a newer version of this page
@@ -159,6 +163,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
     const wide = window.matchMedia("(min-width: 861px)"), close = () => { if (wide.matches) setListOpen(false); };
     wide.addEventListener("change", close); return () => wide.removeEventListener("change", close);
   }, []);
+  useEffect(() => { if (!shown) setListOpen(false); }, [shown]);
   const tell = (text: string) => setNotice(now => now === text ? `${text}\u00a0` : text); // said again also when it is the same
   const [editing, setEditing] = useState<string | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null), end = useRef<HTMLDivElement | null>(null), [loaded, setLoaded] = useState(false);
@@ -183,12 +188,12 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
     else setSync("offline");
   };
   useEffect(() => {
-    if (!loaded || !fetcher) return;
+    if (!loaded || !fetcher || !shown) return;
     void refresh();
     const again = () => { if (document.visibilityState === "visible" && Date.now() - lastRefresh.current > REFRESH_AFTER) void refresh(); };
     window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
     return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
-  }, [loaded, fetcher, userId]);
+  }, [loaded, fetcher, userId, shown]);
 
   // Send changes to the account shortly after they happen; one upload at a time.
   useEffect(() => {
@@ -233,11 +238,11 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
   }, [sync, fetcher]);
 
   useEffect(() => {
-    if (!mine) return;
+    if (!mine || !shown) return;
     let current = true;
     void mine.list().then(result => { if (current && result.ok) setOwn(result.value.datasets.filter(row => row.chat === true && row.status === "ready").map(({ id, name }) => ({ id, name }))); });
     return () => { current = false; };
-  }, [mine]);
+  }, [mine, shown]);
 
   const stuck = store.chats.filter(c => isRefused(c, refused)).length;
   const active = store.chats.find(c => c.id === store.activeId) ?? null;
@@ -255,10 +260,14 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
     });
   }, [active?.id, active?.partial, fetcher]);
   const messages = active?.messages ?? [];
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, messages[messages.length - 1]?.text, store.activeId]);
+  const follow = useFollow(end, `${store.activeId}:${messages.length}:${shown}`, messages[messages.length - 1]?.text);
   useEffect(() => () => abort.current?.abort(), []);
-  // A question chosen on the home page starts a new chat once saved chats have loaded.
-  useEffect(() => { if (starter && loaded && fetcher && !busy) { onStarterUsed?.(); void send(starter, true); } }, [starter, loaded]);
+  // A question chosen on another page starts a new chat once saved chats have loaded, or waits in the box while an answer is being prepared.
+  useEffect(() => {
+    if (!starter || !loaded || !fetcher) return;
+    onStarterUsed?.();
+    if (busy) setDraft(now => now.trim() ? `${now}\n${starter}` : starter); else void send(starter, true);
+  }, [starter, loaded]);
 
   const update = (id: string, change: (last: ChatMessage) => ChatMessage) => setStore(current => {
     const chat = current.chats.find(c => c.id === id); if (!chat || !chat.messages.length) return current;
@@ -272,7 +281,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
     const prior = (fresh || !current ? [] : current.messages).filter(m => m.status !== "error" && m.text.trim()).slice(-MAX_HISTORY).map(m => ({ role: m.role, text: m.text.slice(0, 8000) }));
     if (!id) { const [next, chat] = createChat(from); base = next; id = chat.id; }
     const chatId = id, existing = base.chats.find(c => c.id === chatId)!.messages;
-    setDraft(""); setNotice(""); setBusy(chatId); setListOpen(false); setEstimate(null);
+    setDraft(now => now === text ? "" : now); setNotice(""); setBusy(chatId); setListOpen(false); setEstimate(null);
     setStore(setChatMessages({ ...base, activeId: chatId }, chatId, [...existing, { role: "user", text: question }, { role: "assistant", text: "", tools: [], status: "streaming" }]));
     const controller = new AbortController(); abort.current = controller;
     try {
@@ -290,7 +299,7 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
         if (event.type === "estimate") setEstimate(parseEstimate(event, Date.now()));
         else if (event.type === "tool") update(chatId, last => ({ ...last, tools: [...(last.tools ?? []), { name: String(event.name), args: event.args as Record<string, unknown> }] }));
         else if (event.type === "text") update(chatId, last => ({ ...last, text: last.text + String(event.delta) }));
-        else if (event.type === "done") update(chatId, last => ({ ...last, text: String(event.answer || last.text), sources: (event.sources as Source[]) ?? [], figures: keepFigures(event.figures), status: "done" }));
+        else if (event.type === "done") update(chatId, last => ({ ...last, text: finished(String(event.answer || last.text), event.incomplete === true, locale), sources: (event.sources as Source[]) ?? [], figures: keepFigures(event.figures), status: "done" }));
         else if (event.type === "error") throw new Error("stream");
       }
       update(chatId, last => endReply(last, locale));
@@ -336,14 +345,14 @@ export function AssistantChat({ locale, userId, fetcher, mine, onAccessLost, sta
       {sync === "saved" && !!stuck && <p className="chat-list-note" role="status">{say(locale, `${stuck === 1 ? "1 chat" : `${stuck} chats`} couldn't be saved to your account and ${stuck === 1 ? "stays" : "stay"} in this browser only.`, `${stuck}件のチャットはアカウントに保存できず、このブラウザにのみ残っています。`)}</p>}
     </aside>
     {listOpen && <button type="button" className="chat-list-backdrop" tabIndex={-1} aria-label={say(locale, "Close chat list", "チャット一覧を閉じる")} onClick={() => setListOpen(false)} />}
-    <section className="assistant" inert={listOpen} aria-labelledby="assistant-title">
+    <section className="assistant" onScroll={follow} inert={listOpen} aria-labelledby="assistant-title">
     <h1 id="assistant-title" className="sr-only">{say(locale, "Ask OCEAN", "OCEANに質問")}</h1>
     <div className="assistant-bar">
       <button type="button" className="button subtle chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(value => !value)}><PanelLeft size={15} />{say(locale, "Chats", "チャット")}</button>
       {active?.archived && <span className="chat-archived-note">{say(locale, "Archived chat", "アーカイブ済みのチャット")}</span>}
     </div>
     {/* Busy while an answer streams, so screen readers read the finished answer once instead of every word and every tick of the time estimate. */}
-    <div className="assistant-log" aria-live="polite" aria-busy={!!busy && busy === store.activeId}>
+    <div className="assistant-log" onScroll={follow} aria-live="polite" aria-busy={!!busy && busy === store.activeId}>
       {active?.partial && tooNew === active.id && <div className="assistant-error" role="alert"><p>{say(locale, "This chat was saved by a newer version of OCEAN. Reload the page to open it.", "このチャットは新しいバージョンのOCEANで保存されました。ページを再読み込みすると開けます。")}</p>
         <button type="button" className="button secondary" onClick={() => window.location.reload()}><RotateCcw size={14} aria-hidden="true" />{say(locale, "Reload", "再読み込み")}</button></div>}
       {active?.partial && tooNew !== active.id && <p className="assistant-thinking">{say(locale, "Opening this chat…", "チャットを開いています…")}</p>}

@@ -184,11 +184,15 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
     <a className="sidebar-link" href={supportMailto(locale)}><Mail size={16} /><span>{language(locale, "Report a problem", "問題を報告")}</span></a>
   </nav>;
   const permitted = bootstrap && (destination === "home" || routeAccessible(bootstrap, destination));
+  // Once opened, the chat stays while other sections are shown, so that an answer or a question being written isn't lost.
+  const chatOpened = useRef(false); if (destination === "research") chatOpened.current = true;
+  const chat = bootstrap && chatOpened.current && routeAccessible(bootstrap, "research") && capabilityReady(bootstrap, "research")
+    ? <section className="runtime-destination assistant-page" hidden={destination !== "research"}><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} userId={bootstrap.identity.id} locale={locale} fetcher={fetcher} mine={capabilityReady(bootstrap, "data") ? hostMyData : undefined} onAccessLost={reload} starter={starter} onStarterUsed={() => setStarter(undefined)} shown={destination === "research"} /></section> : null;
   const content = !bootstrap ? <RuntimeBoundary state={runtime} locale={locale} retry={reload} />
     : !permitted ? <RuntimeMessage kind="denied" locale={locale} title={language(locale, "Access is restricted", "アクセスが制限されています")}
       detail={language(locale, "Your role doesn't include this page. Ask an administrator if you need it.", "このページはあなたのロールでは利用できません。必要な場合は管理者に依頼してください。")} />
     : destination === "home" ? <HomeView locale={locale} onAsk={ask} onBrowse={() => navigate({ id: "catalogue", href: destinationPath("catalogue"), label: label("catalogue", locale) })} canAsk={capabilityReady(bootstrap, "research")} canBrowse={capabilityReady(bootstrap, "catalogue")} />
-    : destination === "research" && capabilityReady(bootstrap, destination) ? <section className="runtime-destination assistant-page"><AssistantChat key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} userId={bootstrap.identity.id} locale={locale} fetcher={fetcher} mine={capabilityReady(bootstrap, "data") ? hostMyData : undefined} onAccessLost={reload} starter={starter} onStarterUsed={() => setStarter(undefined)} /></section>
+    : destination === "research" && chat ? null
     : destination === "catalogue" && capabilityReady(bootstrap, destination) ? <ContextCatalog key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} accessKey={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} client={hostCatalogue} mine={capabilityReady(bootstrap, "data") ? hostMyData : undefined} onAccessLost={reload} onAsk={capabilityReady(bootstrap, "research") ? ask : undefined} />
     : destination === "data" && capabilityReady(bootstrap, destination) && fetcher ? <MyData key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} onAsk={capabilityReady(bootstrap, "research") ? ask : undefined} />
     : destination === "administration" && capabilityReady(bootstrap, destination) && fetcher ? <AdminArea key={`${bootstrap.identity.id}:${bootstrap.permission_revision}`} locale={locale} fetcher={fetcher} onAccessLost={reload} />
@@ -206,7 +210,7 @@ export function RuntimeApp({ initialDestination = "home", transport, fetcher, si
 
   return <><ApplicationShell locale={locale} current={destination} primaryLinks={primaryLinks} onNavigate={navigate} onHome={home} actions={actions} sidebar={sidebar} dialogOpen={accountOpen}
     notice={!storageAvailable ? language(locale, "Presentation storage is unavailable. Changes last for this session.", "表示設定を保存できません。このセッションの間のみ変更が保持されます。") : undefined}>
-    {content}
+    {chat}{content}
   </ApplicationShell>{accountOpen && account && <ShellDialog title={accessibilityLabel} locale={locale} onClose={() => setAccountOpen(false)}><dl className="runtime-account-details"><div><dt>{language(locale, "Name", "名前")}</dt><dd>{account.display_name ?? language(locale, "Not provided", "未提供")}</dd></div><div><dt>{language(locale, "Account type", "アカウント種別")}</dt><dd>{accountType}</dd></div><div><dt>{language(locale, "Role", "ロール")}</dt><dd>{accountRole}</dd></div></dl><button className="button secondary" onClick={() => { setAccountOpen(false); reload(); }}>{language(locale, "Refresh access", "アクセス権を再確認")}<RefreshCw size={15} /></button></ShellDialog>}</>;
 }
 
