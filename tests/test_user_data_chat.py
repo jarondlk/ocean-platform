@@ -63,6 +63,14 @@ def test_overview_samples_and_taxa(mine):
     assert mine.my_sample_taxa("MKNC1")["error"]  # a control is not one of the water samples
 
 
+def test_controls_left_out_are_counted_and_said(ocean):  # noqa: F811
+    tools = survey.tools(ocean)
+    for found in (tools.my_datasets(), tools.my_samples(), tools.my_samples(place="Mock Cape"), tools.my_sample_taxa("MKNC1")):
+        assert only(found)["negative_controls"] == 1 and "never say that there is none" in only(found)["negative_controls_note"]
+    none = OwnTools([OwnDataset("a" * 32, "S", "", lambda: frames(FILES, "Asia/Tokyo", NAMES, controls=0))], ocean)
+    assert only(none.my_datasets())["negative_controls"] == 0 and "negative_controls_note" not in only(none.my_datasets())
+
+
 def test_datasets_are_never_added_together(ocean):  # noqa: F811
     both = OwnTools([dataset("One", "a" * 32), dataset("Two", "b" * 32)], ocean)
     found = both.my_detection_frequency(taxon="Mugil cephalus")
@@ -294,6 +302,7 @@ def test_people_and_notes_are_never_in_a_result(account, ocean, monkeypatch):  #
     post(http, "update", {"id": identifier, "chat": True})
     tools = OwnTools(switched_on(factory, owner_of(ids)), ocean)
     seen = json.dumps([tools.my_datasets(), tools.my_samples(), tools.compare_my_site("Mock Bay")], default=str)
+    assert only(tools.my_samples())["negative_controls"] == 1  # as the saved check counted them
     assert "A Person" not in seen and "secret" not in seen and "samples.csv" not in seen
 
 

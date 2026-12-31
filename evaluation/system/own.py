@@ -112,7 +112,7 @@ def _survey(ocean):
     known = {name: {"name": name, "rank": rows.at[name, "rank"], "family": rows.at[name, "family"]}
              for name in ("Engraulis japonicus", "Mugil cephalus", "Acanthopagrus schlegelii", "Takifugu") if name in rows.index}
     files = {"samples": SAMPLES, "detections": DETECTIONS, "satellite": json.dumps(SATELLITE).encode()}
-    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known, "blended"), satellite=True)
+    return OwnDataset("0" * 32, NAME, "1 L filtered, MiFish primers", lambda: frames(files, "Asia/Tokyo", known, "blended", 1), satellite=True)
 
 
 def own_questions(data: Data, own: str = "edna") -> list[Question]:
