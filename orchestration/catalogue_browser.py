@@ -17,6 +17,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 from collections.abc import Callable, Sequence
 
@@ -26,11 +27,13 @@ import config
 from orchestration.catalogue_service import (
     CatalogueService, CatalogueServiceError, catalogue_access_binding,
 )
+from orchestration.failures import kinds
 from schema.catalogue_browser import (
     CatalogueSnapshotDescriptor, CatalogueSnapshotsRequest, CatalogueSnapshotsResponse,
 )
 from schema.context_catalogue import Identifier, canonical_json
 
+logger = logging.getLogger(__name__)
 MAX_CONFIGURED_SNAPSHOTS = 128
 _identifier = TypeAdapter(Identifier)
 
@@ -124,6 +127,7 @@ class CatalogueBrowser:
                 except CatalogueServiceError as exc:
                     if exc.code == "not_found":
                         continue
+                    logger.error("catalogue list unavailable: %s", kinds(exc))
                     raise _error() from None
                 visible.append(descriptor)
                 revisions.append([descriptor.snapshot_id, access_revision])
@@ -147,5 +151,6 @@ class CatalogueBrowser:
             ).model_dump(mode="json")
         except CatalogueServiceError:
             raise
-        except Exception:
+        except Exception as failure:
+            logger.error("catalogue list unavailable: %s", kinds(failure))
             raise _error() from None

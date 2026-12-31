@@ -25,6 +25,7 @@ from typing import Any, Callable
 
 from orchestration.catalogue_service import CatalogueServiceError
 from orchestration.catalogue_tools import invoke_catalogue
+from orchestration.failures import kinds
 
 logger = logging.getLogger("ocean.catalogue.summary")
 
@@ -109,7 +110,12 @@ class CatalogueSummary:
     def snapshots(self) -> tuple[list[dict], str]:
         found, cursor = [], None
         for _ in range(MAX_PAGES):
-            page = self.browser.discover({"schema_version": VERSION, "scope": self.scope, "limit": PAGE, "cursor": cursor}, self.user)
+            try:
+                page = self.browser.discover({"schema_version": VERSION, "scope": self.scope, "limit": PAGE, "cursor": cursor}, self.user)
+            except CatalogueServiceError as failure:
+                if failure.status_code >= 500:
+                    logger.error("catalogue summary unavailable: %s", kinds(failure))
+                raise
             found += page["snapshots"]
             cursor = page.get("next_cursor")
             if not cursor:
