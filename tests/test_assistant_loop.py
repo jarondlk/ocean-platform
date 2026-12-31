@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from google.genai import types
 import pytest
 
+from assistant import agent
 from assistant.agent import MAX_TOOL_CALLS, NO_LOOKUPS_LEFT, SYSTEM, UNFINISHED
 from tests.test_assistant_tools import tools as ocean  # noqa: F401  (fixture)
 from tests.test_user_data_chat import assistant  # noqa: F401  (fixture)
@@ -44,6 +45,14 @@ def test_at_the_lookup_limit_the_results_are_written_up(assistant):  # noqa: F81
     assert events[-1]["answer"] == "Three samples; the rest is missing." and len(events[-1]["tool_calls"]) == MAX_TOOL_CALLS
     assert [mode(call) for call in asked] == [None] * MAX_TOOL_CALLS + ["NONE"]
     assert asked[-1].config.system_instruction == asked[0].config.system_instruction + NO_LOOKUPS_LEFT and SYSTEM in asked[0].config.system_instruction
+
+
+def test_the_model_knows_the_date_in_japan(assistant, monkeypatch):  # noqa: F811
+    from datetime import datetime, timezone
+
+    late = datetime(2026, 11, 30, 20, tzinfo=timezone.utc)
+    monkeypatch.setattr(agent, "datetime", SimpleNamespace(now=lambda zone: late.astimezone(zone)))
+    assert "Today is 1 December 2026 in Japan" in play(assistant, [["Hello!"]])[1][0].config.system_instruction
 
 
 def test_the_lookup_limit_also_holds_within_one_step(assistant):  # noqa: F811

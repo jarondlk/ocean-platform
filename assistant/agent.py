@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -121,6 +122,12 @@ No lookups are left for this question. Write the answer now from the results abo
 UNFINISHED = {"en": "I could not finish this answer. Please try a narrower question.", "ja": "この回答を完成できませんでした。質問の範囲を絞って、もう一度お試しください。"}
 
 
+def today() -> str:
+    """The date in Japan, last in the instructions, so that everything before it stays the same from day to day."""
+    day = datetime.now(timezone(timedelta(hours=9)))
+    return f"\n\nToday is {day.day} {day:%B %Y} in Japan. Count \"last month\", \"last year\" and the like from it, and name the period you used."
+
+
 def own_system(own) -> str:
     """What the model is told about the person's own data: only about the kinds they switched on."""
     line = (OWN_SST.format(no_ctd="" if own.ctd else ". You have no CTD profiles of theirs") if own.satellite
@@ -171,7 +178,7 @@ class Assistant:
         extra = [types.FunctionDeclaration.from_callable(client=self.client, callable=getattr(own, name)) for name in own.functions] if own else []
         for declared in extra:
             declared.description = own.descriptions.get(declared.name, declared.description)
-        system = SYSTEM + (own_system(own) if own else OWN_UNAVAILABLE if own_unavailable else "")
+        system = SYSTEM + (own_system(own) if own else OWN_UNAVAILABLE if own_unavailable else "") + today()
         return types.GenerateContentConfig(
             system_instruction=system, temperature=0.2, max_output_tokens=4096,
             thinking_config=types.ThinkingConfig(thinking_level=os.environ.get("OCEAN_ASSISTANT_THINKING", "LOW")),

@@ -10,7 +10,7 @@ from sqlalchemy import text
 from api import assistant_routes, user_data_routes
 from api import user_data_satellite as satellite
 from api.user_data_chat import frames, switched_on
-from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system
+from assistant.agent import OWN_NO_SST, OWN_SYSTEM, OWN_UNAVAILABLE, SYSTEM, Assistant, own_system, today
 from assistant.own_data import LOGGER_TOOLS, COMPARE_LIMITS, EDNA_TOOLS, OWN_TOOL_NAMES, SATELLITE_PRODUCTS, SST_LIMITS, SST_TOOLS, OwnDataset, OwnTools
 from assistant.figures import build_own
 from evaluation.system import own as survey
@@ -216,8 +216,8 @@ def test_without_own_data_the_model_gets_exactly_the_usual_instructions(assistan
     list(assistant.stream([], "Hi", mine))
     list(assistant.stream([], "Hi"))
     own, usual = assistant.client.models.configs
-    assert usual.system_instruction == SYSTEM and names(usual) == list(assistant.functions)
-    assert own.system_instruction == SYSTEM + own_system(mine) and own_system(mine) == OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd=" or CTD profiles"))
+    assert usual.system_instruction == SYSTEM + today() and names(usual) == list(assistant.functions)
+    assert own.system_instruction == SYSTEM + own_system(mine) + today() and own_system(mine) == OWN_SYSTEM.format(count=1, sst_tools="", satellite=OWN_NO_SST.format(no_ctd=" or CTD profiles"))
     assert names(own) == [*assistant.functions, "my_datasets", *EDNA_TOOLS]  # nothing about CTD
     assert not set(OWN_TOOL_NAMES) & set(assistant.functions)  # nothing stays on the shared assistant
 
