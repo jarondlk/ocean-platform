@@ -335,7 +335,7 @@ def test_every_own_question_can_be_answered_from_the_tools():
         tools.my_sst_summary(), tools.compare_my_samples_by_sst("Engraulis japonicus"),
         real.detection_frequency("Mugil cephalus", "Miyagi")])
     questions = survey.own_questions(Data(root))
-    assert len(questions) == 32 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
+    assert len(questions) == 34 and all(set(q.tools) <= set(OWN_TOOL_NAMES) for q in questions)
     for q in questions:
         assert all(metrics.results_hold(pool, n["value"], n["tolerance"]) for n in q.gold["numbers"]), q.id
     before_july = tools.my_samples(date_from="2024-05", date_to="2024-06")

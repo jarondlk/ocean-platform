@@ -1,4 +1,4 @@
-"""A quick check of the chat after a change: about 60 questions of every kind, in about two minutes.
+"""A quick check of the chat after a change: about 70 questions of every kind, in about two minutes.
 
     python -m evaluation.system.check                 # billable model calls, like evaluation.system.run
     python -m evaluation.system.check --shift 1       # other questions of the same kinds, or the other language
