@@ -53,8 +53,8 @@ export function Status<T>({ state, locale, missing }: { state: Load<T> & { retry
 
 function Coverage({ coverage, locale }: { coverage: EdnaCoverage; locale: Locale }) {
   return <p className="ep-more">{say(locale,
-    `${number(coverage.samples, locale)} samples at ${number(coverage.sites, locale)} sites, ${span(coverage.first, coverage.last, locale)}. Negative controls are left out.`,
-    `${span(coverage.first, coverage.last, locale)}、${number(coverage.sites, locale)} 地点の ${number(coverage.samples, locale)} 試料。陰性対照は除いています。`)}</p>;
+    `${number(coverage.samples, locale)} samples at ${number(coverage.sites, locale)} named sites, ${span(coverage.first, coverage.last, locale)}. Negative controls are left out. 177 samples were sequenced twice and count twice.`,
+    `${span(coverage.first, coverage.last, locale)}、${number(coverage.sites, locale)} の地点名で ${number(coverage.samples, locale)} 試料。陰性対照は除いています。177試料は2回シーケンスされ、2件と数えています。`)}</p>;
 }
 
 /** `found`: how many rows the list below holds now, said to screen readers as it changes. */
@@ -96,7 +96,7 @@ export function EdnaSites({ client, mine, locale, go }: { client: CatalogueClien
       <Coverage coverage={state.value.coverage} locale={locale} />
       <section className="ch-panel"><h2>{say(locale, "Map", "地図")}</h2><CatalogueMap layers={layers} locale={locale} height={380} onPick={(id) => go(siteUrl(id))}
         label={say(locale, "Map of eDNA sampling sites; select a site to open its page", "環境DNAの採水地点の地図。地点を選ぶとそのページを開きます")} />
-        <p className="ch-caption">{say(locale, "Circle size shows the number of samples. Coordinates are rounded, so nearby sites can overlap. Sites without coordinates are only in the list.", "円の大きさは試料数です。座標は丸められているため、近くの地点が重なることがあります。座標のない地点は一覧のみに表示されます。")}</p></section>
+        <p className="ch-caption">{say(locale, "Circle size shows the number of samples. Positions are the centres of cells of about 9 × 11 km, so nearby sites can overlap. Sites without coordinates are only in the list.", "円の大きさは試料数です。座標は約9 × 11 kmのセルの中心なので、近くの地点が重なることがあります。座標のない地点は一覧のみに表示されます。")}</p></section>
       <SearchBox value={query} onChange={setQuery} found={rows.length + mySites.length} locale={locale} label={say(locale, "Search sites by name, code or project", "地点名・コード・プロジェクトで検索")} />
       <OwnSwitch own={own} locale={locale} label={say(locale, "Also show my sites", "自分の地点も表示")} />
       {own.shown && <OwnSites rows={mySites} onMap={places.length} locale={locale} go={go} />}

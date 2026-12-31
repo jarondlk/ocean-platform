@@ -8,8 +8,8 @@ const say = (locale: Locale, en: string, ja: string) => locale === "en" ? en : j
 
 /** Figures from the data currently loaded by the assistant (data/assistant/summary.json, built 2026-12-02). */
 const FIGURES: readonly { value: string; en: string; ja: string }[] = [
-  { value: "3,155", en: "eDNA water samples (ANEMONE)", ja: "環境DNAの採水試料（ANEMONE）" },
-  { value: "216", en: "distinct sampling locations", ja: "異なる採水地点" },
+  { value: "3,155", en: "eDNA samples (ANEMONE); 177 count twice", ja: "環境DNAの試料（ANEMONE）。177試料は2件と計上" },
+  { value: "216", en: "different sampling positions; 316 named sites", ja: "異なる採水位置（地点名は316）" },
   { value: "2017–2023", en: "eDNA sampling years", ja: "環境DNAの採水年" },
   { value: "534", en: "CTD casts, 2024–2026", ja: "CTD観測（2024〜2026年）" },
 ];
