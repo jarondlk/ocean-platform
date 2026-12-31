@@ -256,7 +256,7 @@ def _ordinal(day: tuple, order: tuple) -> int | None:
         return None
     year = int(year) + (2000 if len(year) == 2 else 0)
     try:
-        return (date(year, int(month), int(number)) - date(1970, 1, 1)).days if year >= FIRST_YEAR else None
+        return (date(year, int(month), int(number)) - date(1970, 1, 1)).days if FIRST_YEAR <= year < 9999 else None  # the last year has no room for time zones
     except ValueError:
         return None
 

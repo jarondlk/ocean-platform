@@ -96,9 +96,18 @@ async def chat(request: Request):
         return _error(422, "invalid_request", "The last message must be your question")
     limiter = request.app.state.assistant_limiter
     user = request.state.current_user
+    counted = []
+
+    async def give_back():
+        for count in counted:
+            await run_in_threadpool(limiter.give_back, **count)
+
     for subject, policy in ((str(user.id), RateLimitPolicy("assistant_person_day", PER_PERSON_DAILY, 86400)),
                             ("site", RateLimitPolicy("assistant_site_day", SITE_DAILY, 86400))):
         retry = await run_in_threadpool(limiter.retry_after, subject=subject, policy=policy)
+        if retry is not None:
+            await give_back()  # a refused question doesn't count for the person
+        counted.append({"subject": subject, "policy": policy})
         if isinstance(retry, Uncounted):
             return _error(503, "limits_unavailable", "Questions can't be counted just now. Please try again.")
         if retry is not None:
@@ -109,6 +118,7 @@ async def chat(request: Request):
         assistant = await run_in_threadpool(_assistant)
     except Exception:
         logger.exception("assistant unavailable")
+        await give_back()
         return _error(503, "assistant_unavailable", "The assistant is unavailable")
     own, own_unavailable = await run_in_threadpool(_own_tools, request, assistant)
     history = assistant.history([m.model_dump() for m in body.messages[:-1]])
@@ -142,7 +152,9 @@ async def chat(request: Request):
                     if update:
                         yield update
         except Exception as error:
-            usage_log({"event": "assistant_error", "kind": type(error).__name__}, severity="WARNING")
+            # The status an outside service answered with, such as 429: the kind alone doesn't tell them apart.
+            status = getattr(error, "code", None)
+            usage_log({"event": "assistant_error", "kind": type(error).__name__, **({"status": status} if type(status) is int else {})}, severity="WARNING")
             yield json.dumps({"type": "error", "message": "The assistant could not finish this answer."}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson",
